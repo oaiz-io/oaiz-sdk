@@ -107,9 +107,9 @@ export type SessionGateProps = Omit<
   /** `client.auth` of the app's `@oaiz/sdk` client. */
   auth: OaizAuth;
   /**
-   * Signs the member in without a click, once, while the page is embedded in
-   * OAIZ (a canvas iframe or the OAIZ mobile WebView), where the member is
-   * already signed in to OAIZ. Pass `false` to always show the sign-in screen.
+   * Signs the member in without a click, at most once per page load, while the page is embedded in
+   * OAIZ (a canvas iframe or the OAIZ mobile WebView), where the member is already signed in to
+   * OAIZ. Pass `false` to always show the sign-in screen.
    */
   autoSignIn?: boolean;
   /** The app, for a signed-in member. */
@@ -119,7 +119,6 @@ export type SessionGateProps = Omit<
   }) => ReactNode;
 };
 
-const AUTO_SIGN_IN_KEY = 'oaiz.autoSignIn';
 const OAIZ_MOBILE_WEBVIEW_UA_TOKEN = 'OaizMobileApp';
 
 function isFramed() {
@@ -139,10 +138,16 @@ function isEmbeddedInOaiz() {
 }
 
 /**
+ * The clients whose page has used its one sign-in without a click: one started, a member was
+ * signed in, or a sign-in failed. The client lives as long as the page, so a sign-out or a refused
+ * sign-in never starts another before the page loads again.
+ */
+const autoSignInSpent = new WeakSet<OaizAuth>();
+
+/**
  * Shows the sign-in screen until a member is signed in, then the app. When
- * embedded in OAIZ it starts the sign-in itself, once per tab: the mark it
- * leaves stops a refused sign-in or a sign-out from starting another until the
- * member is signed in again.
+ * embedded in OAIZ it starts the sign-in itself, at most once per page load,
+ * and never after a sign-in error or once a member was signed in.
  */
 export function SessionGate({
   auth,
@@ -151,31 +156,22 @@ export function SessionGate({
   ...screen
 }: SessionGateProps) {
   const session = useOaizSession(auth);
-  const { status, signIn } = session;
+  const { status, signIn, error } = session;
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
-    if (!autoSignIn) return;
-    if (status === 'signed-in') {
-      sessionStorage.removeItem(AUTO_SIGN_IN_KEY);
+    if (!autoSignIn || status === 'loading') return;
+    if (status === 'signed-in' || error || autoSignInSpent.has(auth)) {
+      autoSignInSpent.add(auth);
       return;
     }
-    if (status !== 'signed-out' || sessionStorage.getItem(AUTO_SIGN_IN_KEY)) {
-      return;
-    }
-    sessionStorage.setItem(AUTO_SIGN_IN_KEY, '1');
+    autoSignInSpent.add(auth);
     setStarting(true);
     void signIn();
-  }, [autoSignIn, status, signIn]);
+  }, [auth, autoSignIn, status, error, signIn]);
 
   if (status === 'signed-in' && session.user) {
-    return children({
-      user: session.user,
-      signOut: async () => {
-        sessionStorage.setItem(AUTO_SIGN_IN_KEY, '1');
-        await session.signOut();
-      },
-    });
+    return children({ user: session.user, signOut: session.signOut });
   }
   return (
     <SignInScreen

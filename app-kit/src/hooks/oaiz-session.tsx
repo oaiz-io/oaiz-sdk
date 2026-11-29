@@ -7,15 +7,19 @@ export type OaizSessionState = {
   status: OaizSessionStatus;
   /** The signed-in member; `null` unless `status` is `signed-in`. */
   user: OaizUser | null;
-  /** The last sign-in, session or sign-out failure. */
+  /** The last sign-in, session or sign-out failure since a read last found the member signed in. */
   error: OaizError | null;
   /** Sends the browser to OAIZ; the page loads again, signed in. */
   signIn: () => Promise<void>;
-  /** Ends the session. It signs out in this browser even when OAIZ answers with an error. */
+  /** Ends the session. It shows signed out in this tab even when OAIZ answers with an error. */
   signOut: () => Promise<void>;
 };
 
-/** The member signed in to this app through `auth` (`client.auth` of the app's `@oaiz/sdk` client). */
+/**
+ * The member signed in to this app through `auth` (`client.auth` of the app's `@oaiz/sdk` client).
+ * The session is read again whenever the tab is shown or focused, so a sign-out in another tab of
+ * the app shows here too.
+ */
 export function useOaizSession(auth: OaizAuth): OaizSessionState {
   const [status, setStatus] = useState<OaizSessionStatus>('loading');
   const [user, setUser] = useState<OaizUser | null>(null);
@@ -23,26 +27,50 @@ export function useOaizSession(auth: OaizAuth): OaizSessionState {
 
   useEffect(() => {
     let current = true;
-    void (async () => {
-      const session = await auth.getSession();
-      if (!current) return;
-      if (session.error) setError(session.error);
-      if (!session.data) {
-        setStatus('signed-out');
-        return;
+    let reading = false;
+    // A read that fails says nothing of a sign-out elsewhere, so a signed-in tab stays signed in.
+    function failed(readError: OaizError) {
+      setError(readError);
+      setStatus((shown) => (shown === 'signed-in' ? shown : 'signed-out'));
+    }
+    async function read() {
+      if (reading) return;
+      reading = true;
+      try {
+        const session = await auth.getSession();
+        if (!current) return;
+        if (session.error) {
+          failed(session.error);
+          return;
+        }
+        if (!session.data) {
+          setUser(null);
+          setStatus('signed-out');
+          return;
+        }
+        const member = await auth.getUser();
+        if (!current) return;
+        if (member.error) {
+          failed(member.error);
+          return;
+        }
+        setError(null);
+        setUser(member.data);
+        setStatus('signed-in');
+      } finally {
+        reading = false;
       }
-      const member = await auth.getUser();
-      if (!current) return;
-      if (member.error) {
-        setError(member.error);
-        setStatus('signed-out');
-        return;
-      }
-      setUser(member.data);
-      setStatus('signed-in');
-    })();
+    }
+    function readWhenShown() {
+      if (document.visibilityState === 'visible') void read();
+    }
+    void read();
+    document.addEventListener('visibilitychange', readWhenShown);
+    window.addEventListener('focus', readWhenShown);
     return () => {
       current = false;
+      document.removeEventListener('visibilitychange', readWhenShown);
+      window.removeEventListener('focus', readWhenShown);
     };
   }, [auth]);
 
