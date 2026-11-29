@@ -216,24 +216,20 @@ describe("runs", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends the signed-in member's app access token on the stream", async () => {
-    const storage = new Map<string, string>([[
-      "oaiz.auth.view-1",
-      JSON.stringify({ accessToken: "app-access", refreshToken: "refresh", expiresAt: Date.now() + 3_600_000, scope: "openid" }),
-    ]]);
-    vi.stubGlobal("sessionStorage", {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => void storage.set(key, value),
-      removeItem: (key: string) => void storage.delete(key),
-    });
-    vi.stubGlobal("location", { href: "https://notes.example.com/", assign: vi.fn() });
-    vi.stubGlobal("history", { state: null, replaceState: vi.fn() });
+  it("opens an app client's stream on the page's origin with the OAIZ header and no Authorization", async () => {
+    vi.stubGlobal("location", { origin: "https://notes.example.com", href: "https://notes.example.com/", assign: vi.fn() });
     fetchMock.mockResolvedValueOnce(sse(frame("c1", { type: "terminal", sequence: 1, rootJobUuid: "job-1" })));
-    const client = createClient({ url: URL, app: "view-1", database: "db-1" });
+    const client = createClient({ app: "view-1", database: "db-1" });
 
     await collect(client.runs.follow(RUN));
 
-    expect((fetchMock.mock.calls[0][1] as RequestInit).headers).toMatchObject({ Authorization: "Bearer app-access" });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(new globalThis.URL(url).origin).toBe("https://notes.example.com");
+    expect(new globalThis.URL(url).pathname.startsWith("/__oaiz/api/ingest/")).toBe(true);
+    const headers = new Headers(init.headers);
+    expect(headers.get("X-OAIZ-Request")).toBe("1");
+    expect(headers.get("Accept")).toBe("text/event-stream");
+    expect(headers.has("Authorization")).toBe(false);
   });
 
   it("yields one failure with the OAIZ slug when the stream is refused", async () => {

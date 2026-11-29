@@ -1,5 +1,7 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { resolve } from "node:path";
+import { pipeline } from "node:stream";
 
 import type { Plugin, ViteDevServer } from "vite";
 
@@ -8,66 +10,136 @@ import { createTestServer, type OaizTestServer } from "./server";
 export interface OaizTestOptions {
   /** The app's tests folder, relative to the Vite root: `databases/` and `members.json`. */
   directory?: string;
+  /** The OAIZ API origin the dev server sends `/__oaiz/` to outside test mode. */
+  api?: string;
 }
 
 /** The mode `vite --mode oaiz-test` runs; Vitest's own mode is `test`, so Vitest never starts it. */
 const testMode = "oaiz-test";
-const prefix = "/__oaiz-test/";
-const resetPath = `${prefix}test/reset`;
+const appPrefix = "/__oaiz/";
+const apiPrefix = "/__oaiz/api";
+const authPrefix = "/__oaiz/auth/";
+const resetPath = "/__oaiz-test/test/reset";
+const appRouteHeader = "x-oaiz-app-route";
+const defaultApi = "https://api.oaiz.io";
 
 /**
- * Serves OAIZ sign-in, row requests and function calls under `/__oaiz-test/` from local test
- * databases, on the dev server of `vite --mode oaiz-test` only. The folder is read on the first
- * such request and again on every reset request.
+ * On the dev server only, and never under Vitest. In `vite --mode oaiz-test` it serves OAIZ
+ * sign-in, row requests and function calls under `/__oaiz/` from local test databases; the folder
+ * is read on the first such request and again on every reset request. In any other mode it sends
+ * `/__oaiz/` to the OAIZ API origin as the apps load balancer does, with the page's own host, so
+ * OAIZ signs the member in on the dev server's address.
  */
-export function oaizTest({ directory = "tests" }: OaizTestOptions = {}): Plugin {
+export function oaizTest({ directory = "tests", api = defaultApi }: OaizTestOptions = {}): Plugin {
   return {
     name: "oaiz-test",
-    apply: (_, env) => env.command === "serve" && env.mode === testMode,
+    apply: (_, env) => env.command === "serve" && env.mode !== "test",
     configureServer(server) {
-      const folder = resolve(server.config.root, directory);
-      let started: Promise<OaizTestServer> | undefined;
-
-      server.httpServer?.once("close", () => {
-        // A start that fails has already answered its request with the error.
-        void started?.then((test) => test.close(), () => undefined);
-      });
-
-      server.middlewares.use((req, res, next) => {
-        if (!(req.url ?? "").startsWith(prefix)) {
-          next();
-          return;
-        }
-        void (async () => {
-          if (started === undefined) {
-            started = createTestServer({ directory: folder });
-            // A failed start is not kept, so the next request starts again from the files.
-            started.catch(() => {
-              started = undefined;
-            });
-          }
-          const test = await started;
-          const request = await fetchRequest(req, server);
-          if (request.method === "POST" && new URL(request.url).pathname === resetPath) {
-            await test.reset();
-            res.statusCode = 204;
-            res.end();
-            return;
-          }
-          await writeResponse(res, await test.handle(request));
-        })().catch((error: unknown) => {
-          // A test file that does not run is for the developer to fix, so its error is the whole
-          // answer, as the app client reads it, and is printed where the dev server runs.
-          if (res.headersSent) return next(error);
-          const message = error instanceof Error ? error.message : String(error);
-          server.config.logger.error(`[oaiz-test] ${message}`, { timestamp: true });
-          res.statusCode = 500;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify({ message, slug: "test-mode-setup" }));
-        });
-      });
+      if (server.config.mode === testMode) {
+        serveTestMode(server, resolve(server.config.root, directory));
+      } else {
+        proxyToOaiz(server, new URL(api));
+      }
     },
   };
+}
+
+function serveTestMode(server: ViteDevServer, folder: string): void {
+  let started: Promise<OaizTestServer> | undefined;
+
+  server.httpServer?.once("close", () => {
+    // A start that fails has already answered its request with the error.
+    void started?.then((test) => test.close(), () => undefined);
+  });
+
+  server.middlewares.use((req, res, next) => {
+    const url = req.url ?? "";
+    if (!url.startsWith(appPrefix) && !url.startsWith(resetPath)) {
+      next();
+      return;
+    }
+    void (async () => {
+      if (started === undefined) {
+        started = createTestServer({ directory: folder });
+        // A failed start is not kept, so the next request starts again from the files.
+        started.catch(() => {
+          started = undefined;
+        });
+      }
+      const test = await started;
+      const request = await fetchRequest(req, server);
+      if (request.method === "POST" && new URL(request.url).pathname === resetPath) {
+        await test.reset();
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      await writeResponse(res, await test.handle(request));
+    })().catch((error: unknown) => {
+      // A test file that does not run is for the developer to fix, so its error is the whole
+      // answer, as the app client reads it, and is printed where the dev server runs.
+      if (res.headersSent) return next(error);
+      const message = error instanceof Error ? error.message : String(error);
+      server.config.logger.error(`[oaiz-test] ${message}`, { timestamp: true });
+      res.statusCode = 500;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ message, slug: "test-mode-setup" }));
+    });
+  });
+}
+
+/**
+ * Sends `/__oaiz/auth/*` and `/__oaiz/api/*` to the OAIZ API origin as OAIZ's app router does: the
+ * browser's `Host` stays, `/__oaiz/api` is removed, and the app route header names the route.
+ * Answers, cookies and streams pass through unchanged.
+ */
+function proxyToOaiz(server: ViteDevServer, api: URL): void {
+  const send = api.protocol === "https:" ? httpsRequest : httpRequest;
+  server.middlewares.use((req, res, next) => {
+    const url = req.url ?? "";
+    const routeAPI = url.startsWith(`${apiPrefix}/`);
+    const routeAuth = url.startsWith(authPrefix);
+    if (!routeAPI && !routeAuth) {
+      next();
+      return;
+    }
+    const headers: OutgoingHttpHeaders = { ...req.headers };
+    delete headers.connection;
+    delete headers[appRouteHeader];
+    headers[appRouteHeader] = routeAPI ? "api" : "auth";
+    headers["x-forwarded-host"] = req.headers.host;
+    headers["x-forwarded-proto"] = server.config.server.https ? "https" : "http";
+    const upstream = send(
+      {
+        protocol: api.protocol,
+        hostname: api.hostname,
+        port: api.port,
+        servername: api.hostname,
+        method: req.method,
+        path: routeAPI ? url.slice(apiPrefix.length) : url,
+        headers,
+      },
+      (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        pipeline(answer, res, () => undefined);
+      },
+    );
+    // A browser that stops reading, as an aborted stream does, ends the request to OAIZ too.
+    res.on("close", () => {
+      if (!res.writableFinished) upstream.destroy();
+    });
+    upstream.on("error", (error) => {
+      if (res.closed) return;
+      server.config.logger.error(`[oaiz] ${api.origin} did not answer ${url}: ${error.message}`, { timestamp: true });
+      if (res.headersSent) {
+        res.destroy(error);
+        return;
+      }
+      res.statusCode = 502;
+      res.end();
+    });
+    req.pipe(upstream);
+  });
 }
 
 /** The Fetch request of a dev-server request, at the address the browser sent it to. */
@@ -93,6 +165,10 @@ async function fetchRequest(req: IncomingMessage, server: ViteDevServer): Promis
 
 async function writeResponse(res: ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status;
-  response.headers.forEach((value, name) => res.setHeader(name, value));
+  response.headers.forEach((value, name) => {
+    if (name !== "set-cookie") res.setHeader(name, value);
+  });
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) res.setHeader("set-cookie", cookies);
   res.end(Buffer.from(await response.arrayBuffer()));
 }

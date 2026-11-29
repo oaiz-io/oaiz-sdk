@@ -22,7 +22,6 @@ as that member, with their access. Where the IDs come from, and where sign-in re
 import { createClient } from "@oaiz/sdk";
 
 export const oaiz = createClient({
-  url: "https://api.oaiz.io",
   database: "<database id>",
   app: "<app id>",
 });
@@ -58,7 +57,10 @@ export async function signOut() {
 }
 ```
 
-The session lives in the tab's `sessionStorage`, and the client renews it before it expires.
+The client calls OAIZ at `/__oaiz/api` on the page's own origin. OAIZ runs the sign-in on the
+app's host and keeps the session in `HttpOnly` cookies there, so no token reaches the page: the
+client stores nothing in the browser and sends no `Authorization` header. The session lasts across
+reloads and new tabs until the browser closes, and `signOut()` ends it in every tab of the app.
 
 ## On the server, with an API key
 
@@ -373,7 +375,8 @@ import { defineConfig } from "vite";
 export default defineConfig({ plugins: [oaizTest()] });
 ```
 
-The plugin reads your app's `tests/` folder:
+In any other mode the same plugin sends `/__oaiz/` to the OAIZ API, as described under
+[Setup](#setup). The plugin reads your app's `tests/` folder:
 
 - `tests/databases/<database id>.sql`, the database's schema. Write it with
   `oaiz db test-schema <database id> -o tests/databases/<database id>.sql`; a hand-written
@@ -405,8 +408,9 @@ The plugin reads your app's `tests/` folder:
 The plugin reads the folder on the first request, so after you change a file in `tests/`, restart
 the dev server.
 
-In test mode, set the client's `url` to `` `${window.location.origin}/__oaiz-test` ``. `signIn()`
-then opens a local page where you pick a member. Chat, tools, model calls, embeddings, events
+In test mode the client needs no change: the plugin answers `/__oaiz/auth` and `/__oaiz/api` on
+the dev server with a local session cookie, and `signIn()` opens a local page where you pick a
+member. Chat, tools, model calls, embeddings, events
 and workflow runs are not supported there and answer `501` with `error.code` `test-mode-unsupported`.
 When a file in `tests/` does not load, the request answers `500` with `error.code`
 `test-mode-setup` and the reason in `error.message`, and the dev server prints the reason.
@@ -435,14 +439,16 @@ member only what they may use:
 - workflows: `oaiz workflow access grant <workflow id> --subject-kind app --subject-id <app id> --capability view`;
 - built-in tools: `oaiz app tools set <app id> --body '{"tools":["google_maps_search"]}'`.
 
-**Where sign-in returns.** `signIn()` sends the browser to OAIZ, and OAIZ sends it back to the
-same page, signed in. That page must be served from one of these addresses:
+**Where sign-in returns.** `signIn()` sends the browser to OAIZ's sign-in on the page's own host,
+and OAIZ sends it back to the same page, signed in. That page must be served from one of these
+addresses:
 
-- the app's published address, or an HTTPS address you add with
-  `oaiz app origins add <app id> --origin https://todos.example.com`; the member needs view
-  access to the app;
-- your local development server or a draft's preview while you develop; the member needs edit
-  access to the app. On your local development server, OAIZ asks them to approve every sign-in.
+- the app's published address; the member needs view access to the app;
+- a draft's preview, or your local development server with the `oaizTest` Vite plugin, which
+  sends `/__oaiz/` to the OAIZ API (`oaizTest({ api })`); the member needs edit access to the
+  app. On your local development server, OAIZ asks them to approve every sign-in. The plugin
+  keeps your server's own host on the requests it sends, so it reaches an OAIZ API it can
+  address directly, such as a local OAIZ; `https://api.oaiz.io` does not answer them yet.
 
 ## Errors never throw
 
@@ -451,7 +457,7 @@ Every call resolves to `{ data, error, count, status }`. On success `error` is `
 form such as `auth-signed-out`, so compare `error.code` rather than `message`. `status` is the HTTP
 status, or `0` when no answer arrived (offline, aborted). Auth calls resolve to `{ data, error }`
 the same way. Streams (`chat.send`, `runs.start`) yield the same shape for each event. Only
-`createClient` throws, when it gets both `key` and `app` or neither.
+`createClient` throws, when it gets both `key` and `app` or neither, or `app` with a `url`.
 
 ## Runtime support
 
@@ -465,8 +471,7 @@ when the same tests pass.
 
 - **Browsers**: current evergreen browsers, on a page served over HTTPS or from your own machine
   while you develop, which browsers treat as a secure context. The app client needs `fetch`,
-  `crypto.randomUUID`, `crypto.getRandomValues`, `crypto.subtle`, `TextEncoder`, `btoa`,
-  `sessionStorage` and streams. Voice chat (`chat.voice`) also needs `RTCPeerConnection`,
+  `crypto.randomUUID`, cookies and streams. Voice chat (`chat.voice`) also needs `RTCPeerConnection`,
   `getUserMedia` and `AudioContext`.
 - **Node.js** 22.12 or newer (`engines`).
 - **Not tested**: Bun, Deno and edge runtimes. They may work, but no release checks them.

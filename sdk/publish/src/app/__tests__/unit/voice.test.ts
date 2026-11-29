@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import type { DtoAppChatNativeTool, DtoChatTimelineEvent } from "../../../models";
 import { createClient, type OaizVoiceOptions, type OaizVoiceTurnSource } from "../../index";
 
-const API_URL = "https://api.oaiz.test/";
+const ORIGIN = "https://notes.example.com";
 const APP = "7e570000-0000-4000-8000-0000000000a1";
 const SESSION = "7e570000-0000-4000-8000-0000000000b1";
 const NEW_SESSION = "7e570000-0000-4000-8000-0000000000b2";
@@ -20,6 +20,7 @@ const FAILED_SPEECH = "That didn't work. There's an error on screen.";
 
 interface Call {
   method: string;
+  url: string;
   path: string;
   body: Record<string, unknown>;
   headers: Record<string, string>;
@@ -175,7 +176,6 @@ let onEvent: Mock<(event: DtoChatTimelineEvent) => void>;
 let getUserMedia: ReturnType<typeof vi.fn>;
 let audioTrack: { stop: ReturnType<typeof vi.fn>; enabled: boolean };
 let fakeWindow: EventTarget & { self?: unknown; top?: unknown; AudioContext?: unknown };
-let storage: Map<string, string>;
 
 const TURN = { systemPrompt: "You answer questions about notes.", nativeTools: [{ name: "storage_query" as const }] };
 
@@ -197,10 +197,7 @@ function answerCall(call: Call): Response | Promise<Response> {
     streams.push(stream);
     return stream.response;
   }
-  if (call.path === "/oauth/token") {
-    return json(200, { access_token: "renewed-access", refresh_token: "renewed-refresh", expires_in: 300, scope: "openid" });
-  }
-  return new Response(null, { status: call.path === "/oauth/revoke" ? 200 : 204 });
+  return new Response(null, { status: 204 });
 }
 
 let streams: TurnStream[];
@@ -221,15 +218,8 @@ function deleteCalls(): Call[] {
   return callsTo("DELETE", LIVE_SESSION_PATH);
 }
 
-function storeSession(expiresAt = Date.now() + 3_600_000): void {
-  storage.set(
-    `oaiz.auth.${APP}`,
-    JSON.stringify({ accessToken: "app-access", refreshToken: "refresh", expiresAt, scope: "openid" }),
-  );
-}
-
 function appClient() {
-  return createClient({ url: API_URL, app: APP, database: "db-1" });
+  return createClient({ app: APP, database: "db-1" });
 }
 
 function createVoice(options: Partial<OaizVoiceOptions> = {}) {
@@ -306,15 +296,7 @@ beforeEach(() => {
   const mediaStream = { getTracks: () => [audioTrack], getAudioTracks: () => [audioTrack] };
   getUserMedia = vi.fn(async () => mediaStream);
 
-  storage = new Map();
-  storeSession();
-  vi.stubGlobal("sessionStorage", {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => void storage.set(key, value),
-    removeItem: (key: string) => void storage.delete(key),
-  });
-  vi.stubGlobal("location", { href: "https://notes.example.com/", assign: vi.fn() });
-  vi.stubGlobal("history", { state: null, replaceState: vi.fn() });
+  vi.stubGlobal("location", { origin: ORIGIN, href: `${ORIGIN}/`, assign: vi.fn() });
 
   fakeWindow = new EventTarget();
   fakeWindow.self = fakeWindow;
@@ -332,9 +314,11 @@ beforeEach(() => {
       const raw = typeof init.body === "string" ? init.body : "";
       const call: Call = {
         method: init.method ?? "GET",
-        path: new URL(url).pathname,
+        url: new URL(url, ORIGIN).href,
+        // App calls go to /__oaiz/api on the page's origin; the paths below are the API's own.
+        path: new URL(url, ORIGIN).pathname.replace(/^\/__oaiz\/api(?=\/)/, ""),
         body: raw.startsWith("{") ? (JSON.parse(raw) as Record<string, unknown>) : {},
-        headers: (init.headers ?? {}) as Record<string, string>,
+        headers: Object.fromEntries(new Headers(init.headers)),
         keepalive: init.keepalive === true,
         signal: init.signal ?? null,
       };
@@ -356,7 +340,7 @@ describe("chat.voice start", () => {
 
     const [open] = callsTo("POST", SESSIONS_PATH);
     expect(open.body).toEqual({ sessionId: SESSION, offerSdp: "offer-sdp", instructions: "A notes app." });
-    expect(open.headers).toMatchObject({ Authorization: "Bearer app-access" });
+    expect(open.headers).toMatchObject({ "x-oaiz-request": "1" });
     expect(lastPeer.remoteDescription).toEqual({ type: "answer", sdp: "answer-sdp" });
     expect(lastPeer.channel.label).toBe("oai-events");
     expect(lastPeer.tracks).toEqual([audioTrack]);
@@ -602,7 +586,7 @@ describe("chat.voice delegations", () => {
 
     const stream = await runningTurn("list my ", "item_9tA2bF3h");
     const [message] = messageCalls();
-    expect(message.headers).toMatchObject({ Authorization: "Bearer app-access", Accept: "text/event-stream" });
+    expect(message.headers).toMatchObject({ "x-oaiz-request": "1", accept: "text/event-stream" });
     expect(message.body).toEqual({
       ...TURN,
       content: "list my",
@@ -1190,7 +1174,7 @@ describe("chat.voice stop", () => {
     await stopped;
 
     expect(deleteCalls()).toHaveLength(1);
-    expect(deleteCalls()[0].headers).toMatchObject({ Authorization: "Bearer app-access" });
+    expect(deleteCalls()[0].headers).toMatchObject({ "x-oaiz-request": "1" });
     expect(lastPeer.closed).toBe(true);
     expect(audioTrack.stop).toHaveBeenCalled();
     expect(voice.getSnapshot()).toMatchObject({ state: "idle", sessionId: null, assistantSpeech: "" });
@@ -1405,19 +1389,21 @@ describe("chat.voice page leave", () => {
       expect(voice.getSnapshot().state).toBe("idle");
       const [release] = deleteCalls();
       expect(release.keepalive).toBe(true);
-      expect(release.headers).toEqual({ Authorization: "Bearer app-access" });
+      expect(release.url).toBe(`${ORIGIN}/__oaiz/api${LIVE_SESSION_PATH}`);
+      expect(release.headers).toEqual({ "x-oaiz-request": "1" });
     },
   );
 
-  it("sends the stored token and no renewal, because renewal is a network call", async () => {
+  it("sends the session cookie as it is and no renewal, because renewal is a network call", async () => {
+    routes.push((call) => (call.method === "DELETE" ? refusal(401, "token-expired") : undefined));
     await startVoice();
-    storeSession(Date.now() + 1_000);
 
     pageLeave(false);
     await new Promise((resolve) => setTimeout(resolve));
 
-    expect(deleteCalls()[0].headers).toEqual({ Authorization: "Bearer app-access" });
-    expect(callsTo("POST", "/oauth/token")).toEqual([]);
+    expect(deleteCalls()).toHaveLength(1);
+    expect(deleteCalls()[0].headers).toEqual({ "x-oaiz-request": "1" });
+    expect(callsTo("POST", "/__oaiz/auth/refresh")).toEqual([]);
   });
 
   it("drops the lines still pending", async () => {
@@ -1484,19 +1470,18 @@ describe("chat.voice page leave", () => {
 });
 
 describe("chat.voice sign-out", () => {
-  it("releases the call with the token before the session is forgotten", async () => {
+  it("releases the call before the session ends", async () => {
     const { client, voice } = await startVoice();
 
     const signedOut = client.auth.signOut();
     await vi.waitFor(() => expect(sentOfType("session.close")).toHaveLength(1));
-    expect(storage.has(`oaiz.auth.${APP}`)).toBe(true);
+    expect(callsTo("POST", "/__oaiz/auth/sign-out")).toEqual([]);
 
     emit({ type: "session.closed" });
     await signedOut;
 
-    expect(calls.map((call) => call.path).slice(-2)).toEqual([LIVE_SESSION_PATH, "/oauth/revoke"]);
-    expect(deleteCalls()[0].headers).toMatchObject({ Authorization: "Bearer app-access" });
-    expect(storage.has(`oaiz.auth.${APP}`)).toBe(false);
+    expect(calls.map((call) => call.path).slice(-2)).toEqual([LIVE_SESSION_PATH, "/__oaiz/auth/sign-out"]);
+    expect(deleteCalls()[0].headers).toMatchObject({ "x-oaiz-request": "1" });
     expect(voice.getSnapshot().state).toBe("idle");
     expect(audioTrack.stop).toHaveBeenCalled();
   });
@@ -1525,8 +1510,7 @@ describe("chat.voice sign-out", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await signedOut;
 
-    expect(storage.has(`oaiz.auth.${APP}`)).toBe(false);
-    expect(callsTo("POST", "/oauth/revoke")).toHaveLength(1);
+    expect(callsTo("POST", "/__oaiz/auth/sign-out")).toHaveLength(1);
   });
 
   it("asks nothing of a call that has already ended", async () => {
@@ -1582,32 +1566,6 @@ describe("chat.voice refused token", () => {
     expect(voice.getSnapshot().error?.code).toBe("token-revoked");
     expect(messageCalls()).toHaveLength(1);
     expect(audioTrack.stop).toHaveBeenCalled();
-  });
-
-  it("renews a token near expiry on a data channel event, with no timer", async () => {
-    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
-    await startVoice();
-    setTimeoutSpy.mockClear();
-    storeSession(Date.now() + 30_000);
-
-    reply("Hi");
-
-    await vi.waitFor(() => expect(callsTo("POST", "/oauth/token")).toHaveLength(1));
-    await vi.waitFor(() => expect(JSON.parse(storage.get(`oaiz.auth.${APP}`) ?? "{}").accessToken).toBe("renewed-access"));
-    expect(setTimeoutSpy).not.toHaveBeenCalled();
-  });
-
-  it("releases with the renewed token", async () => {
-    const { voice } = await startVoice();
-    storeSession(Date.now() + 30_000);
-
-    reply("Hi");
-    await vi.waitFor(() => expect(JSON.parse(storage.get(`oaiz.auth.${APP}`) ?? "{}").accessToken).toBe("renewed-access"));
-    const stopped = voice.stop();
-    emit({ type: "session.closed" });
-    await stopped;
-
-    expect(deleteCalls()[0].headers).toMatchObject({ Authorization: "Bearer renewed-access" });
   });
 });
 

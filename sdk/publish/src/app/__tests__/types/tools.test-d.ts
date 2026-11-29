@@ -5,7 +5,7 @@ import { createClient, OaizTools, type OaizResponse } from "../../index";
 
 describe("tools.run", () => {
   it("exports the facade and the generated result envelope on both client modes", () => {
-    const app = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const app = createClient({ app: "app-1", database: "db-1" });
     const server = createClient({ url: "https://api.oaiz.test", key: "oai_server_key", database: "db-1" });
     const request: DtoToolRunRequest = {
       arguments: { databaseUuid: "db-1", sql: "SELECT * FROM notes" },
@@ -20,7 +20,7 @@ describe("tools.run", () => {
   });
 
   it("requires object arguments and both explicit execution flags", () => {
-    const client = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const client = createClient({ app: "app-1", database: "db-1" });
     // @ts-expect-error the request is required
     client.tools.run("storage_query");
     // @ts-expect-error execution flags are required

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createClient, type OaizChatDecision, type OaizChatMessage } from "../../index";
 
-const URL = "https://api.oaiz.test/";
 const APP = "7e570000-0000-4000-8000-0000000000a1";
 const SESSION = "7e570000-0000-4000-8000-0000000000b1";
 const MESSAGE_ID = "7e570000-0000-4000-8000-0000000000c1";
@@ -41,18 +40,13 @@ async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
 }
 
 function appClient() {
-  const storage = new Map<string, string>([[
-    `oaiz.auth.${APP}`,
-    JSON.stringify({ accessToken: "app-access", refreshToken: "refresh", expiresAt: Date.now() + 3_600_000, scope: "openid" }),
-  ]]);
-  vi.stubGlobal("sessionStorage", {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => void storage.set(key, value),
-    removeItem: (key: string) => void storage.delete(key),
-  });
-  vi.stubGlobal("location", { href: "https://notes.example.com/", assign: vi.fn() });
-  vi.stubGlobal("history", { state: null, replaceState: vi.fn() });
-  return createClient({ url: URL, app: APP, database: "db-1" });
+  vi.stubGlobal("location", { origin: "https://notes.example.com", href: "https://notes.example.com/", assign: vi.fn() });
+  return createClient({ app: APP, database: "db-1" });
+}
+
+/** A request's headers by lower-case name. */
+function headersOf(init: RequestInit): Record<string, string> {
+  return Object.fromEntries(new Headers(init.headers));
 }
 
 const message: OaizChatMessage = {
@@ -72,7 +66,7 @@ afterEach(() => {
 });
 
 describe("chat.send", () => {
-  it("posts the message with the app token and yields each chat event until generation.finished", async () => {
+  it("posts the message same-origin with the OAIZ header and yields each chat event until generation.finished", async () => {
     fetchMock.mockResolvedValueOnce(sse(
       frame({ type: "session.created", sessionId: SESSION, chatType: "app" }),
       frame({ type: "generation.started" }),
@@ -90,12 +84,12 @@ describe("chat.send", () => {
     ]);
     expect(events[0]).toEqual({ data: { type: "session.created", sessionId: SESSION, chatType: "app" }, error: null, count: null, status: 200 });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`https://api.oaiz.test/internalagents/chat/apps/${APP}/messages`);
+    expect(url).toBe(`https://notes.example.com/__oaiz/api/internalagents/chat/apps/${APP}/messages`);
     expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({
-      Authorization: "Bearer app-access",
-      Accept: "text/event-stream",
-      "Content-Type": "application/json",
+    expect(headersOf(init)).toEqual({
+      "x-oaiz-request": "1",
+      accept: "text/event-stream",
+      "content-type": "application/json",
     });
     expect(JSON.parse(init.body as string)).toEqual({ ...message, clientMessageId: MESSAGE_ID, sessionId: SESSION });
   });
@@ -320,9 +314,10 @@ describe("chat.approve and chat.decline", () => {
 
     expect(events.map((e) => e.data?.type)).toEqual(["generation.started", "message.delta", "generation.finished"]);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`https://api.oaiz.test/internalagents/chat/apps/${APP}/sessions/${SESSION}/approvals/${TOOL_CALL}`);
+    expect(url).toBe(`https://notes.example.com/__oaiz/api/internalagents/chat/apps/${APP}/sessions/${SESSION}/approvals/${TOOL_CALL}`);
     expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({ Authorization: "Bearer app-access", Accept: "text/event-stream" });
+    expect(headersOf(init)).toMatchObject({ "x-oaiz-request": "1", accept: "text/event-stream" });
+    expect(headersOf(init)).not.toHaveProperty("authorization");
     expect(JSON.parse(init.body as string)).toEqual({
       approved,
       systemPrompt: message.systemPrompt,
@@ -336,7 +331,7 @@ describe("chat.approve and chat.decline", () => {
 
     await collect(client.chat.approve({ ...decision, sessionId: "a/b", toolCallId: "c?d" }));
 
-    expect(fetchMock.mock.calls[0][0]).toBe(`https://api.oaiz.test/internalagents/chat/apps/${APP}/sessions/a%2Fb/approvals/c%3Fd`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://notes.example.com/__oaiz/api/internalagents/chat/apps/${APP}/sessions/a%2Fb/approvals/c%3Fd`);
   });
 
   it("yields one failure with the OAIZ slug when the call is not waiting for a decision", async () => {
@@ -355,7 +350,7 @@ describe("chat.approve and chat.decline", () => {
 });
 
 describe("chat.sessions", () => {
-  it("lists one page of the app's chats with the app token", async () => {
+  it("lists one page of the app's chats same-origin with the OAIZ header", async () => {
     const page = { hasMore: true, nextCursor: "cursor-2", items: [{ id: SESSION, title: "Notes", chatType: "app" }] };
     fetchMock.mockResolvedValueOnce(json(200, page));
     const client = appClient();
@@ -364,8 +359,9 @@ describe("chat.sessions", () => {
 
     expect(result).toEqual({ data: page, error: null, count: null, status: 200 });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`https://api.oaiz.test/internalagents/chat/apps/${APP}/sessions?cursor=cursor-1&pageSize=20`);
-    expect(init.headers).toMatchObject({ Authorization: "Bearer app-access" });
+    expect(url).toBe(`https://notes.example.com/__oaiz/api/internalagents/chat/apps/${APP}/sessions?cursor=cursor-1&pageSize=20`);
+    expect(headersOf(init)).toMatchObject({ "x-oaiz-request": "1" });
+    expect(headersOf(init)).not.toHaveProperty("authorization");
   });
 
   it("reads one chat with its saved messages", async () => {
@@ -376,7 +372,7 @@ describe("chat.sessions", () => {
     const result = await client.chat.sessions.get(SESSION);
 
     expect(result).toEqual({ data: detail, error: null, count: null, status: 200 });
-    expect(fetchMock.mock.calls[0][0]).toBe(`https://api.oaiz.test/internalagents/chat/apps/${APP}/sessions/${SESSION}`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://notes.example.com/__oaiz/api/internalagents/chat/apps/${APP}/sessions/${SESSION}`);
   });
 
   it("reads the pending tool call of a paused chat", async () => {
@@ -417,7 +413,7 @@ describe("chat.tools", () => {
 
     expect(result).toEqual({ data: { nativeTools: [native], integrationTools: [integration] }, error: null, count: null, status: 200 });
     const urls = fetchMock.mock.calls.map(([url]) => String(url)).sort();
-    expect(urls).toEqual(["https://api.oaiz.test/ingest/tools", "https://api.oaiz.test/ingest/tools/native?surface=app"]);
+    expect(urls).toEqual(["https://notes.example.com/__oaiz/api/ingest/tools", "https://notes.example.com/__oaiz/api/ingest/tools/native?surface=app"]);
   });
 
   it("answers a refused list with the OAIZ slug instead of throwing", async () => {

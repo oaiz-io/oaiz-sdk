@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createServer as createHttpServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createServer, type Plugin, type ViteDevServer } from "vite";
@@ -15,12 +16,12 @@ function applies(plugin: Plugin, command: "serve" | "build", mode: string): bool
 }
 
 describe("oaizTest", () => {
-  it("applies only to the dev server in mode oaiz-test", () => {
+  it("applies only to the dev server, and never under Vitest", () => {
     const plugin = oaizTest();
     expect(applies(plugin, "serve", "oaiz-test")).toBe(true);
+    expect(applies(plugin, "serve", "development")).toBe(true);
     expect(applies(plugin, "build", "oaiz-test")).toBe(false);
     expect(applies(plugin, "build", "production")).toBe(false);
-    expect(applies(plugin, "serve", "development")).toBe(false);
     expect(applies(plugin, "serve", "test")).toBe(false);
   });
 
@@ -49,8 +50,6 @@ describe("oaizTest", () => {
 
 const ADA = "7e570000-0000-4000-8000-0000000000b1";
 const APP = "7e570000-0000-4000-8000-0000000000a1";
-const VERIFIER = "v".repeat(43);
-const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 
 const DB = "7e570000-0000-4000-8000-0000000000d1";
 
@@ -88,45 +87,24 @@ describe("oaizTest on a Vite dev server", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("serves the issuer on the dev server's origin", async () => {
-    const response = await fetch(`${origin}/__oaiz-test/oauth/.well-known/openid-configuration`);
-
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as { issuer: string }).issuer).toBe(
-      `${origin}/__oaiz-test/oauth`,
-    );
-  }, 60_000);
-
-  it("answers rows from the database files under tests/", async () => {
-    const page = await fetch(`${origin}/__oaiz-test/oauth/authorize?${authorizeQuery()}`);
+  it("signs a member in with a local cookie and answers rows from the database files under tests/", async () => {
+    const page = await fetch(`${origin}/__oaiz/auth/sign-in?client_id=${APP}&return=%2F`);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain(">Ada Lovelace</button>");
 
-    const approval = await fetch(`${origin}/__oaiz-test/oauth/authorize`, {
+    const signedIn = await fetch(`${origin}/__oaiz/auth/sign-in`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: `${authorizeQuery()}&member=${ADA}`,
+      headers: { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin" },
+      body: new URLSearchParams({ client_id: APP, return: "/", member: ADA }).toString(),
       redirect: "manual",
     });
-    expect(approval.status).toBe(303);
-    const code = new URL(approval.headers.get("location") ?? "").searchParams.get("code") ?? "";
-    const tokens = await fetch(`${origin}/__oaiz-test/oauth/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: `${origin}/`,
-        client_id: APP,
-        code_verifier: VERIFIER,
-      }),
-    });
-    expect(tokens.status).toBe(200);
-    const { access_token } = (await tokens.json()) as { access_token: string };
+    expect(signedIn.status).toBe(303);
+    const cookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(cookie).toMatch(/^oaiz_test_session=/);
 
-    const rows = await fetch(`${origin}/__oaiz-test/storage/databases/${DB}/rows/select`, {
+    const rows = await fetch(`${origin}/__oaiz/api/storage/databases/${DB}/rows/select`, {
       method: "POST",
-      headers: { authorization: `Bearer ${access_token}`, "content-type": "application/json" },
+      headers: { cookie, "sec-fetch-site": "same-origin", "x-oaiz-request": "1", "content-type": "application/json" },
       body: JSON.stringify({ table: "tasks", select: "id" }),
     });
     expect(((await rows.json()) as { slug: string }).slug).toBe("storage-table-not-found");
@@ -138,13 +116,13 @@ describe("oaizTest on a Vite dev server", () => {
     const reset = await fetch(`${origin}/__oaiz-test/test/reset`, { method: "POST" });
     expect(reset.status).toBe(204);
 
-    const page = await fetch(`${origin}/__oaiz-test/oauth/authorize?${authorizeQuery()}`);
+    const page = await fetch(`${origin}/__oaiz/auth/sign-in?client_id=${APP}`);
     expect(await page.text()).toContain(">Ada Byron</button>");
   });
 
   it("answers a reset whose seed does not run with the seed file's error", async () => {
     await writeFile(join(root, "tests", "databases", `${DB}.seed.sql`), "INSERT INTO data.nope VALUES (1);\n");
-    await fetch(`${origin}/__oaiz-test/storage/databases/${DB}/rows/select`, { method: "POST" });
+    await fetch(`${origin}/__oaiz/api/storage/databases/${DB}/rows/select`, { method: "POST" });
 
     const logged = vi.spyOn(server.config.logger, "error");
     const reset = await fetch(`${origin}/__oaiz-test/test/reset`, { method: "POST" });
@@ -160,7 +138,7 @@ describe("oaizTest on a Vite dev server", () => {
  }, 60_000);
 
   it("answers other test-mode paths as unsupported, and leaves the app's own paths to Vite", async () => {
-    const tools = await fetch(`${origin}/__oaiz-test/ingest/tools/storage_query/run`, {
+    const tools = await fetch(`${origin}/__oaiz/api/ingest/tools/storage_query/run`, {
       method: "POST",
     });
     expect(tools.status).toBe(501);
@@ -170,15 +148,125 @@ describe("oaizTest on a Vite dev server", () => {
     expect(app.status).toBe(200);
     expect(await app.text()).toContain("<title>app</title>");
   });
+});
 
-  function authorizeQuery(): string {
-    return new URLSearchParams({
-      response_type: "code",
-      client_id: APP,
-      redirect_uri: `${origin}/`,
-      state: "state-1",
-      code_challenge: CHALLENGE,
-      code_challenge_method: "S256",
-    }).toString();
-  }
+describe("oaizTest outside test mode", () => {
+  let root: string;
+  let server: ViteDevServer;
+  let origin: string;
+  let oaiz: ReturnType<typeof createHttpServer>;
+  let received: { method: string; url: string; headers: IncomingMessage["headers"]; body: string }[];
+  let openStreamClosed: boolean;
+
+  beforeAll(async () => {
+    received = [];
+    openStreamClosed = false;
+    oaiz = createHttpServer((req, res) => {
+      if (req.url === "/ingest/open") {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("event: one\ndata: {}\n\n");
+        res.on("close", () => {
+          openStreamClosed = true;
+        });
+        return;
+      }
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        received.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers, body: Buffer.concat(chunks).toString() });
+        if (req.url === "/ingest/stream") {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.write("event: one\ndata: {}\n\n");
+          setTimeout(() => res.end("event: two\ndata: {}\n\n"), 50);
+          return;
+        }
+        res.writeHead(204, { "set-cookie": ["__Host-oaiz_app=a; Path=/; HttpOnly", "__Host-oaiz_app_refresh=r; Path=/; HttpOnly"] });
+        res.end();
+      });
+    });
+    // The machine's own IPv4 loopback address, as the operating system names it.
+    const loopback = Object.values(networkInterfaces())
+      .flat()
+      .find((network) => network?.internal === true && network.family === "IPv4")?.address;
+    if (loopback === undefined) throw new Error("no IPv4 loopback interface");
+    await new Promise<void>((resolve) => oaiz.listen(0, loopback, resolve));
+    const api = `http://${loopback}:${(oaiz.address() as AddressInfo).port}`;
+    root = await mkdtemp(join(tmpdir(), "oaiz-proxy-plugin-"));
+    await writeFile(join(root, "index.html"), "<!doctype html><title>app</title>\n");
+    server = await createServer({
+      root,
+      configFile: false,
+      mode: "development",
+      logLevel: "silent",
+      plugins: [oaizTest({ api })],
+      server: { port: 0, strictPort: false, watch: null },
+    });
+    await server.listen();
+    const local = server.resolvedUrls?.local[0];
+    if (local === undefined) throw new Error("no dev server address");
+    origin = new URL(local).origin;
+  }, 60_000);
+
+  afterAll(async () => {
+    await server.close();
+    await new Promise((resolve) => oaiz.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("sends /__oaiz/api to the API without its prefix, with the page's host and the app route header", async () => {
+    const answer = await fetch(`${origin}/__oaiz/api/storage/databases/db-1/rows/select?x=1`, {
+      method: "POST",
+      headers: { "x-oaiz-request": "1", "x-oaiz-app-route": "auth", "content-type": "application/json" },
+      body: '{"table":"notes"}',
+    });
+    expect(answer.status).toBe(204);
+    expect(answer.headers.getSetCookie()).toEqual([
+      "__Host-oaiz_app=a; Path=/; HttpOnly",
+      "__Host-oaiz_app_refresh=r; Path=/; HttpOnly",
+    ]);
+    const sent = received.at(-1);
+    expect(sent).toMatchObject({ method: "POST", url: "/storage/databases/db-1/rows/select?x=1", body: '{"table":"notes"}' });
+    expect(sent?.headers.host).toBe(new URL(origin).host);
+    expect(sent?.headers["x-oaiz-app-route"]).toBe("api");
+    expect(sent?.headers["x-oaiz-request"]).toBe("1");
+  });
+
+  it("sends /__oaiz/auth to the API unchanged, marked as the auth route", async () => {
+    await fetch(`${origin}/__oaiz/auth/sign-in?client_id=app-1&return=%2F`, { redirect: "manual" });
+    const sent = received.at(-1);
+    expect(sent?.url).toBe("/__oaiz/auth/sign-in?client_id=app-1&return=%2F");
+    expect(sent?.headers["x-oaiz-app-route"]).toBe("auth");
+    expect(sent?.headers.host).toBe(new URL(origin).host);
+  });
+
+  it("streams an answer as it arrives", async () => {
+    const answer = await fetch(`${origin}/__oaiz/api/ingest/stream`);
+    const reader = answer.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toContain("event: one");
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      rest += new TextDecoder().decode(value);
+    }
+    expect(rest).toContain("event: two");
+  });
+
+  it("ends the request to the API when the browser stops reading a stream", async () => {
+    const controller = new AbortController();
+    const answer = await fetch(`${origin}/__oaiz/api/ingest/open`, { signal: controller.signal });
+    const reader = answer.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("event: one");
+    controller.abort();
+    await vi.waitFor(() => expect(openStreamClosed).toBe(true));
+  });
+
+  it("leaves every other path to Vite", async () => {
+    const count = received.length;
+    const app = await fetch(`${origin}/`);
+    expect(await app.text()).toContain("<title>app</title>");
+    expect((await fetch(`${origin}/__oaiz/status`)).status).not.toBe(204);
+    expect(received).toHaveLength(count);
+  });
 });

@@ -19,11 +19,14 @@ export interface OaizTestServerOptions {
   directory: string;
 }
 
-/** Answers an app's OAIZ requests under `/__oaiz-test/` from one local test database per id. */
+/**
+ * Answers an app's OAIZ requests on its own origin, `/__oaiz/auth/` and `/__oaiz/api/`, from one
+ * local test database per id.
+ */
 export interface OaizTestServer {
   handle(request: Request): Promise<Response>;
-  /** An access token that signs memberId in to the app clientId. */
-  issueToken(memberId: string, clientId: string): string;
+  /** The `Cookie` header of a session that signs memberId in to the app clientId. */
+  sessionCookie(memberId: string, clientId: string): string;
   /**
    * Reads the folder again, then empties every open database and runs its seed. A database whose
    * schema file changed is built again; one whose schema file is gone is closed.
@@ -32,15 +35,14 @@ export interface OaizTestServer {
   close(): Promise<void>;
 }
 
-const prefix = "/__oaiz-test/";
-const oauthPrefix = `${prefix}oauth/`;
+const authPrefix = "/__oaiz/auth/";
 
 const rowsRoute =
-  /^\/__oaiz-test\/storage\/databases\/([^/]+)\/rows\/(select|insert|upsert|update|delete)$/;
+  /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/rows\/(select|insert|upsert|update|delete)$/;
 
-const functionCallRoute = /^\/__oaiz-test\/storage\/databases\/([^/]+)\/functions\/call$/;
+const functionCallRoute = /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/functions\/call$/;
 
-const appUsersRoute = /^\/__oaiz-test\/user\/apps\/([^/]+)\/users$/;
+const appUsersRoute = /^\/__oaiz\/api\/user\/apps\/([^/]+)\/users$/;
 
 /** The page sizes the OAIZ server accepts for a collection. */
 const defaultPageSize = 20;
@@ -259,13 +261,14 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
         }
         return listAppUsers(request, decodeURIComponent(usersRoute[1]));
       }
-      if (path.startsWith(oauthPrefix)) {
-        const answer = await auth.handle(request, path.slice(oauthPrefix.length));
+      if (path.startsWith(authPrefix)) {
+        const answer = await auth.handle(request, path.slice(authPrefix.length));
         if (answer !== undefined) return answer;
+        return new Response("404 page not found", { status: 404, headers: { "content-type": "text/plain" } });
       }
       return json(501, unsupported);
     },
-    issueToken: (memberId, clientId) => auth.issueToken(memberId, clientId),
+    sessionCookie: (memberId, clientId) => auth.sessionCookie(memberId, clientId),
     reset,
     async close() {
       const entries = [...open.values()];

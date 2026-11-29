@@ -6,6 +6,7 @@ import type {
   DtoVoiceDelegationResultPayload,
 } from "../models";
 import type { OaizChatMessage } from "./chat";
+import { appRequestHeaders } from "./auth";
 import { sendRaw } from "./raw-request";
 import { failure, failureFrom, type OaizError, type OaizResponse } from "./response";
 import { readSseStream, type OpenStream } from "./sse-stream";
@@ -159,11 +160,7 @@ export interface OaizVoiceSnapshot {
 
 /** What a voice conversation needs from the member's session with the app. */
 export interface OaizVoiceAuth {
-  /** The access token, renewed first when it expires soon. */
-  accessToken(): Promise<string | undefined>;
-  /** The stored access token, read with no network call. */
-  storedAccessToken(): string | undefined;
-  /** Runs `hook` before a sign-out forgets the session, and answers the function that removes it. */
+  /** Runs `hook` before a sign-out ends the session, and answers the function that removes it. */
   beforeSignOut(hook: () => Promise<void>): () => void;
 }
 
@@ -425,8 +422,6 @@ export class OaizVoice {
     this.channel = dataChannel;
     dataChannel.onmessage = (ev: MessageEvent<string>) => {
       if (this.channel !== dataChannel) return;
-      // Renews only near expiry, so a quiet call still holds a token its release can send.
-      void this.auth.accessToken();
       try {
         this.handleProviderEvent(JSON.parse(ev.data) as ProviderEvent);
       } catch {
@@ -708,13 +703,15 @@ export class OaizVoice {
     this.teardown();
   };
 
-  /** A raw request, because the generated client has no keepalive option. */
+  /**
+   * A raw request, because the generated client has no keepalive option. It carries the session
+   * cookies as sent; a page that is leaving cannot renew an expired one, so OAIZ refuses that release.
+   */
   private releaseOnLeave(liveSessionId: string): void {
-    const token = this.auth.storedAccessToken();
     void sendRaw(
       this.url,
       { operation: "deleteAppLiveVoiceSession", params: { appUuid: this.app, id: liveSessionId } },
-      { headers: token === undefined ? {} : { Authorization: `Bearer ${token}` }, keepalive: true },
+      { headers: Object.fromEntries(appRequestHeaders()), keepalive: true },
     ).catch(() => undefined);
   }
 

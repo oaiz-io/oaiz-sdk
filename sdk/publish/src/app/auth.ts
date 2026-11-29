@@ -1,13 +1,11 @@
 import type { OaizError } from "./response";
 
-/** A member's session with an app. */
+/** A member's session with an app. It carries no credential: OAIZ keeps those in cookies page code cannot read. */
 export interface OaizSession {
-  /** The app access token every request of the client sends as its Bearer credential. */
-  accessToken: string;
-  /** When the access token expires, in milliseconds since the Unix epoch. */
+  /** When the session's current access expires, in milliseconds since the Unix epoch; OAIZ renews it on use. */
   expiresAt: number;
-  /** The scope the member approved, space separated. */
-  scope: string;
+  /** The signed-in member. */
+  user: OaizUser;
 }
 
 /** The member a session signs in, as OAIZ releases them to the app. */
@@ -27,27 +25,29 @@ export type OaizAuthResponse<T> =
   | { data: T; error: null }
   | { data: null; error: OaizError };
 
-/** Signs a member in to the app with OAIZ from the browser, keeps the session fresh and signs out. */
+/** Signs a member in to the app with OAIZ from the browser and signs out. */
 export interface OaizAuth {
-  /** Sends the browser to OAIZ to approve the sign-in; the page loads again at the same address, signed in. */
+  /** Sends the browser to OAIZ's sign-in on this host; the page loads again at the same address, signed in. */
   signIn(): Promise<{ error: OaizError | null }>;
-  /**
-   * The current session, renewed first when its access token expires within a minute; `data` is null
-   * when no member is signed in. `error` reports a sign-in this page came back from that failed; a
-   * session from before it stays in use for requests.
-   */
+  /** The current session; `data` is null when no member is signed in on this host. */
   getSession(): Promise<OaizAuthResponse<OaizSession | null>>;
   /** The signed-in member. */
   getUser(): Promise<OaizAuthResponse<OaizUser>>;
-  /** Ends the session at OAIZ and forgets it in this browser, whatever OAIZ answers. */
+  /** Ends the session at OAIZ, in every tab of this host. */
   signOut(): Promise<{ error: OaizError | null }>;
+  /** Calls `listener` when the session ends through `signOut` in this or another tab of this host, and answers the function that removes it. */
+  onSignOut(listener: () => void): () => void;
 }
 
-/** How long before its expiry an access token is renewed. */
-const RENEW_BEFORE_EXPIRY_MS = 60_000;
-const SCOPE = "openid email profile";
-/** The parameters OAIZ adds to the page address when it sends the browser back. */
-const RESPONSE_PARAMETERS = ["code", "state", "iss", "error", "error_description"];
+/** The header OAIZ's app-host admission requires on every fetch. */
+export const APP_REQUEST_HEADER = "X-OAIZ-Request";
+const AUTH_PATH = "/__oaiz/auth";
+const API_PATH = "/__oaiz/api";
+/** The slugs of a refused app-host session: no session, an ended one, or one OAIZ does not accept. */
+const SIGNED_OUT_SLUGS = new Set(["app-session-required", "app-session-expired", "session-revoked", "invalid-token"]);
+/** The slugs of a live session whose access a renewal replaces: expired, or issued before the member's access changed. */
+const RENEWABLE_SLUGS = new Set(["token-expired", "authority-refresh-required"]);
+const SIGNED_OUT_MESSAGE = "signed-out";
 
 const NO_BROWSER: OaizError = {
   message: "Signing in needs a browser page.",
@@ -59,202 +59,132 @@ const SIGNED_OUT: OaizError = {
   code: "auth-signed-out",
   hints: [],
 };
-const STATE_MISMATCH: OaizError = {
-  message: "The sign-in answer does not belong to the sign-in this page started.",
-  code: "auth-state-mismatch",
-  hints: [],
-};
-const ISSUER_MISMATCH: OaizError = {
-  message: "The sign-in answer does not come from the OAIZ this page signed in with.",
-  code: "auth-issuer-mismatch",
-  hints: [],
-};
 
-interface StoredSession extends OaizSession {
-  refreshToken: string;
+/** The page's origin, or undefined outside a browser page. */
+function pageOrigin(): string | undefined {
+  const origin = (globalThis as { location?: Location }).location?.origin;
+  return origin === undefined || origin === "null" ? undefined : origin;
 }
 
-/** The sign-in this page started and has not completed. */
-interface PendingSignIn {
-  state: string;
-  verifier: string;
-  redirectUri: string;
-  issuer: string;
-}
-
-interface SessionRead {
-  session: StoredSession | undefined;
-  error: OaizError | null;
-}
-
-/** A token endpoint answer: new tokens, or an error and whether OAIZ refused the request. */
-type TokenAnswer =
-  | { tokens: StoredSession; error?: undefined; refused?: undefined }
-  | { tokens?: undefined; error: OaizError; refused: boolean };
-
-interface BrowserScope {
-  location: Location;
-  sessionStorage: Storage;
-  history: History;
-}
-
-function browser(): BrowserScope | undefined {
-  const scope = globalThis as Partial<BrowserScope>;
-  if (scope.location === undefined || scope.sessionStorage === undefined || scope.history === undefined) {
-    return undefined;
-  }
-  return { location: scope.location, sessionStorage: scope.sessionStorage, history: scope.history };
+/** The address app calls go to: `/__oaiz/api` on the page's own origin. */
+export function appApiBase(): string {
+  return `${pageOrigin() ?? ""}${API_PATH}`;
 }
 
 /**
- * The session of one app in this browser tab, kept in sessionStorage under `oaiz.auth.<app>`: it
- * survives reloads and ends when the tab closes. The app
- * signs in as a public client: a PKCE verifier proves the sign-in, and no request carries a client
- * secret.
+ * Headers of an app-host fetch: the OAIZ request header and never an Authorization header. The
+ * browser attaches the host's session cookies itself.
+ */
+export function appRequestHeaders(headers?: HeadersInit): Headers {
+  const merged = new Headers(headers);
+  merged.delete("Authorization");
+  merged.set(APP_REQUEST_HEADER, "1");
+  return merged;
+}
+
+/**
+ * The session of one app on this host. OAIZ runs the sign-in on the host and keeps the session in
+ * `HttpOnly` cookies, so this class holds no credential and stores nothing in the browser.
  */
 export class AppAuth implements OaizAuth {
-  private readonly issuer: string;
-  private readonly sessionKey: string;
-  private readonly signInKey: string;
-  /** Completes a sign-in the page came back from; settles with its error, or null. */
-  private readonly redirect: Promise<OaizError | null>;
-  private renewing: Promise<SessionRead> | undefined;
+  private refreshing: Promise<boolean> | undefined;
   private readonly signOutHooks = new Set<() => Promise<void>>();
+  private readonly signOutListeners = new Set<() => void>();
+  private readonly channel: BroadcastChannel | undefined;
 
-  constructor(
-    url: string,
-    private readonly app: string,
-  ) {
-    this.issuer = `${url.replace(/\/+$/, "")}/oauth`;
-    this.sessionKey = `oaiz.auth.${app}`;
-    this.signInKey = `oaiz.auth.${app}.signIn`;
-    this.redirect = this.completeSignIn();
+  constructor(private readonly app: string) {
+    if (typeof BroadcastChannel !== "undefined") {
+      this.channel = new BroadcastChannel(`oaiz.auth.${app}`);
+      this.channel.onmessage = (event: MessageEvent) => {
+        if (event.data === SIGNED_OUT_MESSAGE) this.notifySignedOut();
+      };
+      // Node keeps a process running while a channel is referenced; browsers have no unref.
+      (this.channel as { unref?: () => void }).unref?.();
+    }
   }
 
+  /**
+   * Fetches an app-host address with the OAIZ request header. A 401 `token-expired` or
+   * `authority-refresh-required` renews the session once, shared by every caller at that moment,
+   * and sends the request once more. A refused renewal ends the session, so that second answer is
+   * the signed-out refusal.
+   */
+  readonly fetch: typeof fetch = async (input, init) => {
+    const request = (): RequestInit => ({ ...init, headers: appRequestHeaders(init?.headers), credentials: "same-origin" });
+    const response = await fetch(input, request());
+    if (response.status !== 401 || !RENEWABLE_SLUGS.has((await refusalSlug(response.clone())) ?? "")) return response;
+    if (!(await this.refresh())) return response;
+    return fetch(input, request());
+  };
+
   async signIn(): Promise<{ error: OaizError | null }> {
-    const scope = browser();
-    if (scope === undefined) {
+    const location = (globalThis as { location?: Location }).location;
+    if (location === undefined || pageOrigin() === undefined) {
       return { error: NO_BROWSER };
     }
-    try {
-      const response = await fetch(`${this.issuer}/.well-known/openid-configuration`, {
-        headers: { Accept: "application/json" },
-      });
-      const discovery = await readJSON(response);
-      if (
-        !response.ok ||
-        !isRecord(discovery) ||
-        typeof discovery.issuer !== "string" ||
-        typeof discovery.authorization_endpoint !== "string"
-      ) {
-        return { error: answerError(response.status, discovery) };
-      }
-      const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-      const page = new URL(scope.location.href);
-      page.hash = "";
-      // OAIZ appends its answer to the redirect URI, so the page's own parameters
-      // with those names would be read as the answer.
-      for (const name of RESPONSE_PARAMETERS) {
-        page.searchParams.delete(name);
-      }
-      const pending: PendingSignIn = {
-        state: base64url(crypto.getRandomValues(new Uint8Array(16))),
-        verifier,
-        redirectUri: page.toString(),
-        issuer: discovery.issuer,
-      };
-      scope.sessionStorage.setItem(this.signInKey, JSON.stringify(pending));
-      const target = new URL(discovery.authorization_endpoint);
-      target.searchParams.set("response_type", "code");
-      target.searchParams.set("client_id", this.app);
-      target.searchParams.set("redirect_uri", pending.redirectUri);
-      target.searchParams.set("scope", SCOPE);
-      target.searchParams.set("state", pending.state);
-      target.searchParams.set("code_challenge", base64url(new Uint8Array(digest)));
-      target.searchParams.set("code_challenge_method", "S256");
-      scope.location.assign(target.toString());
-      return { error: null };
-    } catch (cause) {
-      return { error: transportError(cause) };
-    }
+    const query = new URLSearchParams({
+      client_id: this.app,
+      return: `${location.pathname}${location.search}${location.hash}`,
+    });
+    location.assign(`${AUTH_PATH}/sign-in?${query.toString()}`);
+    return { error: null };
   }
 
   async getSession(): Promise<OaizAuthResponse<OaizSession | null>> {
-    const read = await this.session();
-    if (read.error !== null) {
-      return { data: null, error: read.error };
-    }
-    if (read.session === undefined) {
-      return { data: null, error: null };
-    }
-    const { accessToken, expiresAt, scope } = read.session;
-    return { data: { accessToken, expiresAt, scope }, error: null };
-  }
-
-  async getUser(): Promise<OaizAuthResponse<OaizUser>> {
-    const read = await this.session();
-    if (read.session === undefined) {
-      return { data: null, error: read.error ?? SIGNED_OUT };
-    }
+    let response: Response;
     try {
-      const response = await fetch(`${this.issuer}/userinfo`, {
-        headers: { Authorization: `Bearer ${read.session.accessToken}` },
+      response = await this.fetch(`${pageOrigin() ?? ""}${AUTH_PATH}/session`, {
+        headers: { Accept: "application/json" },
       });
-      const claims = await readJSON(response);
-      if (!response.ok || !isRecord(claims) || typeof claims.sub !== "string") {
-        return { data: null, error: answerError(response.status, claims) };
-      }
-      const user: OaizUser = { id: claims.sub };
-      if (typeof claims.email === "string") {
-        user.email = claims.email;
-      }
-      if (typeof claims.email_verified === "boolean") {
-        user.emailVerified = claims.email_verified;
-      }
-      if (typeof claims.name === "string") {
-        user.name = claims.name;
-      }
-      return { data: user, error: null };
     } catch (cause) {
       return { data: null, error: transportError(cause) };
     }
+    const body = await readJSON(response);
+    if (response.status === 401 && isRecord(body) && typeof body.slug === "string" && SIGNED_OUT_SLUGS.has(body.slug)) {
+      return { data: null, error: null };
+    }
+    const session = response.ok ? parseSession(body) : undefined;
+    if (session === undefined) {
+      return { data: null, error: answerError(response.status, body) };
+    }
+    return { data: session, error: null };
+  }
+
+  async getUser(): Promise<OaizAuthResponse<OaizUser>> {
+    const session = await this.getSession();
+    if (session.error !== null) return { data: null, error: session.error };
+    if (session.data === null) return { data: null, error: SIGNED_OUT };
+    return { data: session.data.user, error: null };
   }
 
   async signOut(): Promise<{ error: OaizError | null }> {
-    await this.redirect;
     await Promise.all([...this.signOutHooks].map((hook) => hook()));
-    await this.renewing;
-    const stored = this.readSession();
-    this.clearSession();
-    if (stored === undefined) {
-      return { error: null };
-    }
+    let response: Response;
     try {
-      const response = await fetch(
-        `${this.issuer}/revoke`,
-        formRequest({ token: stored.refreshToken, token_type_hint: "refresh_token", client_id: this.app }),
-      );
-      if (response.status === 200) {
-        return { error: null };
-      }
-      return { error: answerError(response.status, await readJSON(response)) };
+      response = await fetch(`${pageOrigin() ?? ""}${AUTH_PATH}/sign-out`, {
+        method: "POST",
+        headers: appRequestHeaders(),
+        credentials: "same-origin",
+      });
     } catch (cause) {
       return { error: transportError(cause) };
     }
+    if (response.status !== 204) {
+      return { error: answerError(response.status, await readJSON(response)) };
+    }
+    this.channel?.postMessage(SIGNED_OUT_MESSAGE);
+    this.notifySignedOut();
+    return { error: null };
   }
 
-  /** The access token a request sends; undefined when no member is signed in. */
-  async accessToken(): Promise<string | undefined> {
-    return (await this.session()).session?.accessToken;
+  onSignOut(listener: () => void): () => void {
+    this.signOutListeners.add(listener);
+    return () => {
+      this.signOutListeners.delete(listener);
+    };
   }
 
-  /** The stored access token, read with no network call, for a request page leave can end. */
-  storedAccessToken(): string | undefined {
-    return this.readSession()?.accessToken;
-  }
-
-  /** Runs `hook` before a sign-out forgets the session, and answers the function that removes it. `hook` must not reject. */
+  /** Runs `hook` before a sign-out ends the session, and answers the function that removes it. `hook` must not reject. */
   beforeSignOut(hook: () => Promise<void>): () => void {
     this.signOutHooks.add(hook);
     return () => {
@@ -263,142 +193,30 @@ export class AppAuth implements OaizAuth {
   }
 
   /**
-   * The stored session, renewed first when its access token expires within a minute. One renewal
-   * runs at a time per client, and every caller waits for it. A sign-in this page came back from
-   * that failed is reported with it, so a session kept from before does not hide the failure.
+   * Renews the session's cookies; true when OAIZ answered, renewed or refused, and false when no
+   * answer arrived. One renewal runs at a time.
    */
-  private async session(): Promise<SessionRead> {
-    const redirectError = await this.redirect;
-    const stored = this.readSession();
-    if (stored === undefined) {
-      return { session: undefined, error: redirectError };
-    }
-    if (stored.expiresAt - Date.now() > RENEW_BEFORE_EXPIRY_MS) {
-      return { session: stored, error: redirectError };
-    }
-    if (this.renewing === undefined) {
-      this.renewing = this.renew(stored).finally(() => {
-        this.renewing = undefined;
-      });
-    }
-    const read = await this.renewing;
-    return redirectError === null ? read : { session: read.session, error: redirectError };
-  }
-
-  /**
-   * Rotates the session's refresh token. A refusal ends the session in this browser; when no
-   * answer arrives the current access token is sent until a renewal succeeds.
-   */
-  private async renew(stored: StoredSession): Promise<SessionRead> {
-    const answer = await this.requestTokens({
-      grant_type: "refresh_token",
-      refresh_token: stored.refreshToken,
-      client_id: this.app,
+  private refresh(): Promise<boolean> {
+    this.refreshing ??= (async () => {
+      try {
+        await fetch(`${pageOrigin() ?? ""}${AUTH_PATH}/refresh`, {
+          method: "POST",
+          headers: appRequestHeaders(),
+          credentials: "same-origin",
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    })().finally(() => {
+      this.refreshing = undefined;
     });
-    if (answer.tokens !== undefined) {
-      this.writeSession(answer.tokens);
-      return { session: answer.tokens, error: null };
-    }
-    if (answer.refused) {
-      this.clearSession();
-      return { session: undefined, error: answer.error };
-    }
-    return { session: stored, error: null };
+    return this.refreshing;
   }
 
-  /**
-   * Redeems the code OAIZ sent the browser back with. The pending sign-in is removed before any
-   * request, so a second client on the page never redeems the code again, and the response
-   * parameters leave the page address.
-   */
-  private async completeSignIn(): Promise<OaizError | null> {
-    const scope = browser();
-    if (scope === undefined) {
-      return null;
-    }
-    try {
-      const page = new URL(scope.location.href);
-      const parameters = new URLSearchParams(page.search);
-      const state = parameters.get("state");
-      const code = parameters.get("code");
-      const error = parameters.get("error");
-      if (state === null || (code === null && error === null)) {
-        return null;
-      }
-      const raw = scope.sessionStorage.getItem(this.signInKey);
-      if (raw === null) {
-        return null;
-      }
-      scope.sessionStorage.removeItem(this.signInKey);
-      for (const name of RESPONSE_PARAMETERS) {
-        page.searchParams.delete(name);
-      }
-      scope.history.replaceState(scope.history.state, "", page.toString());
-      const pending = parsePendingSignIn(raw);
-      if (pending === undefined || pending.state !== state) {
-        return STATE_MISMATCH;
-      }
-      if (parameters.get("iss") !== pending.issuer) {
-        return ISSUER_MISMATCH;
-      }
-      if (error !== null) {
-        return { message: parameters.get("error_description") ?? error, code: error, hints: [] };
-      }
-      const answer = await this.requestTokens({
-        grant_type: "authorization_code",
-        code: code ?? "",
-        redirect_uri: pending.redirectUri,
-        client_id: this.app,
-        code_verifier: pending.verifier,
-      });
-      if (answer.tokens === undefined) {
-        return answer.error;
-      }
-      this.writeSession(answer.tokens);
-      return null;
-    } catch (cause) {
-      return transportError(cause);
-    }
+  private notifySignedOut(): void {
+    for (const listener of [...this.signOutListeners]) listener();
   }
-
-  private async requestTokens(form: Record<string, string>): Promise<TokenAnswer> {
-    let response: Response;
-    try {
-      response = await fetch(`${this.issuer}/token`, formRequest(form));
-    } catch (cause) {
-      return { error: transportError(cause), refused: false };
-    }
-    const body = await readJSON(response);
-    const tokens = response.ok ? parseTokens(body) : undefined;
-    if (tokens !== undefined) {
-      return { tokens };
-    }
-    const refused =
-      (response.status === 400 || response.status === 401) && isRecord(body) && typeof body.error === "string";
-    return { error: answerError(response.status, body), refused };
-  }
-
-  private readSession(): StoredSession | undefined {
-    const raw = browser()?.sessionStorage.getItem(this.sessionKey);
-    return raw === null || raw === undefined ? undefined : parseSession(raw);
-  }
-
-  private writeSession(session: StoredSession): void {
-    browser()?.sessionStorage.setItem(this.sessionKey, JSON.stringify(session));
-  }
-
-  private clearSession(): void {
-    browser()?.sessionStorage.removeItem(this.sessionKey);
-  }
-}
-
-/** A form POST without an Authorization header, a CORS simple request. */
-function formRequest(form: Record<string, string>): RequestInit {
-  return {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(form).toString(),
-  };
 }
 
 async function readJSON(response: Response): Promise<unknown> {
@@ -409,79 +227,37 @@ async function readJSON(response: Response): Promise<unknown> {
   }
 }
 
+async function refusalSlug(response: Response): Promise<string | undefined> {
+  const body = await readJSON(response);
+  return isRecord(body) && typeof body.slug === "string" ? body.slug : undefined;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** The session a token answer carries, or undefined when it carries none. */
-function parseTokens(body: unknown): StoredSession | undefined {
-  if (
-    !isRecord(body) ||
-    typeof body.access_token !== "string" ||
-    typeof body.refresh_token !== "string" ||
-    typeof body.expires_in !== "number"
-  ) {
+/** The session `GET /__oaiz/auth/session` answers, or undefined when the answer is not one. */
+function parseSession(body: unknown): OaizSession | undefined {
+  if (!isRecord(body) || typeof body.sub !== "string" || typeof body.expiresAt !== "string") {
     return undefined;
   }
-  return {
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token,
-    expiresAt: Date.now() + body.expires_in * 1000,
-    scope: typeof body.scope === "string" ? body.scope : "",
-  };
+  const expiresAt = Date.parse(body.expiresAt);
+  if (Number.isNaN(expiresAt)) return undefined;
+  const user: OaizUser = { id: body.sub };
+  if (typeof body.email === "string") user.email = body.email;
+  if (typeof body.emailVerified === "boolean") user.emailVerified = body.emailVerified;
+  if (typeof body.name === "string") user.name = body.name;
+  return { expiresAt, user };
 }
 
-function parseSession(raw: string): StoredSession | undefined {
-  const value = parseStored(raw);
-  if (
-    !isRecord(value) ||
-    typeof value.accessToken !== "string" ||
-    typeof value.refreshToken !== "string" ||
-    typeof value.expiresAt !== "number" ||
-    typeof value.scope !== "string"
-  ) {
-    return undefined;
-  }
-  return {
-    accessToken: value.accessToken,
-    refreshToken: value.refreshToken,
-    expiresAt: value.expiresAt,
-    scope: value.scope,
-  };
-}
-
-function parsePendingSignIn(raw: string): PendingSignIn | undefined {
-  const value = parseStored(raw);
-  if (
-    !isRecord(value) ||
-    typeof value.state !== "string" ||
-    typeof value.verifier !== "string" ||
-    typeof value.redirectUri !== "string" ||
-    typeof value.issuer !== "string"
-  ) {
-    return undefined;
-  }
-  return {
-    state: value.state,
-    verifier: value.verifier,
-    redirectUri: value.redirectUri,
-    issuer: value.issuer,
-  };
-}
-
-function parseStored(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
-/** An OAIZ answer that is not a success: an OAuth error body names the code, and anything else the status. */
+/** An OAIZ answer that is not a success, with the code its body names. */
 function answerError(status: number, body: unknown): OaizError {
-  if (isRecord(body) && typeof body.error === "string") {
-    const description = typeof body.error_description === "string" ? body.error_description : body.error;
-    return { message: description, code: body.error, hints: [] };
+  if (isRecord(body) && typeof body.message === "string") {
+    return {
+      message: body.message,
+      code: typeof body.slug === "string" ? body.slug : "",
+      hints: Array.isArray(body.hints) ? body.hints.filter((hint): hint is string => typeof hint === "string") : [],
+    };
   }
   return { message: `OAIZ answered ${status}.`, code: "", hints: [] };
 }
@@ -489,12 +265,4 @@ function answerError(status: number, body: unknown): OaizError {
 /** No answer arrived; the code is empty, as for a query the builder could not send. */
 function transportError(cause: unknown): OaizError {
   return { message: cause instanceof Error ? cause.message : String(cause), code: "", hints: [] };
-}
-
-function base64url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

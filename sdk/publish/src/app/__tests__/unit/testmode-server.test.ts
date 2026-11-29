@@ -42,13 +42,13 @@ function rowsRequest(
   server: OaizTestServer,
   operation: string,
   body: unknown,
-  token = server.issueToken(ADA, APP),
+  token = server.sessionCookie(ADA, APP),
   database = DB,
 ) {
   return server.handle(
-    new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${database}/rows/${operation}`, {
+    new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${database}/rows/${operation}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers: { cookie: token, "sec-fetch-site": "same-origin", "x-oaiz-request": "1", "content-type": "application/json" },
       body: JSON.stringify(body),
     }),
   );
@@ -57,13 +57,13 @@ function rowsRequest(
 function functionCall(
   server: OaizTestServer,
   body: unknown,
-  token = server.issueToken(ADA, APP),
+  token = server.sessionCookie(ADA, APP),
   database = DB,
 ) {
   return server.handle(
-    new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${database}/functions/call`, {
+    new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${database}/functions/call`, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers: { cookie: token, "sec-fetch-site": "same-origin", "x-oaiz-request": "1", "content-type": "application/json" },
       body: JSON.stringify(body),
     }),
   );
@@ -172,11 +172,11 @@ describe("test server", () => {
   });
 
   it.each([
-    ["POST", "/__oaiz-test/ingest/tools/run"],
-    ["POST", "/__oaiz-test/ingest/event"],
-    ["POST", "/__oaiz-test/ingest/llm/call"],
-    ["POST", "/__oaiz-test/internalagents/chat/conversations"],
-    ["GET", "/__oaiz-test/storage/sql"],
+    ["POST", "/__oaiz/api/ingest/tools/run"],
+    ["POST", "/__oaiz/api/ingest/event"],
+    ["POST", "/__oaiz/api/ingest/llm/call"],
+    ["POST", "/__oaiz/api/internalagents/chat/conversations"],
+    ["GET", "/__oaiz/api/storage/sql"],
   ])("answers %s %s as unsupported", async (method, path) => {
     const response = await server.handle(new Request(`http://app.example.test:4381${path}`, { method }));
     expect(response.status).toBe(501);
@@ -199,10 +199,10 @@ describe("test server", () => {
     });
     const usersServer = await createTestServer({ directory: usersFolder.directory });
     try {
-      const list = (query: string, token = usersServer.issueToken(ADA, APP), app = APP) =>
+      const list = (query: string, token = usersServer.sessionCookie(ADA, APP), app = APP) =>
         usersServer.handle(
-          new Request(`http://app.example.test:4381/__oaiz-test/user/apps/${app}/users${query}`, {
-            headers: { authorization: `Bearer ${token}` },
+          new Request(`http://app.example.test:4381/__oaiz/api/user/apps/${app}/users${query}`, {
+            headers: { cookie: token, "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
           }),
         );
       const first = await list("?pageSize=2");
@@ -222,7 +222,7 @@ describe("test server", () => {
       });
       expect((await (await list("?query=hOPP")).json()).items).toEqual([{ id: GRACE, name: "Grace Hopper" }]);
       expect((await (await list(`?userId=${ADA}`)).json()).items).toEqual([{ id: ADA, name: "Ada Lovelace" }]);
-      const otherApp = await list("", usersServer.issueToken(ADA, APP), OTHER);
+      const otherApp = await list("", usersServer.sessionCookie(ADA, APP), OTHER);
       expect(otherApp.status).toBe(404);
       expect(await otherApp.json()).toEqual({ message: "app not found", slug: "app-not-found" });
       expect((await list("?pageSize=101")).status).toBe(400);
@@ -237,7 +237,7 @@ describe("test server", () => {
     "answers %s called with another method than POST as Core's router does",
     async (route) => {
       const response = await server.handle(
-        new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${DB}/${route}`),
+        new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/${route}`),
       );
       expect(response.status).toBe(404);
       expect(await response.text()).toBe("404 page not found");
@@ -341,9 +341,9 @@ describe("test server", () => {
     ],
   ])("refuses %s as Core's binding does", async (_, body, answer) => {
     const response = await server.handle(
-      new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${DB}/rows/select`, {
+      new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/rows/select`, {
         method: "POST",
-        headers: { authorization: `Bearer ${server.issueToken(ADA, APP)}` },
+        headers: { cookie: server.sessionCookie(ADA, APP), "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
         body,
       }),
     );
@@ -354,9 +354,9 @@ describe("test server", () => {
   it("pages past the last row at the largest offset Core takes", async () => {
     await server.reset();
     const response = await server.handle(
-      new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${DB}/rows/select`, {
+      new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/rows/select`, {
         method: "POST",
-        headers: { authorization: `Bearer ${server.issueToken(ADA, APP)}` },
+        headers: { cookie: server.sessionCookie(ADA, APP), "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
         body: '{"table":"projects","offset":9223372036854775807}',
       }),
     );
@@ -364,29 +364,57 @@ describe("test server", () => {
     expect(await response.json()).toEqual({ rows: [] });
   });
 
-  it("refuses a request without a bearer token as Core does", async () => {
+  it("refuses a request without a session cookie as Core does", async () => {
     const response = await server.handle(
-      new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${DB}/rows/select`, {
+      new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/rows/select`, {
         method: "POST",
+        headers: { "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
         body: JSON.stringify({ table: "projects" }),
       }),
     );
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe("Bearer");
     expect(await response.json()).toEqual({
-      message: "Authorization header not provided",
-      slug: "no-authorization-header",
+      message: "app session cookie is required",
+      slug: "app-session-required",
     });
   });
 
-  it("refuses a token the test mode did not issue as Core does", async () => {
-    const response = await rowsRequest(server, "select", { table: "projects" }, "not-a-token");
+  it("refuses a cookie the test mode did not issue as Core does", async () => {
+    const response = await rowsRequest(server, "select", { table: "projects" }, "oaiz_test_session=not-a-session");
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe('Bearer error="invalid_token"');
-    expect(await response.json()).toEqual({
-      message: "authentication: Invalid token",
-      slug: "invalid-token",
-    });
+    expect(((await response.json()) as { slug: string }).slug).toBe("app-session-required");
+  });
+
+  it.each([
+    ["a request from another site", { "sec-fetch-site": "same-site", "x-oaiz-request": "1" }],
+    ["a request without the OAIZ header", { "sec-fetch-site": "same-origin" }],
+  ])("refuses %s with the session cookie as Core does", async (_, headers) => {
+    const response = await server.handle(
+      new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/rows/select`, {
+        method: "POST",
+        headers: { cookie: server.sessionCookie(ADA, APP), ...headers },
+        body: JSON.stringify({ table: "projects" }),
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { slug: string }).slug).toBe("app-origin-required");
+  });
+
+  it("refuses an Authorization header as Core does on an app host", async () => {
+    const response = await server.handle(
+      new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/rows/select`, {
+        method: "POST",
+        headers: {
+          cookie: server.sessionCookie(ADA, APP),
+          "sec-fetch-site": "same-origin",
+          "x-oaiz-request": "1",
+          authorization: "Bearer anything",
+        },
+        body: JSON.stringify({ table: "projects" }),
+      }),
+    );
+    expect(response.status).toBe(401);
+    expect(((await response.json()) as { slug: string }).slug).toBe("invalid-token");
   });
 });
 
@@ -623,10 +651,10 @@ describe("test server on a database with every managed extension", () => {
   ])("refuses unsupported raw %s requests explicitly: %s", async (route, sql) => {
     const { server } = served;
     const response = await server.handle(
-      new Request(`http://app.example.test:4381/__oaiz-test/storage/databases/${DB}/${route}`, {
+      new Request(`http://app.example.test:4381/__oaiz/api/storage/databases/${DB}/${route}`, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${server.issueToken(ADA, APP)}`,
+          cookie: server.sessionCookie(ADA, APP), "sec-fetch-site": "same-origin", "x-oaiz-request": "1",
           "content-type": "application/json",
         },
         body: JSON.stringify({ sql }),
@@ -864,14 +892,14 @@ describe("test server on many databases", () => {
     try {
       const { folder, server } = served;
       const grace = "7e570000-0000-4000-8000-0000000000b2";
-      expect(() => server.issueToken(grace, APP)).toThrow(`tests/members.json has no member ${grace}`);
+      expect(() => server.sessionCookie(grace, APP)).toThrow(`tests/members.json has no member ${grace}`);
 
       await folder.write(
         "members.json",
         JSON.stringify({ members: [{ id: grace, name: "Grace Hopper", email: "grace@example.test" }] }),
       );
       await server.reset();
-      const after = await rowsRequest(server, "select", { table: "projects" }, server.issueToken(grace, APP));
+      const after = await rowsRequest(server, "select", { table: "projects" }, server.sessionCookie(grace, APP));
       expect(after.status).toBe(404);
     } finally {
       await served.dispose();

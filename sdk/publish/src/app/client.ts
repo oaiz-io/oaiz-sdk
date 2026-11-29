@@ -1,6 +1,6 @@
 import { Client, type ListAppUsersParams } from "../client";
 import type { DtoAppUserPage } from "../models";
-import { AppAuth, type OaizAuth } from "./auth";
+import { AppAuth, appApiBase, type OaizAuth } from "./auth";
 import { OaizChat } from "./chat";
 import { OaizConversations } from "./conversations";
 import { OaizEmbeddings } from "./embeddings";
@@ -14,13 +14,10 @@ import { OaizTools } from "./tools";
 import { failureFrom, type OaizResponse } from "./response";
 import type { FunctionName, FunctionReturns, GenericDatabase, RelationName, RpcArgs } from "./types";
 
-interface OaizClientBaseOptions {
+/** A client that sends one credential. */
+export interface OaizKeyClientOptions {
   /** The OAIZ API base URL. */
   url: string;
-}
-
-/** A client that sends one credential. */
-export interface OaizKeyClientOptions extends OaizClientBaseOptions {
   /** An API key, a member access token or an app access token. */
   key: string;
   /** The database for `from` and `rpc`, if you use those methods. */
@@ -28,13 +25,17 @@ export interface OaizKeyClientOptions extends OaizClientBaseOptions {
   app?: never;
 }
 
-/** A client of an app that signs its member in from the browser. */
-export interface OaizAppClientOptions extends OaizClientBaseOptions {
+/**
+ * A client of an app that signs its member in from the browser. It calls OAIZ at `/__oaiz/api` on
+ * the page's own origin, with the session cookies OAIZ set on that host.
+ */
+export interface OaizAppClientOptions {
   /** The app's ID, which `oaiz view create` prints when it creates the app. */
   app: string;
   /** The id of the database `from` reads and writes and `rpc` calls. */
   database: string;
   key?: never;
+  url?: never;
 }
 
 export type OaizClientOptions = OaizKeyClientOptions | OaizAppClientOptions;
@@ -107,7 +108,7 @@ export class OaizClient<Database extends GenericDatabase = any> {
   }
 }
 
-/** A database client of an app; every request sends the signed-in member's app access token. */
+/** A database client of an app; every request goes to the page's own origin with the member's session cookies. */
 export class OaizAppClient<Database extends GenericDatabase = any> extends OaizClient<Database> {
   /** @internal */
   constructor(
@@ -141,8 +142,7 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
 
 /**
  * An OAIZ client. Pass `database` and the `Database` type `oaiz db types` writes to type its tables.
- * With `app` it also signs the app's member in: creating it in a browser completes a sign-in the
- * page came back from.
+ * With `app` it signs the app's member in on the page's own host and calls OAIZ there.
  */
 export function createClient<Database extends GenericDatabase = any>(
   options: OaizAppClientOptions,
@@ -155,37 +155,27 @@ export function createClient<Database extends GenericDatabase = any>(
 ): OaizClient<Database> {
   const { key, app } = options;
   if (key !== undefined && app === undefined) {
-    const client = new Client({ baseUrl: options.url, bearerToken: key });
-    return new OaizClient<Database>(client, options.database, streamOpener(options.url, async () => key));
+    const url = (options as OaizKeyClientOptions).url;
+    const client = new Client({ baseUrl: url, bearerToken: key });
+    const open = streamOpener(url, () => ({ Authorization: `Bearer ${key}` }));
+    return new OaizClient<Database>(client, options.database, open);
   }
   if (app !== undefined && key === undefined) {
-    const auth = new AppAuth(options.url, app);
-    const client = new Client({
-      baseUrl: options.url,
-      authMode: "transport",
-      hooks: {
-        request: [
-          async (_context, init) => {
-            const token = await auth.accessToken();
-            if (token !== undefined) {
-              (init.headers as Record<string, string>).Authorization = `Bearer ${token}`;
-            }
-          },
-        ],
-      },
-    });
-    const open = streamOpener(options.url, () => auth.accessToken());
-    return new OaizAppClient<Database>(client, options.database, open, auth, new OaizChat(client, open, app, auth, options.url), app);
+    if ((options as { url?: unknown }).url !== undefined) {
+      throw new TypeError("An app client calls OAIZ on its page's own origin; remove url.");
+    }
+    const auth = new AppAuth(app);
+    const base = appApiBase();
+    const client = new Client({ baseUrl: base, authMode: "transport", fetch: auth.fetch });
+    // auth.fetch adds the OAIZ request header to every stream.
+    const open = streamOpener(base, () => ({}), auth.fetch);
+    return new OaizAppClient<Database>(client, options.database, open, auth, new OaizChat(client, open, app, auth, base), app);
   }
   throw new TypeError("createClient needs exactly one of key and app.");
 }
 
 /** The generated client buffers a response body, so run and chat streams are raw requests with the same credential. */
-function streamOpener(url: string, token: () => Promise<string | undefined>): OpenStream {
-  return async (request, body, signal) => {
-    const headers: Record<string, string> = { Accept: "text/event-stream" };
-    const credential = await token();
-    if (credential !== undefined) headers.Authorization = `Bearer ${credential}`;
-    return sendRaw(url, request, { headers, body, signal });
-  };
+function streamOpener(url: string, credential: () => Record<string, string>, send?: typeof fetch): OpenStream {
+  return (request, body, signal) =>
+    sendRaw(url, request, { headers: { Accept: "text/event-stream", ...credential() }, body, signal }, send);
 }

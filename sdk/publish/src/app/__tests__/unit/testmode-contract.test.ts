@@ -208,9 +208,9 @@ beforeAll(async () => {
     servers.set(grant, server);
     // The first request opens the database.
     await server.handle(
-      new Request(`http://app.example.test/__oaiz-test/storage/databases/${DB}/rows/select`, {
+      new Request(`http://app.example.test/__oaiz/api/storage/databases/${DB}/rows/select`, {
         method: "POST",
-        headers: { authorization: `Bearer ${server.issueToken(contract.members.members[0].id, contract.app)}` },
+        headers: { cookie: server.sessionCookie(contract.members.members[0].id, contract.app), "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
         body: '{"table":"projects"}',
       }),
     );
@@ -237,10 +237,10 @@ describe("row contract", () => {
       await server.reset();
       const send = (operation: string, request: JsonValue) =>
         server.handle(
-          new Request(`http://app.example.test/__oaiz-test/storage/databases/${DB}/${operationPath(operation)}`, {
+          new Request(`http://app.example.test/__oaiz/api/storage/databases/${DB}/${operationPath(operation)}`, {
             method: "POST",
             headers: {
-              authorization: `Bearer ${server.issueToken(contractCase.member, contract.app)}`,
+              cookie: server.sessionCookie(contractCase.member, contract.app), "sec-fetch-site": "same-origin", "x-oaiz-request": "1",
               "content-type": "application/json",
             },
             body: stringifyJson(request),

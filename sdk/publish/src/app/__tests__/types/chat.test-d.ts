@@ -24,7 +24,7 @@ import {
 
 describe("chat", () => {
   it("exists on an app client on every database and not on a key client", () => {
-    const app = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const app = createClient({ app: "app-1", database: "db-1" });
     expectTypeOf(app.chat).toEqualTypeOf<OaizChat>();
     expectTypeOf(app.database("db-2").chat).toEqualTypeOf<OaizChat>();
 
@@ -34,7 +34,7 @@ describe("chat", () => {
   });
 
   it("streams chat events and wraps sessions and tools in the response envelope", () => {
-    const { chat } = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const { chat } = createClient({ app: "app-1", database: "db-1" });
     const message: OaizChatMessage = { content: "Hi", systemPrompt: "Be brief." };
 
     expectTypeOf(chat.send(message)).toEqualTypeOf<AsyncIterable<OaizResponse<DtoChatTimelineEvent>>>();
@@ -47,7 +47,7 @@ describe("chat", () => {
   });
 
   it("requires the author's system prompt and the content, and takes only named tools", () => {
-    const { chat } = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const { chat } = createClient({ app: "app-1", database: "db-1" });
     // @ts-expect-error the system prompt is required
     chat.send({ content: "Hi" });
     // @ts-expect-error the system prompt is a string
@@ -78,7 +78,7 @@ describe("chat", () => {
   });
 
   it("opens a voice conversation whose turns name their own tools", () => {
-    const { chat } = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const { chat } = createClient({ app: "app-1", database: "db-1" });
     const voice = chat.voice({ turn: () => ({ systemPrompt: "Be brief.", nativeTools: [{ name: "storage_query" }] }) });
 
     expectTypeOf(voice).toEqualTypeOf<OaizVoice>();
@@ -99,7 +99,7 @@ describe("chat", () => {
   });
 
   it("decides a pending call with the message's turn settings", () => {
-    const { chat } = createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
+    const { chat } = createClient({ app: "app-1", database: "db-1" });
     const decision: OaizChatDecision = { sessionId: "session-1", toolCallId: "call-1", systemPrompt: "Be brief." };
 
     expectTypeOf(chat.approve(decision)).toEqualTypeOf<AsyncIterable<OaizResponse<DtoChatTimelineEvent>>>();

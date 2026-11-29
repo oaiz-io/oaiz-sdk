@@ -32,7 +32,6 @@ as that member, with their access.
 import { createClient } from "@oaiz/sdk";
 
 const oaiz = createClient({
-  url: "https://api.oaiz.io",
   app: "<app id>",
   database: "<database id>",
 });
@@ -64,8 +63,8 @@ const { data: todos, error } = await oaiz.from("todos").select("id, title").eq("
 ## What you can do
 
 Every call resolves to `{ data, error }` and never throws. Only `createClient` throws, when it gets
-both `key` and `app` or neither. The examples use the `oaiz` client from above; text in
-`<angle brackets>` is yours to fill in.
+both `key` and `app` or neither, or `app` with a `url`. The examples use the `oaiz` client from
+above; text in `<angle brackets>` is yours to fill in.
 
 ### Query a database
 

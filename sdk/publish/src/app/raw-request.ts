@@ -33,14 +33,19 @@ export interface RawRequestInit {
   keepalive?: boolean;
 }
 
-/** Sends one raw request to the API at `url`, with a JSON body when `init.body` is set. */
-export function sendRaw(url: string, request: RawRequest, init: RawRequestInit): Promise<Response> {
+/** Sends one raw request to the API at `url` with `send`, with a JSON body when `init.body` is set. */
+export function sendRaw(
+  url: string,
+  request: RawRequest,
+  init: RawRequestInit,
+  send: typeof fetch = globalThis.fetch,
+): Promise<Response> {
   const { method, path } = rawOperations[request.operation];
   const params: Record<string, string> = request.params;
   const search = request.query?.toString() ?? "";
   const headers = { ...init.headers };
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
-  return fetch(
+  return send(
     url.replace(/\/+$/, "") +
       path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name])) +
       (search === "" ? "" : `?${search}`),

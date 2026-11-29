@@ -1,114 +1,71 @@
-// The test mode's OpenID Connect issuer at `/__oaiz-test/oauth`: the shapes of the OAIZ server's OAuth
-// provider that the SDK's sign-in in app/auth.ts reads, with a
-// page that signs in any member of tests/members.json instead of an OAIZ account.
+// The test mode's app-host session at `/__oaiz/auth/`: the routes of the OAIZ server's sign-in on
+// an app's host that the SDK's app/auth.ts calls, with a page that signs in any member of
+// tests/members.json instead of an OAIZ account, and a local HttpOnly cookie for the session.
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import type { OaizTestMember } from "./members";
 
-/** One member's sign-in to one app; its access tokens and its refresh token end together. */
+/** One member's session with one app. */
 export interface SignInSession {
   member: OaizTestMember;
   clientId: string;
-  scope: string;
-  accessTokens: Set<string>;
-  refreshToken: string;
 }
 
 export interface TestAuth {
-  /** Answers a request to the issuer route, the path after `/__oaiz-test/oauth/`; undefined for a route it does not serve. */
+  /** Answers a request to the session route, the path after `/__oaiz/auth/`; undefined for a route it does not serve. */
   handle(request: Request, route: string): Promise<Response | undefined>;
-  /** Opens a session for memberId in the app clientId and returns its access token. */
-  issueToken(memberId: string, clientId: string): string;
-  /** The session of the request's Bearer access token, or the 401 the OAIZ server's app token gate answers. */
+  /** Opens a session for memberId in the app clientId and returns the `Cookie` header that carries it. */
+  sessionCookie(memberId: string, clientId: string): string;
+  /** The session of the request's cookie, or the refusal the OAIZ server's app-host admission answers. */
   authenticate(request: Request): SignInSession | Response;
 }
 
-/** An issued code: single use, and redeemed only by the client, redirect URI and verifier it was issued for. */
-interface AuthorizationCode {
-  member: OaizTestMember;
-  clientId: string;
-  redirectUri: string;
-  challenge: string;
-  scope: string;
-}
-
-interface AuthorizationRequest {
-  clientId: string;
-  redirectUri: string;
-  state: string | null;
-  challenge: string;
-  scope: string;
-}
-
-const accessTokenLifetimeSeconds = 3600;
+/** The cookie that carries a test session; it holds an opaque id that names a session of this server only. */
+export const sessionCookieName = "oaiz_test_session";
+const authPath = "/__oaiz/auth";
+const accessLifetimeMs = 3_600_000;
 const noStore = { "cache-control": "no-store" };
 const pageTitle = "Sign in as a test member";
+const clearCookie = `${sessionCookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 
-/** The issuer of the members `members` returns, read on every sign-in so a reset members file applies. */
+/** The test sessions of the members `members` returns, read on every sign-in so a reset members file applies. */
 export function createTestAuth(members: () => readonly OaizTestMember[]): TestAuth {
-  const codes = new Map<string, AuthorizationCode>();
-  const accessTokens = new Map<string, SignInSession>();
-  const refreshTokens = new Map<string, SignInSession>();
+  const sessions = new Map<string, SignInSession>();
 
-  /** A session with no tokens yet; rotate gives it its first pair. */
-  function newSession(member: OaizTestMember, clientId: string, scope: string): SignInSession {
-    return { member, clientId, scope, accessTokens: new Set(), refreshToken: "" };
+  function open(member: OaizTestMember, clientId: string): string {
+    const id = randomBytes(32).toString("base64url");
+    sessions.set(id, { member, clientId });
+    return id;
   }
 
-  /** Gives the session a new access token and a new refresh token; the old refresh token stops working. */
-  function rotate(session: SignInSession): string {
-    refreshTokens.delete(session.refreshToken);
-    const accessToken = randomToken();
-    session.accessTokens.add(accessToken);
-    accessTokens.set(accessToken, session);
-    session.refreshToken = randomToken();
-    refreshTokens.set(session.refreshToken, session);
-    return accessToken;
+  /** The session the request's cookie names, if any. */
+  function sessionOf(request: Request): [string, SignInSession] | undefined {
+    const id = cookieValue(request.headers.get("cookie"), sessionCookieName);
+    const session = id === undefined ? undefined : sessions.get(id);
+    return id === undefined || session === undefined ? undefined : [id, session];
   }
 
-  function end(session: SignInSession): void {
-    for (const token of session.accessTokens) accessTokens.delete(token);
-    session.accessTokens.clear();
-    refreshTokens.delete(session.refreshToken);
+  function authenticate(request: Request): SignInSession | Response {
+    const refused = refuseCrossOrigin(request);
+    if (refused !== undefined) return refused;
+    if (request.headers.has("authorization")) {
+      return json(401, { message: "authentication: Invalid token", slug: "invalid-token" }, { "www-authenticate": 'Bearer error="invalid_token"' });
+    }
+    const found = sessionOf(request);
+    if (found === undefined) {
+      return json(401, { message: "app session cookie is required", slug: "app-session-required" }, { "www-authenticate": "Bearer" });
+    }
+    return found[1];
   }
 
-  function tokenAnswer(session: SignInSession, accessToken: string): Response {
-    return json(200, {
-      access_token: accessToken,
-      token_type: "Bearer",
-      expires_in: accessTokenLifetimeSeconds,
-      refresh_token: session.refreshToken,
-      scope: session.scope,
-    }, noStore);
-  }
-
-  function discovery(request: Request): Response {
-    const issuer = `${new URL(request.url).origin}/__oaiz-test/oauth`;
-    return json(200, {
-      issuer,
-      authorization_endpoint: `${issuer}/authorize`,
-      token_endpoint: `${issuer}/token`,
-      userinfo_endpoint: `${issuer}/userinfo`,
-      revocation_endpoint: `${issuer}/revoke`,
-      response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
-      code_challenge_methods_supported: ["S256"],
-    });
-  }
-
-  function authorizePage(request: Request): Response {
+  function signInPage(request: Request): Response {
     const parameters = new URL(request.url).searchParams;
-    const read = readAuthorizationRequest(parameters, new URL(request.url).origin);
+    const read = readSignIn(parameters);
     if (read instanceof Response) return read;
     const hidden = [
-      ["response_type", "code"],
       ["client_id", read.clientId],
-      ["redirect_uri", read.redirectUri],
-      ["scope", read.scope],
-      ["code_challenge", read.challenge],
-      ["code_challenge_method", "S256"],
-      ...(read.state === null ? [] : [["state", read.state]]),
+      ["return", read.returnTo],
     ]
       .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHTML(value)}">`)
       .join("");
@@ -119,7 +76,7 @@ export function createTestAuth(members: () => readonly OaizTestMember[]): TestAu
         : seeded
             .map(
               (member) =>
-                `<form method="post" action="/__oaiz-test/oauth/authorize">${hidden}<button type="submit" name="member" value="${escapeHTML(member.id)}">${escapeHTML(member.name)}</button></form>`,
+                `<form method="post" action="${authPath}/sign-in">${hidden}<button type="submit" name="member" value="${escapeHTML(member.id)}">${escapeHTML(member.name)}</button></form>`,
             )
             .join("\n");
     const body = `<!doctype html>
@@ -136,169 +93,97 @@ ${forms}
     });
   }
 
-  async function approve(request: Request): Promise<Response> {
+  async function signIn(request: Request): Promise<Response> {
+    const site = request.headers.get("sec-fetch-site");
+    if (site !== null && site !== "same-origin") return json(403, { message: "sign-in must come from the app's page", slug: "app-origin-required" });
     const form = new URLSearchParams(await request.text());
-    const read = readAuthorizationRequest(form, new URL(request.url).origin);
+    const read = readSignIn(form);
     if (read instanceof Response) return read;
     const member = members().find((candidate) => candidate.id === form.get("member"));
-    if (member === undefined) return oauthError(400, "invalid_request", "member is not in tests/members.json");
-    const code = randomToken();
-    codes.set(code, {
-      member,
-      clientId: read.clientId,
-      redirectUri: read.redirectUri,
-      challenge: read.challenge,
-      scope: read.scope,
+    if (member === undefined) return json(400, { message: "member is not in tests/members.json", slug: "test-member-unknown" });
+    const previous = sessionOf(request);
+    if (previous !== undefined) sessions.delete(previous[0]);
+    const id = open(member, read.clientId);
+    return new Response(null, {
+      status: 303,
+      headers: { location: read.returnTo, "set-cookie": `${sessionCookieName}=${id}; Path=/; HttpOnly; SameSite=Lax`, ...noStore },
     });
-    const target = new URL(read.redirectUri);
-    target.searchParams.set("code", code);
-    if (read.state !== null) target.searchParams.set("state", read.state);
-    target.searchParams.set("iss", `${new URL(request.url).origin}/__oaiz-test/oauth`);
-    return new Response(null, { status: 303, headers: { location: target.toString() } });
   }
 
-  async function token(request: Request): Promise<Response> {
-    const form = new URLSearchParams(await request.text());
-    const clientId = form.get("client_id") ?? "";
-    switch (form.get("grant_type")) {
-      case "authorization_code": {
-        const code = form.get("code") ?? "";
-        const grant = codes.get(code);
-        if (
-          grant === undefined ||
-          grant.clientId !== clientId ||
-          grant.redirectUri !== form.get("redirect_uri") ||
-          s256(form.get("code_verifier") ?? "") !== grant.challenge
-        ) {
-          return oauthError(400, "invalid_grant", "the code is unknown, used, or not this request's");
-        }
-        codes.delete(code);
-        const session = newSession(grant.member, grant.clientId, grant.scope);
-        return tokenAnswer(session, rotate(session));
-      }
-      case "refresh_token": {
-        const session = refreshTokens.get(form.get("refresh_token") ?? "");
-        if (session === undefined || session.clientId !== clientId) {
-          return oauthError(400, "invalid_grant", "the refresh token is unknown, rotated, or revoked");
-        }
-        return tokenAnswer(session, rotate(session));
-      }
-      default:
-        return oauthError(400, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token");
-    }
-  }
-
-  function authenticate(request: Request): SignInSession | Response {
-    const presented = bearerToken(request.headers.get("authorization"));
-    if (presented === undefined) {
-      return json(
-        401,
-        { message: "Authorization header not provided", slug: "no-authorization-header" },
-        { "www-authenticate": "Bearer" },
-      );
-    }
-    const session = accessTokens.get(presented);
-    if (session === undefined) {
-      return json(
-        401,
-        { message: "authentication: Invalid token", slug: "invalid-token" },
-        { "www-authenticate": 'Bearer error="invalid_token"' },
-      );
-    }
-    return session;
-  }
-
-  function userinfo(request: Request): Response {
-    const session = authenticate(request);
-    if (session instanceof Response) return session;
-    const { member } = session;
+  function session(request: Request): Response {
+    const signedIn = authenticate(request);
+    if (signedIn instanceof Response) return signedIn;
+    const { member } = signedIn;
     return json(200, {
       sub: member.id,
-      name: member.name,
       email: member.email,
-      email_verified: true,
-    });
+      emailVerified: true,
+      name: member.name,
+      expiresAt: new Date(Date.now() + accessLifetimeMs).toISOString(),
+    }, noStore);
   }
 
-  /** RFC 7009: ends the session of a refresh or access token of the client; any other token answers 200 too. */
-  async function revoke(request: Request): Promise<Response> {
-    const form = new URLSearchParams(await request.text());
-    const presented = form.get("token") ?? "";
-    if (presented === "") return oauthError(400, "invalid_request", "token is required");
-    const session = refreshTokens.get(presented) ?? accessTokens.get(presented);
-    if (session !== undefined && session.clientId === form.get("client_id")) end(session);
-    return new Response(null, { status: 200, headers: noStore });
+  function refresh(request: Request): Response {
+    const refused = refuseCrossOrigin(request);
+    if (refused !== undefined) return refused;
+    if (sessionOf(request) === undefined) {
+      return json(401, { message: "app session must sign in again", slug: "app-session-expired" }, { "set-cookie": clearCookie, ...noStore });
+    }
+    return new Response(null, { status: 204, headers: noStore });
+  }
+
+  function signOut(request: Request): Response {
+    const refused = refuseCrossOrigin(request);
+    if (refused !== undefined) return refused;
+    const found = sessionOf(request);
+    if (found !== undefined) sessions.delete(found[0]);
+    return new Response(null, { status: 204, headers: { "set-cookie": clearCookie, ...noStore } });
   }
 
   return {
     async handle(request, route) {
       const method = request.method;
-      if (route === ".well-known/openid-configuration" && method === "GET") return discovery(request);
-      if (route === "authorize" && method === "GET") return authorizePage(request);
-      if (route === "authorize" && method === "POST") return approve(request);
-      if (route === "token" && method === "POST") return token(request);
-      if (route === "userinfo" && (method === "GET" || method === "POST")) return userinfo(request);
-      if (route === "revoke" && method === "POST") return revoke(request);
+      if (route === "sign-in" && method === "GET") return signInPage(request);
+      if (route === "sign-in" && method === "POST") return signIn(request);
+      if (route === "session" && method === "GET") return session(request);
+      if (route === "refresh" && method === "POST") return refresh(request);
+      if (route === "sign-out" && method === "POST") return signOut(request);
       return undefined;
     },
-    issueToken(memberId, clientId) {
+    sessionCookie(memberId, clientId) {
       const member = members().find((candidate) => candidate.id === memberId);
       if (member === undefined) throw new Error(`tests/members.json has no member ${memberId}`);
-      return rotate(newSession(member, clientId, "openid email profile"));
+      return `${sessionCookieName}=${open(member, clientId)}`;
     },
     authenticate,
   };
 }
 
-/**
- * The authorization request an app sends, or the 400 that refuses it: a code response, a client,
- * a redirect URI on the page's own origin, and an S256 challenge.
- */
-function readAuthorizationRequest(
-  parameters: URLSearchParams,
-  origin: string,
-): AuthorizationRequest | Response {
-  if (parameters.get("response_type") !== "code") {
-    return oauthError(400, "invalid_request", "response_type must be code");
+/** The OAIZ server's refusal of a session request that is not from the app's own page with the OAIZ header. */
+function refuseCrossOrigin(request: Request): Response | undefined {
+  if (request.headers.get("sec-fetch-site") === "same-origin" && request.headers.get("x-oaiz-request") === "1") {
+    return undefined;
   }
+  return json(403, { message: "app session requests must come from the app's origin", slug: "app-origin-required" }, noStore);
+}
+
+/** The app and return path of a sign-in, or the 400 that refuses it: a client and a path on this host. */
+function readSignIn(parameters: URLSearchParams): { clientId: string; returnTo: string } | Response {
   const clientId = parameters.get("client_id") ?? "";
-  if (clientId === "") return oauthError(400, "invalid_request", "client_id is required");
-  const redirectUri = parameters.get("redirect_uri") ?? "";
-  if (!URL.canParse(redirectUri) || new URL(redirectUri).origin !== origin) {
-    return oauthError(400, "invalid_request", `redirect_uri must be a page on ${origin}`);
+  if (clientId === "") return json(400, { message: "client_id is required", slug: "invalid-request" });
+  const returnTo = parameters.get("return") || "/";
+  if (!returnTo.startsWith("/") || returnTo.startsWith("//") || returnTo.includes("\\") || returnTo.startsWith(`${authPath}/`)) {
+    return json(400, { message: "return must be a path on this host", slug: "invalid-request" });
   }
-  const challenge = parameters.get("code_challenge") ?? "";
-  if (challenge === "" || parameters.get("code_challenge_method") !== "S256") {
-    return oauthError(400, "invalid_request", "an S256 code_challenge is required");
+  return { clientId, returnTo };
+}
+
+function cookieValue(header: string | null, name: string): string | undefined {
+  for (const part of header?.split(";") ?? []) {
+    const separator = part.indexOf("=");
+    if (separator > 0 && part.slice(0, separator).trim() === name) return part.slice(separator + 1).trim();
   }
-  return {
-    clientId,
-    redirectUri,
-    state: parameters.get("state"),
-    challenge,
-    scope: parameters.get("scope") ?? "openid",
-  };
-}
-
-/** The token of a Bearer Authorization header; the scheme is case-insensitive. */
-function bearerToken(header: string | null): string | undefined {
-  const separator = header?.indexOf(" ") ?? -1;
-  if (header === null || separator < 0) return undefined;
-  const token = header.slice(separator + 1);
-  return header.slice(0, separator).toLowerCase() === "bearer" && token !== "" ? token : undefined;
-}
-
-function s256(verifier: string): string {
-  return createHash("sha256").update(verifier).digest("base64url");
-}
-
-function randomToken(): string {
-  return randomBytes(32).toString("base64url");
-}
-
-/** An RFC 6749 error body; protocol answers are never cached, as the OAIZ server's are not. */
-function oauthError(status: number, error: string, description: string): Response {
-  return json(status, { error, error_description: description }, noStore);
+  return undefined;
 }
 
 function json(status: number, body: object, headers: Record<string, string> = {}): Response {
