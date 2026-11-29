@@ -33,6 +33,7 @@ export const DtoActionType = {
   LlmCall: "llm-call",
   Mailgun: "mailgun",
   MicrosoftCalendar: "microsoft-calendar",
+  MicrosoftFabric: "microsoft-fabric",
   MicrosoftOnedrive: "microsoft-onedrive",
   MicrosoftOutlook: "microsoft-outlook",
   Miro: "miro",
