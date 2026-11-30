@@ -447,8 +447,8 @@ addresses:
 - a draft's preview, or your local development server with the `oaizTest` Vite plugin, which
   sends `/__oaiz/` to the OAIZ API (`oaizTest({ api })`); the member needs edit access to the
   app. On your local development server, OAIZ asks them to approve every sign-in. The plugin
-  keeps your server's own host on the requests it sends, so it reaches an OAIZ API it can
-  address directly, such as a local OAIZ; `https://api.oaiz.io` does not answer them yet.
+  sends the API's own host and forwards your server's host, so it works against
+  `https://api.oaiz.io` and against a local OAIZ.
 
 ## Errors never throw
 

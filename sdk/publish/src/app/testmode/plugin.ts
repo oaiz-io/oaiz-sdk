@@ -21,14 +21,15 @@ const apiPrefix = "/__oaiz/api";
 const authPrefix = "/__oaiz/auth/";
 const resetPath = "/__oaiz-test/test/reset";
 const appRouteHeader = "x-oaiz-app-route";
+const appCookiePrefix = "__Host-oaiz_";
 const defaultApi = "https://api.oaiz.io";
 
 /**
  * On the dev server only, and never under Vitest. In `vite --mode oaiz-test` it serves OAIZ
  * sign-in, row requests and function calls under `/__oaiz/` from local test databases; the folder
  * is read on the first such request and again on every reset request. In any other mode it sends
- * `/__oaiz/` to the OAIZ API origin as the apps load balancer does, with the page's own host, so
- * OAIZ signs the member in on the dev server's address.
+ * `/__oaiz/` to the OAIZ API origin with the API's own host and the page's host as
+ * `X-Forwarded-Host`, so OAIZ signs the member in on the dev server's address.
  */
 export function oaizTest({ directory = "tests", api = defaultApi }: OaizTestOptions = {}): Plugin {
   return {
@@ -89,9 +90,11 @@ function serveTestMode(server: ViteDevServer, folder: string): void {
 }
 
 /**
- * Sends `/__oaiz/auth/*` and `/__oaiz/api/*` to the OAIZ API origin as OAIZ's app router does: the
- * browser's `Host` stays, `/__oaiz/api` is removed, and the app route header names the route.
- * Answers, cookies and streams pass through unchanged.
+ * Sends `/__oaiz/auth/*` and `/__oaiz/api/*` to the OAIZ API origin: the request carries the API's
+ * host, the page's host as `X-Forwarded-Host` and the app route header naming the route, and
+ * `/__oaiz/api` is removed. OAIZ acts for a loopback page host forwarded this way, so it signs the
+ * member in on the dev server's address. Of the request's cookies only OAIZ's app cookies go to
+ * OAIZ. Answers, their cookies and streams pass through unchanged.
  */
 function proxyToOaiz(server: ViteDevServer, api: URL): void {
   const send = api.protocol === "https:" ? httpsRequest : httpRequest;
@@ -105,8 +108,16 @@ function proxyToOaiz(server: ViteDevServer, api: URL): void {
     }
     const headers: OutgoingHttpHeaders = { ...req.headers };
     delete headers.connection;
+    // A browser sends the dev server its host's cookies of every port and project; OAIZ reads only its app cookies.
+    delete headers.cookie;
+    const cookies = req.headers.cookie
+      ?.split(";")
+      .map((cookie) => cookie.trim())
+      .filter((cookie) => cookie.startsWith(appCookiePrefix));
+    if (cookies !== undefined && cookies.length > 0) headers.cookie = cookies.join("; ");
     delete headers[appRouteHeader];
     headers[appRouteHeader] = routeAPI ? "api" : "auth";
+    headers.host = api.host;
     headers["x-forwarded-host"] = req.headers.host;
     headers["x-forwarded-proto"] = server.config.server.https ? "https" : "http";
     const upstream = send(

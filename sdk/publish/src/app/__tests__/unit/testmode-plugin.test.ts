@@ -154,6 +154,7 @@ describe("oaizTest outside test mode", () => {
   let root: string;
   let server: ViteDevServer;
   let origin: string;
+  let api: string;
   let oaiz: ReturnType<typeof createHttpServer>;
   let received: { method: string; url: string; headers: IncomingMessage["headers"]; body: string }[];
   let openStreamClosed: boolean;
@@ -190,7 +191,7 @@ describe("oaizTest outside test mode", () => {
       .find((network) => network?.internal === true && network.family === "IPv4")?.address;
     if (loopback === undefined) throw new Error("no IPv4 loopback interface");
     await new Promise<void>((resolve) => oaiz.listen(0, loopback, resolve));
-    const api = `http://${loopback}:${(oaiz.address() as AddressInfo).port}`;
+    api = `http://${loopback}:${(oaiz.address() as AddressInfo).port}`;
     root = await mkdtemp(join(tmpdir(), "oaiz-proxy-plugin-"));
     await writeFile(join(root, "index.html"), "<!doctype html><title>app</title>\n");
     server = await createServer({
@@ -213,7 +214,7 @@ describe("oaizTest outside test mode", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("sends /__oaiz/api to the API without its prefix, with the page's host and the app route header", async () => {
+  it("sends /__oaiz/api to the API without its prefix, with the API's host, the page's host and the app route header", async () => {
     const answer = await fetch(`${origin}/__oaiz/api/storage/databases/db-1/rows/select?x=1`, {
       method: "POST",
       headers: { "x-oaiz-request": "1", "x-oaiz-app-route": "auth", "content-type": "application/json" },
@@ -226,7 +227,8 @@ describe("oaizTest outside test mode", () => {
     ]);
     const sent = received.at(-1);
     expect(sent).toMatchObject({ method: "POST", url: "/storage/databases/db-1/rows/select?x=1", body: '{"table":"notes"}' });
-    expect(sent?.headers.host).toBe(new URL(origin).host);
+    expect(sent?.headers.host).toBe(new URL(api).host);
+    expect(sent?.headers["x-forwarded-host"]).toBe(new URL(origin).host);
     expect(sent?.headers["x-oaiz-app-route"]).toBe("api");
     expect(sent?.headers["x-oaiz-request"]).toBe("1");
   });
@@ -236,7 +238,27 @@ describe("oaizTest outside test mode", () => {
     const sent = received.at(-1);
     expect(sent?.url).toBe("/__oaiz/auth/sign-in?client_id=app-1&return=%2F");
     expect(sent?.headers["x-oaiz-app-route"]).toBe("auth");
-    expect(sent?.headers.host).toBe(new URL(origin).host);
+    expect(sent?.headers.host).toBe(new URL(api).host);
+    expect(sent?.headers["x-forwarded-host"]).toBe(new URL(origin).host);
+  });
+
+  it("forwards the page's host in place of a forwarded host the request sends", async () => {
+    await fetch(`${origin}/__oaiz/api/user/me`, { headers: { "x-forwarded-host": "evil.example" } });
+    const sent = received.at(-1);
+    expect(sent?.headers.host).toBe(new URL(api).host);
+    expect(sent?.headers["x-forwarded-host"]).toBe(new URL(origin).host);
+  });
+
+  it("sends the API only OAIZ's app cookies of every cookie the browser sends", async () => {
+    await fetch(`${origin}/__oaiz/api/user/me`, {
+      headers: {
+        cookie: "session=other-project; __Host-oaiz_app_5173=a; oaiz_sess_id_x=s; __Host-oaiz_app_refresh_5173=r",
+      },
+    });
+    expect(received.at(-1)?.headers.cookie).toBe("__Host-oaiz_app_5173=a; __Host-oaiz_app_refresh_5173=r");
+
+    await fetch(`${origin}/__oaiz/auth/session`, { headers: { cookie: "session=other-project" } });
+    expect(received.at(-1)?.headers).not.toHaveProperty("cookie");
   });
 
   it("streams an answer as it arrives", async () => {
