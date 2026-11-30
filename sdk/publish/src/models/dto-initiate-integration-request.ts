@@ -6,7 +6,6 @@ export interface DtoInitiateIntegrationRequest {
   integrationUuid?: string;
   isAppInstall: boolean;
   name: string;
-  originatingPlanArtifactId?: string;
   prompt: string;
   provider: string;
   providerMetadata: models.DtoInitiateIntegrationProviderMetadata;

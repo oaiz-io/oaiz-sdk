@@ -1,6 +1,6 @@
 import type * as models from "./index";
 
-export interface DtoPlanArtifactOutput {
+export interface DtoPlanArtifact {
   allowedExecutionTools?: models.DtoRequestToolAccessToolInput[];
   artifactId?: string;
   currentTodoId?: string;
@@ -8,7 +8,7 @@ export interface DtoPlanArtifactOutput {
   executionStatus?: models.DtoPlanExecutionStatus;
   markdown: string;
   title: string;
-  todos?: models.DtoPlanTodoOutput[];
+  todos?: models.DtoPlanTodo[];
   toolAccessRequests?: models.DtoRequestToolAccessToolInput[];
   updatedAt: string;
 }

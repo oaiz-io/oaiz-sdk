@@ -1,6 +1,6 @@
 import type * as models from "./index";
 
-export interface DtoPlanTodoOutput {
+export interface DtoPlanTodo {
   artifactRefs?: string[];
   description?: string;
   error?: string;

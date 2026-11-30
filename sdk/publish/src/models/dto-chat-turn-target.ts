@@ -6,7 +6,6 @@ export interface DtoChatTurnTarget {
   contextProvenance?: models.DtoChatContextProvenance;
   folderId?: string;
   originatingUserMessageId?: string;
-  planArtifactId?: string;
   recoveredContext?: models.DtoChatTurnRecoveredContext;
   replyToMessageId?: string;
   resolvedAdmission?: models.DtoChatTurnResourceAdmission;

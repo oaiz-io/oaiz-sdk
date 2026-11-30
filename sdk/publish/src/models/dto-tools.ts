@@ -4,16 +4,13 @@ export const DtoTools = {
   CodeExecute: "code_execute",
   CompareWorkflowVersions: "compare_workflow_versions",
   CreateCustomIntegration: "create_custom_integration",
-  CreatePlan: "create_plan",
   Decide: "decide",
   DemoEvent: "demo_event",
-  EditPlan: "edit_plan",
   EventCreate: "event_create",
   EventFieldsList: "event_fields_list",
   EventGet: "event_get",
   EventSearch: "event_search",
   EventTypesList: "event_types_list",
-  ExecutePlan: "execute_plan",
   ExecutionLogGet: "execution_log_get",
   ExecutionLogSearch: "execution_log_search",
   FileSupportTicket: "file_support_ticket",
@@ -56,6 +53,5 @@ export const DtoTools = {
   StorageQuery: "storage_query",
   StorageSchemaInspect: "storage_schema_inspect",
   StructuredQuestion: "structured_question",
-  SwitchMode: "switch_mode",
 } as const;
 export type DtoTools = (typeof DtoTools)[keyof typeof DtoTools];

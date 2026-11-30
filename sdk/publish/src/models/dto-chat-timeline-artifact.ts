@@ -13,7 +13,7 @@ export interface DtoChatTimelineArtifact {
   knowledge?: models.DtoGeneratedKnowledgeArtifact;
   knowledgeEdit?: models.DtoEditedKnowledgeArtifact;
   navigateUser?: boolean;
-  plan?: models.DtoPlanArtifactOutput;
+  plan?: models.DtoPlanArtifact;
   savedEntityUuid?: string;
   testResult?: models.DtoTestRunResult;
   toolAccessRequest?: models.DtoToolAccessRequest;
