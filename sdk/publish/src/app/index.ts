@@ -22,6 +22,15 @@ export type { OaizLLMCallResult } from "./llm";
 export { OaizRuns } from "./runs";
 export type { OaizRun, OaizRunFollowOptions, OaizRunGetOptions, OaizRunProgress, OaizRunStart, OaizRunStreamOptions } from "./runs";
 export { OaizTools } from "./tools";
+export { connectWidget } from "./widget";
+export type {
+  OaizWidget,
+  OaizWidgetHostContext,
+  OaizWidgetOptions,
+  OaizWidgetResponse,
+  OaizWidgetToolResult,
+  OaizWidgetToolText,
+} from "./widget";
 export type { OaizAppClientOptions, OaizClientOptions, OaizKeyClientOptions } from "./client";
 export { OaizFilterBuilder, OaizQueryBuilder } from "./query";
 export type {
