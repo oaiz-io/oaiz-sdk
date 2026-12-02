@@ -193,6 +193,7 @@ export type {
   DtoJob,
   DtoJobAccountAccessLevel,
   DtoJobAccountAccessNeedReason,
+  DtoJobAccountBlockedNeedReason,
   DtoJobBaseOutput,
   DtoJobDraft,
   DtoJobToolAccessEventSource,

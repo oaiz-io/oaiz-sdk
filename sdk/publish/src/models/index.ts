@@ -134,6 +134,7 @@ export * from "./dto-integration-tool-scope";
 export * from "./dto-job";
 export * from "./dto-job-account-access-level";
 export * from "./dto-job-account-access-need-reason";
+export * from "./dto-job-account-blocked-need-reason";
 export * from "./dto-job-base-output";
 export * from "./dto-job-draft";
 export * from "./dto-job-tool-access-output";
