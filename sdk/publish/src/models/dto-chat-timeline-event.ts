@@ -1,6 +1,7 @@
 import type * as models from "./index";
 
 export interface DtoChatTimelineEvent {
+  appBuildCheck?: models.DtoChatTimelineAppBuildCheck | null;
   chatType?: models.DtoChatType | null;
   clientMessageId?: string | null;
   contextCompaction?: models.DtoChatTimelineContextCompaction | null;

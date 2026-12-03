@@ -14,6 +14,11 @@ import * as models from "../models";
  * beginning after the supplied cursor or at the beginning of the thread.
  * Message frames carry a cursor as their SSE ID. State frames report working,
  * idle or ended. An ended thread can receive a new message and continue.
+ * While the agent writes an answer, draft frames carry its text: the first
+ * frame for a draft ID holds the whole text so far, and later frames for that
+ * ID hold the text to append. The agent's next message replaces the draft,
+ * and a draftRemoved frame means the draft ended without one. Draft frames
+ * have no SSE ID, and history never includes drafts.
  */
 export const followOaizChatThread = async function (
   this: Client,

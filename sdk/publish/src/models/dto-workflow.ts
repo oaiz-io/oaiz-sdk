@@ -5,6 +5,7 @@ export interface DtoWorkflow {
   description: string;
   edges: models.DtoWorkflowEdge[] | null;
   effectiveCapability?: models.DtoWorkflowCapability;
+  failureEventConfig?: models.DtoFailureEventConfig;
   jobAccountAccess?: models.DtoSavedJobAccountAccess[];
   jobs: models.DtoJob[] | null;
   name: string;

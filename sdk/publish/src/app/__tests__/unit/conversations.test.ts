@@ -71,6 +71,45 @@ describe("conversations", () => {
     expect(request.signal).toBe(controller.signal);
   });
 
+  it("builds each draft from its frames and rejects a draft without an ID or text", async () => {
+    const encoder = new TextEncoder();
+    const stream = (body: string) => {
+      fetchMock.mockResolvedValueOnce(new Response(encoder.encode(body), { headers: { "content-type": "text/event-stream" } }));
+      return createClient({ url, key }).conversations.follow("connection", "shop-thread");
+    };
+    const frames = [
+      'event: draft\ndata: {"id":"first","text":"Let me"}\n\n',
+      'event: draft\ndata: {"id":"first","text":" check"}\n\n',
+      'event: draftRemoved\ndata: {"id":"first"}\n\n',
+      'event: draft\ndata: {"id":"second","text":"We open"}\n\n',
+      'event: draftRemoved\ndata: {"id":"first"}\n\n',
+      'event: draft\ndata: {"id":"second","text":" at nine."}\n\n',
+      `event: message\nid: answer\ndata: ${JSON.stringify(message)}\n\n`,
+      'event: draft\ndata: {"id":"second","text":"Anything"}\n\n',
+      'event: draft\ndata: {"id":"third","text":"Else"}\n\n',
+    ];
+    const drafts = stream(frames.join(""));
+    for (const want of [
+      { type: "draft", id: "first", text: "Let me" },
+      { type: "draft", id: "first", text: "Let me check" },
+      { type: "draftRemoved", id: "first" },
+      { type: "draft", id: "second", text: "We open" },
+      { type: "draftRemoved", id: "first" },
+      { type: "draft", id: "second", text: "We open at nine." },
+      { type: "message", message, after: "answer" },
+      { type: "draft", id: "second", text: "Anything" },
+      { type: "draft", id: "third", text: "Else" },
+    ]) {
+      await expect(drafts.next()).resolves.toMatchObject({ value: { data: want } });
+    }
+
+    for (const body of ['event: draft\ndata: {"id":"first"}\n\n', 'event: draft\ndata: {"text":"We open"}\n\n', "event: draftRemoved\ndata: {}\n\n"]) {
+      await expect(stream(body).next()).resolves.toMatchObject({
+        value: { status: 0, error: { message: "Invalid OAIZ Chat stream frame." } },
+      });
+    }
+  });
+
   it("returns API errors and handles an already canceled follow", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ message: "Connection not found", slug: "integration-not-found" }, { status: 404 }));
     const { conversations } = createClient({ url, key });

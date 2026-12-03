@@ -1,4 +1,5 @@
 export const DtoChatTimelineEventType = {
+  AppBuildCheck: "app.buildCheck",
   ContextCompaction: "context.compaction",
   Error: "error",
   GenerationCancelled: "generation.cancelled",
