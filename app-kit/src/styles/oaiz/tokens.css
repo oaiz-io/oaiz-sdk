@@ -190,6 +190,11 @@
   --role-sidebar-selected-pressed: var(--palette-zinc-2);
   --role-nav-rail: var(--palette-zinc-1);
   --role-library-preview: var(--role-nav-rail);
+  /* A selected segment is the darkest part of its control in both themes. */
+  --role-segmented-track: var(--role-background);
+  --role-segmented-hover: var(--role-muted);
+  --role-segmented-selected: var(--role-primary);
+  --role-segmented-selected-foreground: var(--role-primary-foreground);
 
   /* Status pills sit between pale feedback surfaces and solid actions. */
   --role-badge-success: var(--palette-green-3);
@@ -488,6 +493,12 @@
   --color-sidebar-selected-pressed: var(--role-sidebar-selected-pressed);
   --color-nav-rail: var(--role-nav-rail);
   --color-library-preview: var(--role-library-preview);
+  --color-segmented-track: var(--role-segmented-track);
+  --color-segmented-hover: var(--role-segmented-hover);
+  --color-segmented-selected: var(--role-segmented-selected);
+  --color-segmented-selected-foreground: var(
+    --role-segmented-selected-foreground
+  );
 
   /* Categorical series keep distinct hues and visible ink in both themes. */
   --color-chart-1: var(--role-chart-1);
@@ -687,6 +698,10 @@
   --role-sidebar-selected-pressed: var(--palette-zinc-5);
   --role-nav-rail: var(--palette-zinc-6);
   --role-library-preview: var(--palette-zinc-6);
+  --role-segmented-track: var(--palette-zinc-5);
+  --role-segmented-hover: var(--palette-zinc-4);
+  --role-segmented-selected: var(--palette-zinc-7);
+  --role-segmented-selected-foreground: var(--role-foreground);
 
   --role-info-bg: var(--palette-blue-5);
   --role-badge-success: var(--palette-green-5);
