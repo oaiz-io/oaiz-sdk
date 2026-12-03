@@ -11,6 +11,7 @@ const message: DtoOaizChatMessage = {
   role: "agent",
   text: "We open at nine.",
   sentAt: "2026-11-24T08:00:00Z",
+  data: { slots: [{ label: "09:00", free: true }] },
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -33,8 +34,9 @@ describe("conversations", () => {
     const abortController = new AbortController();
 
     await expect(conversations.send("connection", "shop-thread", input)).resolves.toMatchObject({ data: receipt, status: 202 });
-    await expect(conversations.history("connection", "shop-thread", { cursor: "older/", pageSize: 3, signal: abortController.signal }))
-      .resolves.toMatchObject({ data: page, status: 200 });
+    const read = await conversations.history("connection", "shop-thread", { cursor: "older/", pageSize: 3, signal: abortController.signal });
+    expect(read).toMatchObject({ data: page, status: 200 });
+    expect(read.data?.items[0]?.data).toEqual(message.data);
 
     const [[sendURL, send], [historyURL, history]] = fetchMock.mock.calls as [string, RequestInit][];
     expect(sendURL).toBe(`${threadURL}/messages`);
@@ -62,7 +64,9 @@ describe("conversations", () => {
     bodyController.enqueue(encoder.encode(': ping\r\n\r\nevent: state\r\ndata: {"state":"work'));
     bodyController.enqueue(encoder.encode(`ing"}\r\n\r\nevent: message\nid: newest\ndata: ${JSON.stringify(message)}\n\n`));
     await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "state", state: "working" } } });
-    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "message", after: "newest", message } } });
+    const frame = await stream.next();
+    expect(frame).toMatchObject({ value: { data: { type: "message", after: "newest", message } } });
+    expect(frame.value?.data).toEqual({ type: "message", after: "newest", message });
     await stream.return(undefined);
     expect(cancel).toHaveBeenCalledOnce();
     const [requestURL, request] = fetchMock.mock.calls[0] as [string, RequestInit];
