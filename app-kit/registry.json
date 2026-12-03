@@ -917,6 +917,20 @@
       "docs": "Pass client.runs to useOaizRun, then call start({ workflow: workflowId, event }). Stop closes the progress stream. The run continues."
     },
     {
+      "name": "oaiz-files",
+      "type": "registry:hook",
+      "title": "OAIZ files hooks",
+      "description": "useFileUploads and useFileUrl, which upload files for runs and read run files through the signed-in session as blob URLs.",
+      "dependencies": ["@oaiz/sdk@^0.1.4283"],
+      "files": [
+        {
+          "path": "src/hooks/oaiz-files.tsx",
+          "type": "registry:hook"
+        }
+      ],
+      "docs": "Pass oaiz.eventFiles to useFileUploads and useFileUrl; run files are kept for 90 days; never save a run file ID on a row."
+    },
+    {
       "name": "sign-in",
       "type": "registry:component",
       "title": "Sign-in screen",
@@ -1647,7 +1661,7 @@
       "name": "file-upload",
       "type": "registry:component",
       "title": "File upload and attachments",
-      "description": "FileUpload and AttachmentList, which give picking, dropping, validation, controlled progress, previews, cancellation and removal, with the upload itself left to the app",
+      "description": "FileUpload and AttachmentList, which give picking, dropping, validation, controlled progress, previews, cancellation and removal; pair with useFileUploads for run uploads",
       "registryDependencies": [
         "utils",
         "button",
@@ -1666,6 +1680,29 @@
       "dependencies": [
         "lucide-react@^1.51.0"
       ]
+    },
+    {
+      "name": "run-file",
+      "type": "registry:component",
+      "title": "Run file",
+      "description": "RunFile shows one file a run made: inline images, Open for PDF, text, audio and video, Download for other types, and an unavailable notice after 90 days.",
+      "registryDependencies": [
+        "oaiz-files",
+        "utils",
+        "button",
+        "text",
+        "skeleton"
+      ],
+      "files": [
+        {
+          "path": "src/components/run-file.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "dependencies": [
+        "lucide-react@^1.51.0"
+      ],
+      "docs": "Pass oaiz.eventFiles and one item from oaiz.runs.files(run) to RunFile; run files are kept for 90 days; never save a run file ID on a row."
     },
     {
       "name": "confirm-action",

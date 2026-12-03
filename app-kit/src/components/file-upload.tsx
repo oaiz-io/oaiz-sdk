@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import {
+  Check,
   File,
   FileImage,
   FileText,
@@ -199,14 +200,16 @@ export type Attachment = {
   href?: string;
   previewUrl?: string;
   mimeType?: string;
-  status?: 'ready' | 'uploading' | 'error';
+  status?: 'ready' | 'queued' | 'uploading' | 'uploaded' | 'error' | 'refused';
   /** 0–100; omit for an indeterminate upload. */
   progress?: number;
   error?: string;
 };
 export type AttachmentLabels = {
   list: string;
+  queued: string;
   uploading: string;
+  uploaded: string;
   failed: string;
   empty: string;
   cancelText: string;
@@ -227,7 +230,9 @@ export type AttachmentLabels = {
 };
 const attachmentDefaults: AttachmentLabels = {
   list: 'Attachments',
+  queued: 'Queued',
   uploading: 'Uploading…',
+  uploaded: 'Uploaded',
   failed: 'Upload failed',
   empty: 'No attachments.',
   cancelText: 'Cancel',
@@ -497,24 +502,55 @@ function AttachmentItem({
             }).format(file.size)}
           </Text>
         )}
-        {file.status === 'uploading' && (
-          <>
-            <Text size="sm" role="status">
-              {labels.uploading}
-            </Text>
-            <Progress
-              aria-label={labels.progress(file.name)}
-              max={100}
-              value={
-                file.progress === undefined || !Number.isFinite(file.progress)
-                  ? undefined
-                  : Math.min(100, Math.max(0, file.progress))
-              }
-              className="h-2 w-full"
-            />
-          </>
+        {file.status === 'queued' && (
+          <Text size="sm" variant="muted" role="status">
+            {labels.queued}
+          </Text>
         )}
-        {file.status === 'error' && (
+        {file.status === 'uploading' && (() => {
+          const percent =
+            file.progress === undefined || !Number.isFinite(file.progress)
+              ? undefined
+              : Math.round(Math.min(100, Math.max(0, file.progress)));
+          return (
+            <>
+              <Text size="sm" role="status">
+                {labels.uploading}
+              </Text>
+              <div className="flex items-center gap-inline">
+                <Progress
+                  aria-label={labels.progress(file.name)}
+                  max={100}
+                  value={percent}
+                  className="h-2 flex-1"
+                />
+                {percent !== undefined && (
+                  <Text
+                    as="span"
+                    size="xs"
+                    variant="muted"
+                    className="shrink-0 tabular-nums"
+                  >
+                    {percent}%
+                  </Text>
+                )}
+              </div>
+            </>
+          );
+        })()}
+        {file.status === 'uploaded' && (
+          <Text
+            as="span"
+            size="sm"
+            variant="muted"
+            role="status"
+            className="inline-flex items-center gap-1"
+          >
+            <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
+            {labels.uploaded}
+          </Text>
+        )}
+        {(file.status === 'error' || file.status === 'refused') && (
           <Text size="sm" variant="destructive" role="alert">
             {file.error ?? labels.failed}
           </Text>
@@ -531,31 +567,40 @@ function AttachmentItem({
         )}
       </div>
       <div className="flex shrink-0 flex-wrap gap-1">
-        {file.status !== 'uploading' && onDownload && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={downloadState === 'pending'}
-            aria-label={labels.download(file.name)}
-            onClick={() => void download()}
-          >
-            <Download aria-hidden="true" />
-            {downloadState === 'error' ? labels.retryText : labels.downloadText}
-          </Button>
-        )}
-        {file.status !== 'uploading' && !onDownload && href && (
-          <Button asChild variant="outline" size="sm">
-            <a
-              href={href}
-              download={file.name}
+        {(file.status === undefined ||
+          file.status === 'ready' ||
+          file.status === 'uploaded') &&
+          onDownload && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={downloadState === 'pending'}
               aria-label={labels.download(file.name)}
+              onClick={() => void download()}
             >
               <Download aria-hidden="true" />
-              {labels.downloadText}
-            </a>
-          </Button>
-        )}
+              {downloadState === 'error'
+                ? labels.retryText
+                : labels.downloadText}
+            </Button>
+          )}
+        {(file.status === undefined ||
+          file.status === 'ready' ||
+          file.status === 'uploaded') &&
+          !onDownload &&
+          href && (
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={href}
+                download={file.name}
+                aria-label={labels.download(file.name)}
+              >
+                <Download aria-hidden="true" />
+                {labels.downloadText}
+              </a>
+            </Button>
+          )}
         {file.status === 'uploading' && onCancel && (
           <Button
             type="button"
