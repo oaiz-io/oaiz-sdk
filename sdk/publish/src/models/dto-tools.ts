@@ -1,6 +1,8 @@
 export const DtoTools = {
   AnalyticsQuery: "analytics_query",
   AppCreate: "app_create",
+  ChatFolderCreate: "chat_folder_create",
+  ChatFolderSelect: "chat_folder_select",
   CodeExecute: "code_execute",
   CompareWorkflowVersions: "compare_workflow_versions",
   CreateCustomIntegration: "create_custom_integration",

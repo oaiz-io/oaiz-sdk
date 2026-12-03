@@ -36,6 +36,7 @@ export * from "./dto-await-event-details";
 export * from "./dto-await-event-details-awaited-event";
 export * from "./dto-call-storage-database-function-input";
 export * from "./dto-chat-context-provenance";
+export * from "./dto-chat-folder-create-preview";
 export * from "./dto-chat-message-context-branch";
 export * from "./dto-chat-message-context-refs";
 export * from "./dto-chat-queue-pause-reason";
