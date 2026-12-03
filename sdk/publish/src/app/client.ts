@@ -2,7 +2,7 @@ import { Client, type ListAppUsersParams } from "../client";
 import type { DtoAppUserPage } from "../models";
 import { APP_REQUEST_HEADER, AppAuth, appApiBase, type OaizAuth } from "./auth";
 import { OaizChat } from "./chat";
-import { OaizConversations } from "./conversations";
+import { createBrowserConversations, OaizConversations, type OaizConversationTokenProvider } from "./conversations";
 import { OaizEmbeddings } from "./embeddings";
 import { OaizEvents } from "./events";
 import { OaizEventFiles } from "./event-files";
@@ -24,6 +24,7 @@ export interface OaizKeyClientOptions {
   /** The database for `from` and `rpc`, if you use those methods. */
   database?: string;
   app?: never;
+  getConversationToken?: never;
 }
 
 /**
@@ -37,9 +38,24 @@ export interface OaizAppClientOptions {
   database: string;
   key?: never;
   url?: never;
+  getConversationToken?: never;
 }
 
-export type OaizClientOptions = OaizKeyClientOptions | OaizAppClientOptions;
+/** A client for a website that uses short-lived OAIZ Chat thread tokens. */
+export interface OaizConversationClientOptions {
+  /** The OAIZ API base URL. */
+  url: string;
+  getConversationToken: OaizConversationTokenProvider;
+  key?: never;
+  app?: never;
+  database?: never;
+}
+
+export interface OaizConversationClient {
+  readonly conversations: OaizConversations;
+}
+
+export type OaizClientOptions = OaizKeyClientOptions | OaizAppClientOptions | OaizConversationClientOptions;
 
 /** Works with OAIZ using one credential and, when selected, one database. */
 export class OaizClient<Database extends GenericDatabase = any> {
@@ -156,10 +172,17 @@ export function createClient<Database extends GenericDatabase = any>(
 export function createClient<Database extends GenericDatabase = any>(
   options: OaizKeyClientOptions,
 ): OaizClient<Database>;
+export function createClient(options: OaizConversationClientOptions): OaizConversationClient;
 export function createClient<Database extends GenericDatabase = any>(
   options: OaizClientOptions,
-): OaizClient<Database> {
-  const { key, app } = options;
+): OaizClient<Database> | OaizConversationClient {
+  const { key, app, getConversationToken } = options;
+  if (getConversationToken !== undefined) {
+    if (typeof getConversationToken !== "function" || key !== undefined || app !== undefined || options.database !== undefined) {
+      throw new TypeError("getConversationToken must be a function and cannot be combined with key, app or database.");
+    }
+    return { conversations: createBrowserConversations(options.url, getConversationToken) };
+  }
   if (key !== undefined && app === undefined) {
     const url = (options as OaizKeyClientOptions).url;
     const client = new Client({ baseUrl: url, bearerToken: key });
@@ -192,7 +215,7 @@ export function createClient<Database extends GenericDatabase = any>(
       app,
     );
   }
-  throw new TypeError("createClient needs exactly one of key and app.");
+  throw new TypeError("createClient needs exactly one of key, app or getConversationToken.");
 }
 
 /** The generated client buffers a response body, so run and chat streams are raw requests with the same credential. */

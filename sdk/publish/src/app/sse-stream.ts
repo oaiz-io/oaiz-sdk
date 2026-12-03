@@ -51,8 +51,8 @@ export class SseFrames<T> {
 
 /**
  * Opens one SSE request and yields its `eventName` frames until `isLast` holds for one or the
- * stream ends. A refusal yields one failure with its `error.code` and anything else that stops the
- * stream one status 0 failure. Stopping early cancels the stream.
+ * stream ends. A refusal yields one failure with its `error.code`. Other failures have status 0.
+ * Callers that reopen a stream can handle a read-side disconnect as a close. Stopping early cancels the stream.
  */
 export async function* readSseStream<T>(
   open: OpenStream,
@@ -61,6 +61,7 @@ export async function* readSseStream<T>(
   signal: AbortSignal | undefined,
   eventName: string | readonly string[],
   isLast?: (data: T) => boolean,
+  options?: { closeOnReadError?: boolean },
 ): AsyncGenerator<OaizResponse<SseFrame<T>>> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
@@ -74,7 +75,12 @@ export async function* readSseStream<T>(
     reader = response.body.getReader();
     const frames = new SseFrames<T>(eventName);
     while (true) {
-      const { done, value } = await reader.read();
+      const chunk = await reader.read().catch((error: unknown) => {
+        if (options?.closeOnReadError) return undefined;
+        throw error;
+      });
+      if (chunk === undefined) return;
+      const { done, value } = chunk;
       for (const frame of frames.push(done ? undefined : value)) {
         yield { data: frame, error: null, count: null, status: 200 };
         if (isLast?.(frame.data)) return;

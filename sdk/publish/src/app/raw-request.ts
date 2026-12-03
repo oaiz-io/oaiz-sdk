@@ -39,6 +39,7 @@ export interface RawRequestInit {
   body?: unknown;
   signal?: AbortSignal;
   keepalive?: boolean;
+  credentials?: RequestCredentials;
 }
 
 export interface RawUploadInit {
@@ -91,6 +92,7 @@ export function sendRaw(
     body: init.body === undefined ? undefined : isFormData ? (init.body as FormData) : JSON.stringify(init.body),
     signal: init.signal,
     keepalive: init.keepalive,
+    credentials: init.credentials,
   });
 }
 

@@ -124,3 +124,151 @@ describe("conversations", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
+
+describe("browser conversations", () => {
+  it("only exposes conversations and sends fresh credentials in headers without cookies", async () => {
+    const getConversationToken = vi.fn()
+      .mockResolvedValueOnce("send-token")
+      .mockResolvedValueOnce("history-token");
+    const client = createClient({ url, getConversationToken });
+    expect(Object.keys(client)).toEqual(["conversations"]);
+    const controller = new AbortController();
+    const input = { clientMessageId: "visitor-message", sender: "Visitor", text: "When do you open?" };
+    fetchMock.mockResolvedValueOnce(Response.json({ threadId: "shop-thread", messageId: "visitor-message" }, { status: 202 }));
+    fetchMock.mockResolvedValueOnce(Response.json({ items: [message] }));
+
+    await expect(client.conversations.send("connection", "shop-thread", input, { signal: controller.signal }))
+      .resolves.toMatchObject({ status: 202, error: null });
+    await expect(client.conversations.history("connection", "shop-thread", { cursor: "older/", signal: controller.signal }))
+      .resolves.toMatchObject({ status: 200, error: null });
+
+    const scope = { connectionId: "connection", threadId: "shop-thread", signal: controller.signal };
+    expect(getConversationToken.mock.calls).toEqual([[scope], [scope]]);
+    const [[sendURL, send], [historyURL, history]] = fetchMock.mock.calls as [string, RequestInit][];
+    expect(sendURL).toBe(`${threadURL}/messages`);
+    expect(historyURL).toBe(`${threadURL}/messages?cursor=older%2F`);
+    expect(JSON.parse(send.body as string)).toEqual(input);
+    expect(history.body).toBeNull();
+    expect(new Headers(send.headers).get("Authorization")).toBe("Bearer send-token");
+    expect(new Headers(history.headers).get("Authorization")).toBe("Bearer history-token");
+    expect(send.credentials).toBe("omit");
+    expect(history.credentials).toBe("omit");
+  });
+
+  it.each(["clean close", "read error"])("reopens after %s with a fresh token and the last complete message cursor", async (end) => {
+    const getConversationToken = vi.fn().mockResolvedValueOnce("first-token").mockResolvedValueOnce("second-token");
+    const nextMessage = { ...message, id: "next-message" };
+    const nextFrame = `event: message\nid: next\ndata: ${JSON.stringify(nextMessage)}\n\n`;
+    const firstBatch = `event: message\nid: first\ndata: ${JSON.stringify(message)}\n\nevent: state\nid: ignored\ndata: {"state":"working"}\n\n${nextFrame.slice(0, -1)}`;
+    let delivered = false;
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!delivered) {
+          delivered = true;
+          controller.enqueue(new TextEncoder().encode(firstBatch));
+        } else if (end === "read error") {
+          controller.error(new TypeError("stream disconnected"));
+        } else {
+          controller.close();
+        }
+      },
+    })));
+    fetchMock.mockResolvedValueOnce(new Response(nextFrame));
+    const controller = new AbortController();
+    const stream = createClient({ url, getConversationToken }).conversations.follow("connection", "shop-thread", {
+      after: "older/", signal: controller.signal,
+    });
+
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "message", after: "first", message } } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "state", state: "working" } } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "message", after: "next", message: nextMessage } } });
+    controller.abort();
+    await expect(stream.next()).resolves.toMatchObject({ done: true });
+
+    const scope = { connectionId: "connection", threadId: "shop-thread", signal: controller.signal };
+    expect(getConversationToken.mock.calls).toEqual([[scope], [scope]]);
+    const [[firstURL, first], [secondURL, second]] = fetchMock.mock.calls as [string, RequestInit][];
+    expect(firstURL).toBe(`${threadURL}/events?after=older%2F`);
+    expect(secondURL).toBe(`${threadURL}/events?after=first`);
+    expect(first).toMatchObject({ credentials: "omit", signal: controller.signal, headers: { Authorization: "Bearer first-token" } });
+    expect(second).toMatchObject({ credentials: "omit", signal: controller.signal, headers: { Authorization: "Bearer second-token" } });
+  });
+
+  it("stops on a refusal before asking for another token", async () => {
+    const getConversationToken = vi.fn().mockResolvedValue("thread-token");
+    fetchMock.mockResolvedValueOnce(Response.json({ message: "Connection not found", slug: "integration-not-found" }, { status: 404 }));
+    const stream = createClient({ url, getConversationToken }).conversations.follow("connection", "shop-thread");
+    await expect(stream.next()).resolves.toMatchObject({ value: { status: 404, error: { code: "integration-not-found" } } });
+    await expect(stream.next()).resolves.toMatchObject({ done: true });
+    expect(getConversationToken).toHaveBeenCalledOnce();
+  });
+
+  it("clears the old draft and uses a fresh snapshot after reconnecting without moving the message cursor", async () => {
+    const getConversationToken = vi.fn().mockResolvedValueOnce("first-token").mockResolvedValueOnce("second-token");
+    const { signal } = new AbortController();
+    fetchMock.mockResolvedValueOnce(new Response('event: draft\ndata: {"id":"draft","text":"We open"}\n\n'));
+    fetchMock.mockResolvedValueOnce(new Response(
+      'event: draft\ndata: {"id":"draft","text":"We open at nine"}\n\n' +
+      'event: draftRemoved\ndata: {"id":"draft"}\n\n',
+    ));
+    const stream = createClient({ url, getConversationToken }).conversations.follow("connection", "shop-thread", { after: "committed", signal });
+
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "draft", id: "draft", text: "We open" } } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "draftRemoved", id: "draft" } } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "draft", id: "draft", text: "We open at nine" } } });
+    await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "draftRemoved", id: "draft" } } });
+    await stream.return(undefined);
+
+    const scope = { connectionId: "connection", threadId: "shop-thread", signal };
+    expect(getConversationToken.mock.calls).toEqual([[scope], [scope]]);
+    expect(fetchMock.mock.calls.map(([requestURL]) => requestURL)).toEqual([
+      `${threadURL}/events?after=committed`, `${threadURL}/events?after=committed`,
+    ]);
+  });
+
+  it("does not fetch after the signal aborts during token acquisition", async () => {
+    const controller = new AbortController();
+    const getConversationToken = vi.fn(async () => {
+      controller.abort();
+      return "thread-token";
+    });
+    const stream = createClient({ url, getConversationToken }).conversations.follow("connection", "shop-thread", { signal: controller.signal });
+    await expect(stream.next()).resolves.toMatchObject({ done: true });
+    expect(getConversationToken).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stops after repeated immediate stream closures", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const getConversationToken = vi.fn().mockResolvedValue("thread-token");
+      fetchMock.mockImplementation(async () => new Response(""));
+      const stream = createClient({ url, getConversationToken }).conversations.follow("connection", "shop-thread");
+      await expect(stream.next()).resolves.toMatchObject({
+        value: { status: 0, error: { message: "OAIZ Chat stream repeatedly closed after opening." } },
+      });
+      await expect(stream.next()).resolves.toMatchObject({ done: true });
+      expect(getConversationToken).toHaveBeenCalledTimes(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("keeps reopening short streams while their message cursor advances", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    const getConversationToken = vi.fn().mockResolvedValue("thread-token");
+    const stream = createClient({ url, getConversationToken }).conversations.follow("connection", "shop-thread");
+    try {
+      for (const id of ["one", "two", "three", "four"]) {
+        fetchMock.mockResolvedValueOnce(new Response(`event: message\nid: ${id}\ndata: ${JSON.stringify(message)}\n\n`));
+        await expect(stream.next()).resolves.toMatchObject({ value: { data: { type: "message", after: id } } });
+      }
+      expect(fetchMock.mock.calls.map(([requestURL]) => requestURL)).toEqual([
+        `${threadURL}/events`, `${threadURL}/events?after=one`, `${threadURL}/events?after=two`, `${threadURL}/events?after=three`,
+      ]);
+    } finally {
+      await stream.return(undefined);
+      now.mockRestore();
+    }
+  });
+});

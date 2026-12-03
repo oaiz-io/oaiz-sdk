@@ -84,9 +84,6 @@ export const followOaizChatThread = async function (
     if (res.status === 400) {
       errorBody = jsonBody as models.DtoHttpError;
     }
-    if (res.status === 401) {
-      errorBody = jsonBody as models.DtoHttpError;
-    }
     if (res.status === 402) {
       errorBody = jsonBody as models.DtoHttpError;
     }
@@ -202,9 +199,6 @@ export const listOaizChatMessages = async function (
     const { rawBody, jsonBody } = await this._readErrorBody(res);
     let errorBody: unknown = jsonBody;
     if (res.status === 400) {
-      errorBody = jsonBody as models.DtoHttpError;
-    }
-    if (res.status === 401) {
       errorBody = jsonBody as models.DtoHttpError;
     }
     if (res.status === 402) {
@@ -331,9 +325,6 @@ export const sendOaizChatMessage = async function (
     const { rawBody, jsonBody } = await this._readErrorBody(res);
     let errorBody: unknown = jsonBody;
     if (res.status === 400) {
-      errorBody = jsonBody as models.DtoHttpError;
-    }
-    if (res.status === 401) {
       errorBody = jsonBody as models.DtoHttpError;
     }
     if (res.status === 402) {
