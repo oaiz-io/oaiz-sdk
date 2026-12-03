@@ -6,7 +6,7 @@ import * as models from "../models";
  * Publish an event.
  *
  * Publish a new event as a JSON body, or as multipart form data with an 'event' JSON string plus optional 'files' uploads.
- * An app access token is admitted; the app publishes as the signed-in member.
+ * An app access token is admitted; the app publishes as the signed-in member. An event that names files the caller cannot reach — its own uploads (for an app, uploads made through that same app) or files carried by a readable fileParentEventUuid or fileParentExecutionUuid — is refused and publishes nothing (422 file-not-attachable with uuids for an app; 400 file-parent-required or 404 file-not-found for other restricted callers). Files uploaded with the request count as the caller's. An event that names more than 50 files, counting uploads, is 400 too-many-files.
  */
 export const publishEvent = async function (
   this: Client,
@@ -84,6 +84,9 @@ export const publishEvent = async function (
     }
     if (res.status === 413) {
       errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 422) {
+      errorBody = jsonBody as models.DtoHttpErrorWithUUIDs;
     }
     if (res.status === 429) {
       errorBody = jsonBody as models.DtoHttpError;

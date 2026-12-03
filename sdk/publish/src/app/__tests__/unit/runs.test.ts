@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createClient, type DtoWorkflowRun, type OaizRun, type OaizRunStart } from "../../index";
+import {
+  createClient,
+  FileNotAttachableError,
+  FileNotAvailableError,
+  OaizFileError,
+  TooManyFilesError,
+  type DtoWorkflowRun,
+  type OaizRun,
+  type OaizRunStart,
+} from "../../index";
 
 const URL = "https://api.oaiz.test/";
 const KEY = "oai_server_key";
@@ -268,6 +277,133 @@ describe("runs", () => {
     expect(page.status).toBe(200);
     expect(page.data).toEqual({ items: [], hasMore: false, nextCursor: null });
     expect(String(fetchMock.mock.calls[1][0])).toBe("https://api.oaiz.test/ingest/action/log?triggeringEventUuid=evt-1");
+  });
+
+  it("flattens files across run events with each event's executionUuid and skips missing events", () => {
+    const client = createClient({ url: URL, key: KEY, database: "db-1" });
+    const run: DtoWorkflowRun = {
+      ...finished,
+      events: [
+        {
+          uuid: "ev-1",
+          executionUuid: "exec-1",
+          jobUuid: "job-1",
+          identifier: "custom:one",
+          final: false,
+          pending: false,
+          event: {
+            uuid: "ev-1",
+            eventTypeIdentifier: "custom:one",
+            hasFiles: true,
+            organisationUuid: "org-1",
+            properties: null,
+            timestamp: "2026-12-01T00:00:00Z",
+            files: [
+              { fileId: "file-1", filename: "chart.png", contentType: "image/png", size: 120 },
+              { fileId: "file-2", filename: "report.pdf", contentType: "application/pdf", size: 4096 },
+            ],
+          },
+        },
+        {
+          uuid: "ev-2",
+          executionUuid: "exec-2",
+          jobUuid: "job-2",
+          identifier: "custom:pending",
+          final: false,
+          pending: true,
+        },
+        {
+          uuid: "ev-3",
+          executionUuid: "exec-3",
+          jobUuid: "job-3",
+          identifier: "custom:empty",
+          final: true,
+          pending: false,
+          event: {
+            uuid: "ev-3",
+            eventTypeIdentifier: "custom:empty",
+            hasFiles: false,
+            organisationUuid: "org-1",
+            properties: null,
+            timestamp: "2026-12-01T00:01:00Z",
+          },
+        },
+        {
+          uuid: "ev-4",
+          executionUuid: "exec-4",
+          jobUuid: "job-4",
+          identifier: "custom:two",
+          final: true,
+          pending: false,
+          event: {
+            uuid: "ev-4",
+            eventTypeIdentifier: "custom:two",
+            hasFiles: true,
+            organisationUuid: "org-1",
+            properties: null,
+            timestamp: "2026-12-01T00:02:00Z",
+            files: [{ fileId: "file-3", filename: "data.csv", contentType: "text/csv", size: 50 }],
+          },
+        },
+      ],
+    };
+
+    expect(client.runs.files(run)).toEqual([
+      { fileId: "file-1", name: "chart.png", contentType: "image/png", size: 120, executionUuid: "exec-1" },
+      { fileId: "file-2", name: "report.pdf", contentType: "application/pdf", size: 4096, executionUuid: "exec-1" },
+      { fileId: "file-3", name: "data.csv", contentType: "text/csv", size: 50, executionUuid: "exec-4" },
+    ]);
+    expect(client.runs.files({ ...finished, events: null })).toEqual([]);
+  });
+
+  it("maps pre-stream 422 file-not-attachable and 400 too-many-files refusals to typed file errors", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message: "Cannot attach foreign files",
+            slug: "file-not-attachable",
+            uuids: ["f-a", "f-b"],
+            hints: ["Upload the file yourself"],
+          }),
+          { status: 422 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Too many files", slug: "too-many-files" }), { status: 400 }),
+      );
+    const client = createClient({ url: URL, key: KEY, database: "db-1" });
+
+    const unattachable = await client.runs.start({ workflow: "workflow-1", ...input }).result();
+    expect(unattachable.status).toBe(422);
+    expect(unattachable.error).toBeInstanceOf(FileNotAttachableError);
+    expect(unattachable.error).toBeInstanceOf(OaizFileError);
+    expect((unattachable.error as FileNotAttachableError).fileIds).toEqual(["f-a", "f-b"]);
+    expect(unattachable.error?.hints).toEqual(["Upload the file yourself"]);
+
+    const tooMany = await client.runs.start({ workflow: "workflow-1", ...input }).result();
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.error).toBeInstanceOf(TooManyFilesError);
+    expect(tooMany.error).toBeInstanceOf(OaizFileError);
+  });
+
+  it("preserves OaizFileError subclass when appending the run ID to an error message", async () => {
+    fetchMock.mockResolvedValueOnce(
+      sse(
+        frame("c1", rootStart),
+        frame("c2", {
+          type: "terminal",
+          terminalReason: "root-start-failure",
+          message: "File gone",
+          slug: "file-not-found",
+        }),
+      ),
+    );
+    const client = createClient({ url: URL, key: KEY, database: "db-1" });
+
+    const result = await client.runs.start({ workflow: "workflow-1", ...input }).result();
+    expect(result.error).toBeInstanceOf(FileNotAvailableError);
+    expect(result.error?.message).toBe(`File gone (run ${RUN})`);
   });
 });
 

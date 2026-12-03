@@ -17,10 +17,27 @@ export type { OaizConversationFollowOptions, OaizConversationFrame, OaizConversa
 export { OaizEmbeddings } from "./embeddings";
 export type { OaizEmbeddingsResult } from "./embeddings";
 export { OaizEvents } from "./events";
+export {
+  FileNotAttachableError,
+  FileNotAvailableError,
+  FileTooLargeError,
+  FileTypeNotAllowedError,
+  OaizFileError,
+  TooManyFilesError,
+} from "./file-errors";
+export { OaizEventFiles } from "./event-files";
+export type {
+  OaizFileDownloadRef,
+  OaizFileReadOptions,
+  OaizFileRef,
+  OaizFileUploadOptions,
+  OaizUploadedFile,
+  OaizUploadProgress,
+} from "./event-files";
 export { OaizLLM } from "./llm";
 export type { OaizLLMCallResult } from "./llm";
 export { OaizRuns } from "./runs";
-export type { OaizRun, OaizRunFollowOptions, OaizRunGetOptions, OaizRunProgress, OaizRunStart, OaizRunStreamOptions } from "./runs";
+export type { OaizRun, OaizRunFile, OaizRunFollowOptions, OaizRunGetOptions, OaizRunProgress, OaizRunStart, OaizRunStreamOptions } from "./runs";
 export { OaizTools } from "./tools";
 export { connectWidget } from "./widget";
 export type {

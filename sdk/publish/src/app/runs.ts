@@ -6,6 +6,7 @@ import type {
   QueryListActionExecutionLogsOutput,
 } from "../models";
 import type { RawRequest } from "./raw-request";
+import { withErrorMessage } from "./file-errors";
 import { failure, failureFrom, type OaizResponse } from "./response";
 import { readSseStream, type OpenStream } from "./sse-stream";
 
@@ -40,6 +41,15 @@ export interface OaizRunStart extends OaizRunStreamOptions, Omit<DtoWorkflowRunR
 export interface OaizRunProgress {
   event: DtoExecuteProgressEvent;
   after?: string;
+}
+
+/** One file attached to an event in a workflow run, paired with that event's execution ID. */
+export interface OaizRunFile {
+  fileId: string;
+  name: string;
+  contentType: string;
+  size: number;
+  executionUuid: string;
 }
 
 /** A single stream of a run's progress. Breaking iteration closes the stream, not the run. */
@@ -97,6 +107,23 @@ export class OaizRuns {
     }
   }
 
+  /** Flattens the files attached to the events of a run, each paired with its event's execution ID. */
+  files(run: DtoWorkflowRun): OaizRunFile[] {
+    const result: OaizRunFile[] = [];
+    for (const entry of run.events ?? []) {
+      for (const file of entry.event?.files ?? []) {
+        result.push({
+          fileId: file.fileId,
+          name: file.filename,
+          contentType: file.contentType,
+          size: file.size,
+          executionUuid: entry.executionUuid,
+        });
+      }
+    }
+    return result;
+  }
+
   private stream(
     request: RawRequest,
     body: unknown,
@@ -146,7 +173,7 @@ export class OaizRuns {
       const response = outcome ?? failure(0, { message: "The run stream ended before returning a result.", code: "", hints: [] });
       const id = runId ?? (response.status === 0 ? knownRunId : undefined);
       if (response.error === null || id === undefined) return response;
-      return { ...response, error: { ...response.error, message: `${response.error.message} (run ${id})` } };
+      return { ...response, error: withErrorMessage(response.error, `${response.error.message} (run ${id})`) };
     }
   }
 }

@@ -260,6 +260,78 @@ The `root_start` frame carries the run ID as `actionExecutionLogUuid`. Save it a
 run. When reading by ID, pass the same `publishEvents` you used at start. It defaults to `true`.
 `runs.list({ triggeringEventUuid })` lists the runs a published event started.
 
+## Send files to a run
+
+Upload a file with `eventFiles.upload(file, { name, onProgress, signal })`, then pass
+`files: [{ fileId }]` to `events.publish` or `runs.start`. Each upload gets its own file ID and
+name. `runs.files(run)` lists the output files on a run snapshot, each paired with its
+`executionUuid`, so you can read the bytes with `eventFiles.blob(ref)` or save the file in the
+browser with `eventFiles.download(ref)` using the signed-in session.
+
+```ts
+// src/files.ts
+import {
+  FileNotAttachableError,
+  FileNotAvailableError,
+  FileTooLargeError,
+  FileTypeNotAllowedError,
+  TooManyFilesError,
+} from "@oaiz/sdk";
+import { oaiz } from "./oaiz";
+
+export async function runWithFile(file: File, workflow: string) {
+  const uploaded = await oaiz.eventFiles.upload(file);
+  if (uploaded.error) {
+    if (uploaded.error instanceof FileTooLargeError) return { error: "File exceeds 30 MiB." };
+    if (uploaded.error instanceof FileTypeNotAllowedError) return { error: "File type not allowed." };
+    return { error: uploaded.error.message };
+  }
+
+  const fileRefs = [{ fileId: uploaded.data.fileId }];
+  const published = await oaiz.events.publish({
+    eventType: { provider: "reports", name: "file-uploaded" },
+    files: fileRefs,
+  });
+  if (published.error) {
+    if (published.error instanceof TooManyFilesError) return { error: "Too many files." };
+    if (published.error instanceof FileNotAttachableError) {
+      return { error: `Cannot attach: ${published.error.fileIds.join(", ")}` };
+    }
+    return { error: published.error.message };
+  }
+
+  const run = oaiz.runs.start({
+    workflow,
+    event: { eventType: { provider: "reports", name: "report-requested" }, files: fileRefs },
+  });
+  const { data, error } = await run.result();
+  if (error) return { error: error.message };
+
+  const outputs = oaiz.runs.files(data);
+  const first = outputs[0];
+  if (first) {
+    const content = await oaiz.eventFiles.blob(first);
+    if (content.error instanceof FileNotAvailableError) return { error: "File is no longer available." };
+    await oaiz.eventFiles.download(first);
+  }
+  return { outputs };
+}
+```
+
+In an app, a member reads and attaches their own uploads from that same app without a parent. To
+read or attach another member's or integration's file, pass a readable parent event
+(`fileParentEventUuid` when attaching, `eventUuid` when reading) or execution
+(`fileParentExecutionUuid` when attaching, `executionUuid` when reading). App callers receive
+`FileNotAttachableError` (422 `file-not-attachable`, with `fileIds`) for unreachable attachments
+and `FileNotAvailableError` (404 `file-not-found`) for unreadable reads, while key callers receive
+400 `file-parent-required` or 404 `file-not-found`. Upload and count refusals resolve to
+`FileTooLargeError` (413 `file-too-large`), `FileTypeNotAllowedError` (415
+`file-type-not-allowed`) and `TooManyFilesError` (400 `too-many-files`).
+
+Run files are kept for 90 days. Never store a run file ID as a record's file. Durable record files
+are a separate feature. See [run files](https://oaiz.io/docs/runs#files) for upload limits and
+accepted types.
+
 ## Publish an event
 
 An event's type is a `provider` and a `name`, each made of letters, digits and hyphens. Name the
@@ -410,8 +482,10 @@ the dev server.
 
 In test mode the client needs no change: the plugin answers `/__oaiz/auth` and `/__oaiz/api` on
 the dev server with a local session cookie, and `signIn()` opens a local page where you pick a
-member. Chat, tools, model calls, embeddings, events
-and workflow runs are not supported there and answer `501` with `error.code` `test-mode-unsupported`.
+member. File uploads (`eventFiles.upload`), same-app own-file reads (`eventFiles.blob` and
+`eventFiles.download`) and `events.publish` run in test mode with the 30 MiB size limit, 50-file
+cap and same-app uploader checks, without file-type checking. Chat, tools, model calls, embeddings and workflow runs are not
+supported there and answer `501` with `error.code` `test-mode-unsupported`.
 When a file in `tests/` does not load, the request answers `500` with `error.code`
 `test-mode-setup` and the reason in `error.message`, and the dev server prints the reason.
 
@@ -454,7 +528,10 @@ addresses:
 
 Every call resolves to `{ data, error, count, status }`. On success `error` is `null`. On failure
 `data` is `null` and `error` is `{ message, code, hints }`: `code` names the reason in a stable
-form such as `auth-signed-out`, so compare `error.code` rather than `message`. `status` is the HTTP
+form such as `auth-signed-out`, so compare `error.code` rather than `message`. File refusals
+resolve with a typed `OaizFileError` instance as `error` (`FileTooLargeError`,
+`FileTypeNotAllowedError`, `TooManyFilesError`, `FileNotAttachableError` or
+`FileNotAvailableError`), never throwing. `status` is the HTTP
 status, or `0` when no answer arrived (offline, aborted). Auth calls resolve to `{ data, error }`
 the same way. Streams (`chat.send`, `runs.start`) yield the same shape for each event. Only
 `createClient` throws, when it gets both `key` and `app` or neither, or `app` with a `url`.

@@ -183,7 +183,7 @@ describe("test server", () => {
     expect(await response.json()).toEqual({
       slug: "test-mode-unsupported",
       message:
-        "OAIZ test mode runs sign-in, the app's user list, row requests and function calls only. Tools, events, workflow runs, model calls, embeddings and chat need OAIZ.",
+        "OAIZ test mode runs sign-in, the app's user list, row requests, function calls, file uploads and event publishing only. Tools, workflow runs, model calls, embeddings and chat need OAIZ.",
     });
   });
 

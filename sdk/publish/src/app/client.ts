@@ -1,10 +1,11 @@
 import { Client, type ListAppUsersParams } from "../client";
 import type { DtoAppUserPage } from "../models";
-import { AppAuth, appApiBase, type OaizAuth } from "./auth";
+import { APP_REQUEST_HEADER, AppAuth, appApiBase, type OaizAuth } from "./auth";
 import { OaizChat } from "./chat";
 import { OaizConversations } from "./conversations";
 import { OaizEmbeddings } from "./embeddings";
 import { OaizEvents } from "./events";
+import { OaizEventFiles } from "./event-files";
 import { OaizLLM } from "./llm";
 import { OaizQueryBuilder } from "./query";
 import { OaizRuns } from "./runs";
@@ -46,6 +47,8 @@ export class OaizClient<Database extends GenericDatabase = any> {
   readonly conversations: OaizConversations;
   /** Publishes events with this client's credential. */
   readonly events: OaizEvents;
+  /** Uploads, reads and downloads run files with this client's credential. */
+  readonly eventFiles: OaizEventFiles;
   /** Runs tools with this client's credential. */
   readonly tools: OaizTools;
   /** Turns texts into vectors with this client's credential. */
@@ -62,9 +65,11 @@ export class OaizClient<Database extends GenericDatabase = any> {
     private readonly databaseId: string | undefined,
     /** @internal */
     protected readonly open: OpenStream,
+    eventFiles: OaizEventFiles,
   ) {
     this.conversations = new OaizConversations(client, open);
     this.events = new OaizEvents(client);
+    this.eventFiles = eventFiles;
     this.tools = new OaizTools(client);
     this.embeddings = new OaizEmbeddings(client);
     this.llm = new OaizLLM(client);
@@ -99,7 +104,7 @@ export class OaizClient<Database extends GenericDatabase = any> {
 
   /** The same client on another database, with the same key. */
   database(id: string): OaizClient<Database> {
-    return new OaizClient<Database>(this.client, id, this.open);
+    return new OaizClient<Database>(this.client, id, this.open, this.eventFiles);
   }
 
   private selectedDatabase(): string {
@@ -115,13 +120,14 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
     client: Client,
     databaseId: string,
     open: OpenStream,
+    eventFiles: OaizEventFiles,
     /** Signs the member in, keeps the session fresh and signs out. */
     readonly auth: OaizAuth,
     /** Chats with an OAIZ agent as the signed-in member. */
     readonly chat: OaizChat,
     private readonly appId: string,
   ) {
-    super(client, databaseId, open);
+    super(client, databaseId, open, eventFiles);
   }
 
   /** Lists one page of the people who can use this app. Pass `userId` to look up a saved selection. */
@@ -136,7 +142,7 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
 
   /** The same client on another database, with the same session. */
   database(id: string): OaizAppClient<Database> {
-    return new OaizAppClient<Database>(this.client, id, this.open, this.auth, this.chat, this.appId);
+    return new OaizAppClient<Database>(this.client, id, this.open, this.eventFiles, this.auth, this.chat, this.appId);
   }
 }
 
@@ -157,8 +163,10 @@ export function createClient<Database extends GenericDatabase = any>(
   if (key !== undefined && app === undefined) {
     const url = (options as OaizKeyClientOptions).url;
     const client = new Client({ baseUrl: url, bearerToken: key });
-    const open = streamOpener(url, () => ({ Authorization: `Bearer ${key}` }));
-    return new OaizClient<Database>(client, options.database, open);
+    const credential = () => ({ Authorization: `Bearer ${key}` });
+    const open = streamOpener(url, credential);
+    const eventFiles = new OaizEventFiles(client, url, credential);
+    return new OaizClient<Database>(client, options.database, open, eventFiles);
   }
   if (app !== undefined && key === undefined) {
     if ((options as { url?: unknown }).url !== undefined) {
@@ -169,7 +177,20 @@ export function createClient<Database extends GenericDatabase = any>(
     const client = new Client({ baseUrl: base, authMode: "transport", fetch: auth.fetch });
     // auth.fetch adds the OAIZ request header to every stream.
     const open = streamOpener(base, () => ({}), auth.fetch);
-    return new OaizAppClient<Database>(client, options.database, open, auth, new OaizChat(client, open, app, auth, base), app);
+    const eventFiles = new OaizEventFiles(client, base, () => ({ [APP_REQUEST_HEADER]: "1" }), {
+      send: auth.fetch,
+      withCredentials: true,
+      renew: () => auth.refresh(),
+    });
+    return new OaizAppClient<Database>(
+      client,
+      options.database,
+      open,
+      eventFiles,
+      auth,
+      new OaizChat(client, open, app, auth, base),
+      app,
+    );
   }
   throw new TypeError("createClient needs exactly one of key and app.");
 }

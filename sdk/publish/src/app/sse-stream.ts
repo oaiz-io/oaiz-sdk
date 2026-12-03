@@ -1,5 +1,5 @@
 import type { RawRequest } from "./raw-request";
-import { failure, failureFrom, type OaizResponse } from "./response";
+import { failureFrom, failureFromBody, type OaizResponse } from "./response";
 
 /** Opens one SSE request with this client's credential. */
 export type OpenStream = (request: RawRequest, body?: unknown, signal?: AbortSignal) => Promise<Response>;
@@ -68,11 +68,7 @@ export async function* readSseStream<T>(
     const response = await open(request, body, signal);
     if (!response.ok || response.body === null) {
       const refusal = await response.json().catch(() => ({}));
-      yield failure(response.status, {
-        message: typeof refusal.message === "string" ? refusal.message : response.statusText,
-        code: typeof refusal.slug === "string" ? refusal.slug : "",
-        hints: Array.isArray(refusal.hints) ? refusal.hints : [],
-      });
+      yield failureFromBody(response.status, response.statusText, refusal);
       return;
     }
     reader = response.body.getReader();

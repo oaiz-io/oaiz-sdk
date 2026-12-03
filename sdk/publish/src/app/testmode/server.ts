@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { createTestAuth } from "./auth";
 import { openTestDatabase, type TestDatabase } from "./database";
+import { createTestFileStore } from "./files";
 import { parseJson, stringifyJson, type JsonValue } from "./json";
 import { defaultGrant, parseMembers, type OaizTestMembers } from "./members";
 import { RowsRefusal } from "./rows/errors";
@@ -36,6 +37,7 @@ export interface OaizTestServer {
 }
 
 const authPrefix = "/__oaiz/auth/";
+const apiPrefix = "/__oaiz/api";
 
 const rowsRoute =
   /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/rows\/(select|insert|upsert|update|delete)$/;
@@ -43,6 +45,10 @@ const rowsRoute =
 const functionCallRoute = /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/functions\/call$/;
 
 const appUsersRoute = /^\/__oaiz\/api\/user\/apps\/([^/]+)\/users$/;
+const filesUploadRoute = /^\/query\/files$/;
+const fileContentRoute = /^\/query\/files\/([^/]+)\/content$/;
+const fileMetadataRoute = /^\/query\/files\/([^/]+)$/;
+const eventPublishRoute = /^\/ingest\/event\/publish$/;
 
 /** The page sizes the OAIZ server accepts for a collection. */
 const defaultPageSize = 20;
@@ -55,7 +61,7 @@ const appNotFound = { message: "app not found", slug: "app-not-found" };
 const unsupported = {
   slug: "test-mode-unsupported",
   message:
-    "OAIZ test mode runs sign-in, the app's user list, row requests and function calls only. Tools, events, workflow runs, model calls, embeddings and chat need OAIZ.",
+    "OAIZ test mode runs sign-in, the app's user list, row requests, function calls, file uploads and event publishing only. Tools, workflow runs, model calls, embeddings and chat need OAIZ.",
 };
 
 /** The OAIZ server's answer for a database the app holds no grant on. */
@@ -117,6 +123,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
   };
 
   const auth = createTestAuth(() => files.members.members);
+  const fileStore = createTestFileStore();
 
   /**
    * Signs the request in, reads its body with decode before it looks the database up, as the OAIZ server
@@ -207,6 +214,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
     );
 
   async function reset(): Promise<void> {
+    fileStore.reset();
     files = await readTestFiles(options.directory);
     const waiting: Promise<unknown>[] = [];
     for (const [id, entry] of [...open]) {
@@ -261,6 +269,53 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
         }
         return listAppUsers(request, decodeURIComponent(usersRoute[1]));
       }
+      const apiPath = path.startsWith(`${apiPrefix}/`) ? path.slice(apiPrefix.length) : null;
+      if (apiPath !== null && filesUploadRoute.test(apiPath)) {
+        if (request.method !== "POST") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        return fileStore.upload(request, signedIn.member.id, signedIn.clientId);
+      }
+      const contentMatch = apiPath === null ? null : fileContentRoute.exec(apiPath);
+      if (contentMatch) {
+        if (request.method !== "GET") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        return fileStore.getContent(decodeURIComponent(contentMatch[1]), signedIn.member.id, signedIn.clientId);
+      }
+      const metadataMatch = apiPath === null ? null : fileMetadataRoute.exec(apiPath);
+      if (metadataMatch) {
+        if (request.method !== "GET") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        return fileStore.getMetadata(decodeURIComponent(metadataMatch[1]), signedIn.member.id, signedIn.clientId);
+      }
+      if (apiPath !== null && eventPublishRoute.test(apiPath)) {
+        if (request.method !== "POST") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        return fileStore.publishEvent(request, signedIn.member.id, signedIn.clientId);
+      }
       if (path.startsWith(authPrefix)) {
         const answer = await auth.handle(request, path.slice(authPrefix.length));
         if (answer !== undefined) return answer;
@@ -271,6 +326,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
     sessionCookie: (memberId, clientId) => auth.sessionCookie(memberId, clientId),
     reset,
     async close() {
+      fileStore.reset();
       const entries = [...open.values()];
       open.clear();
       await Promise.all(entries.map(closeQuietly));

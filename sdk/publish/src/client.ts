@@ -559,6 +559,10 @@ export class Client {
     return new EventApi(this);
   }
 
+  get file(): FileApi {
+    return new FileApi(this);
+  }
+
   get llm(): LlmApi {
     return new LlmApi(this);
   }
@@ -653,6 +657,28 @@ export class EventApi {
     ...args: Parameters<Client["publishEvent"]>
   ): ReturnType<Client["publishEvent"]> {
     return this.client.publishEvent(...args);
+  }
+}
+
+export class FileApi {
+  constructor(private readonly client: Client) {}
+
+  uploadQueryFile(
+    ...args: Parameters<Client["uploadQueryFile"]>
+  ): ReturnType<Client["uploadQueryFile"]> {
+    return this.client.uploadQueryFile(...args);
+  }
+
+  getQueryFile(
+    ...args: Parameters<Client["getQueryFile"]>
+  ): ReturnType<Client["getQueryFile"]> {
+    return this.client.getQueryFile(...args);
+  }
+
+  getQueryFileContent(
+    ...args: Parameters<Client["getQueryFileContent"]>
+  ): ReturnType<Client["getQueryFileContent"]> {
+    return this.client.getQueryFileContent(...args);
   }
 }
 
@@ -843,6 +869,16 @@ export type ListAppChatSessionsParams = {
   pageSize?: number;
 };
 
+export type GetQueryFileParams = {
+  eventUuid?: string;
+  executionUuid?: string;
+};
+
+export type GetQueryFileContentParams = {
+  eventUuid?: string;
+  executionUuid?: string;
+};
+
 export type ListAppUsersParams = {
   cursor?: string;
   pageSize?: number;
@@ -861,27 +897,30 @@ import { createAppVoiceLine as operation1_4 } from "./apis/api_app_chat";
 import { createAppLiveVoiceSession as operation1_5 } from "./apis/api_app_chat";
 import { deleteAppLiveVoiceSession as operation1_6 } from "./apis/api_app_chat";
 import { publishEvent as operation2_0 } from "./apis/api_event";
-import { createEmbeddings as operation3_0 } from "./apis/api_llm";
-import { createLlmCall as operation3_1 } from "./apis/api_llm";
-import { followOaizChatThread as operation4_0 } from "./apis/api_oaiz_chat";
-import { listOaizChatMessages as operation4_1 } from "./apis/api_oaiz_chat";
-import { listOaizChatMessagesPages as operation4_2 } from "./apis/api_oaiz_chat";
-import { iterateListOaizChatMessages as operation4_3 } from "./apis/api_oaiz_chat";
-import { sendOaizChatMessage as operation4_4 } from "./apis/api_oaiz_chat";
-import { callStorageDatabaseFunction as operation5_0 } from "./apis/api_storage";
-import { deleteStorageDatabaseRows as operation5_1 } from "./apis/api_storage";
-import { insertStorageDatabaseRows as operation5_2 } from "./apis/api_storage";
-import { selectStorageDatabaseRows as operation5_3 } from "./apis/api_storage";
-import { updateStorageDatabaseRows as operation5_4 } from "./apis/api_storage";
-import { upsertStorageDatabaseRows as operation5_5 } from "./apis/api_storage";
-import { listTools as operation6_0 } from "./apis/api_tools";
-import { getNativeTools as operation6_1 } from "./apis/api_tools";
-import { runTool as operation6_2 } from "./apis/api_tools";
-import { listAppUsers as operation7_0 } from "./apis/api_user";
-import { listAppUsersPages as operation7_1 } from "./apis/api_user";
-import { iterateListAppUsers as operation7_2 } from "./apis/api_user";
-import { getWorkflowRun as operation8_0 } from "./apis/api_workflow";
-import { createWorkflowRunStream as operation8_1 } from "./apis/api_workflow";
+import { uploadQueryFile as operation3_0 } from "./apis/api_file";
+import { getQueryFile as operation3_1 } from "./apis/api_file";
+import { getQueryFileContent as operation3_2 } from "./apis/api_file";
+import { createEmbeddings as operation4_0 } from "./apis/api_llm";
+import { createLlmCall as operation4_1 } from "./apis/api_llm";
+import { followOaizChatThread as operation5_0 } from "./apis/api_oaiz_chat";
+import { listOaizChatMessages as operation5_1 } from "./apis/api_oaiz_chat";
+import { listOaizChatMessagesPages as operation5_2 } from "./apis/api_oaiz_chat";
+import { iterateListOaizChatMessages as operation5_3 } from "./apis/api_oaiz_chat";
+import { sendOaizChatMessage as operation5_4 } from "./apis/api_oaiz_chat";
+import { callStorageDatabaseFunction as operation6_0 } from "./apis/api_storage";
+import { deleteStorageDatabaseRows as operation6_1 } from "./apis/api_storage";
+import { insertStorageDatabaseRows as operation6_2 } from "./apis/api_storage";
+import { selectStorageDatabaseRows as operation6_3 } from "./apis/api_storage";
+import { updateStorageDatabaseRows as operation6_4 } from "./apis/api_storage";
+import { upsertStorageDatabaseRows as operation6_5 } from "./apis/api_storage";
+import { listTools as operation7_0 } from "./apis/api_tools";
+import { getNativeTools as operation7_1 } from "./apis/api_tools";
+import { runTool as operation7_2 } from "./apis/api_tools";
+import { listAppUsers as operation8_0 } from "./apis/api_user";
+import { listAppUsersPages as operation8_1 } from "./apis/api_user";
+import { iterateListAppUsers as operation8_2 } from "./apis/api_user";
+import { getWorkflowRun as operation9_0 } from "./apis/api_workflow";
+import { createWorkflowRunStream as operation9_1 } from "./apis/api_workflow";
 
 export interface Client {
   listActionExecutionLogs: typeof operation0_0;
@@ -896,27 +935,30 @@ export interface Client {
   createAppLiveVoiceSession: typeof operation1_5;
   deleteAppLiveVoiceSession: typeof operation1_6;
   publishEvent: typeof operation2_0;
-  createEmbeddings: typeof operation3_0;
-  createLlmCall: typeof operation3_1;
-  followOaizChatThread: typeof operation4_0;
-  listOaizChatMessages: typeof operation4_1;
-  listOaizChatMessagesPages: typeof operation4_2;
-  iterateListOaizChatMessages: typeof operation4_3;
-  sendOaizChatMessage: typeof operation4_4;
-  callStorageDatabaseFunction: typeof operation5_0;
-  deleteStorageDatabaseRows: typeof operation5_1;
-  insertStorageDatabaseRows: typeof operation5_2;
-  selectStorageDatabaseRows: typeof operation5_3;
-  updateStorageDatabaseRows: typeof operation5_4;
-  upsertStorageDatabaseRows: typeof operation5_5;
-  listTools: typeof operation6_0;
-  getNativeTools: typeof operation6_1;
-  runTool: typeof operation6_2;
-  listAppUsers: typeof operation7_0;
-  listAppUsersPages: typeof operation7_1;
-  iterateListAppUsers: typeof operation7_2;
-  getWorkflowRun: typeof operation8_0;
-  createWorkflowRunStream: typeof operation8_1;
+  uploadQueryFile: typeof operation3_0;
+  getQueryFile: typeof operation3_1;
+  getQueryFileContent: typeof operation3_2;
+  createEmbeddings: typeof operation4_0;
+  createLlmCall: typeof operation4_1;
+  followOaizChatThread: typeof operation5_0;
+  listOaizChatMessages: typeof operation5_1;
+  listOaizChatMessagesPages: typeof operation5_2;
+  iterateListOaizChatMessages: typeof operation5_3;
+  sendOaizChatMessage: typeof operation5_4;
+  callStorageDatabaseFunction: typeof operation6_0;
+  deleteStorageDatabaseRows: typeof operation6_1;
+  insertStorageDatabaseRows: typeof operation6_2;
+  selectStorageDatabaseRows: typeof operation6_3;
+  updateStorageDatabaseRows: typeof operation6_4;
+  upsertStorageDatabaseRows: typeof operation6_5;
+  listTools: typeof operation7_0;
+  getNativeTools: typeof operation7_1;
+  runTool: typeof operation7_2;
+  listAppUsers: typeof operation8_0;
+  listAppUsersPages: typeof operation8_1;
+  iterateListAppUsers: typeof operation8_2;
+  getWorkflowRun: typeof operation9_0;
+  createWorkflowRunStream: typeof operation9_1;
 }
 
 Client.prototype.listActionExecutionLogs = operation0_0;
@@ -931,24 +973,27 @@ Client.prototype.createAppVoiceLine = operation1_4;
 Client.prototype.createAppLiveVoiceSession = operation1_5;
 Client.prototype.deleteAppLiveVoiceSession = operation1_6;
 Client.prototype.publishEvent = operation2_0;
-Client.prototype.createEmbeddings = operation3_0;
-Client.prototype.createLlmCall = operation3_1;
-Client.prototype.followOaizChatThread = operation4_0;
-Client.prototype.listOaizChatMessages = operation4_1;
-Client.prototype.listOaizChatMessagesPages = operation4_2;
-Client.prototype.iterateListOaizChatMessages = operation4_3;
-Client.prototype.sendOaizChatMessage = operation4_4;
-Client.prototype.callStorageDatabaseFunction = operation5_0;
-Client.prototype.deleteStorageDatabaseRows = operation5_1;
-Client.prototype.insertStorageDatabaseRows = operation5_2;
-Client.prototype.selectStorageDatabaseRows = operation5_3;
-Client.prototype.updateStorageDatabaseRows = operation5_4;
-Client.prototype.upsertStorageDatabaseRows = operation5_5;
-Client.prototype.listTools = operation6_0;
-Client.prototype.getNativeTools = operation6_1;
-Client.prototype.runTool = operation6_2;
-Client.prototype.listAppUsers = operation7_0;
-Client.prototype.listAppUsersPages = operation7_1;
-Client.prototype.iterateListAppUsers = operation7_2;
-Client.prototype.getWorkflowRun = operation8_0;
-Client.prototype.createWorkflowRunStream = operation8_1;
+Client.prototype.uploadQueryFile = operation3_0;
+Client.prototype.getQueryFile = operation3_1;
+Client.prototype.getQueryFileContent = operation3_2;
+Client.prototype.createEmbeddings = operation4_0;
+Client.prototype.createLlmCall = operation4_1;
+Client.prototype.followOaizChatThread = operation5_0;
+Client.prototype.listOaizChatMessages = operation5_1;
+Client.prototype.listOaizChatMessagesPages = operation5_2;
+Client.prototype.iterateListOaizChatMessages = operation5_3;
+Client.prototype.sendOaizChatMessage = operation5_4;
+Client.prototype.callStorageDatabaseFunction = operation6_0;
+Client.prototype.deleteStorageDatabaseRows = operation6_1;
+Client.prototype.insertStorageDatabaseRows = operation6_2;
+Client.prototype.selectStorageDatabaseRows = operation6_3;
+Client.prototype.updateStorageDatabaseRows = operation6_4;
+Client.prototype.upsertStorageDatabaseRows = operation6_5;
+Client.prototype.listTools = operation7_0;
+Client.prototype.getNativeTools = operation7_1;
+Client.prototype.runTool = operation7_2;
+Client.prototype.listAppUsers = operation8_0;
+Client.prototype.listAppUsersPages = operation8_1;
+Client.prototype.iterateListAppUsers = operation8_2;
+Client.prototype.getWorkflowRun = operation9_0;
+Client.prototype.createWorkflowRunStream = operation9_1;

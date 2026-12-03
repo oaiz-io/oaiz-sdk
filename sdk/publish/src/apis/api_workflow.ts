@@ -113,7 +113,7 @@ export const getWorkflowRun = async function (
 /**
  * Start a workflow run and stream its progress.
  *
- * Starts at jobUuid if provided, or at the only root listening for the input event type. Returns SSE progress with a run snapshot on the last terminal or waiting frame. The stream holds that frame until the events the run names are stored, for at most 10 seconds; after that, the snapshot marks those events pending. If the stream budget ends first, the stream ends without this snapshot. Use the frame ID to resume with the execution-log follow route.
+ * Starts at jobUuid if provided, or at the only root listening for the input event type. Returns SSE progress with a run snapshot on the last terminal or waiting frame. The stream holds that frame until the events the run names are stored, for at most 10 seconds; after that, the snapshot marks those events pending. If the stream budget ends first, the stream ends without this snapshot. Use the frame ID to resume with the execution-log follow route. An inline event that names files the caller cannot reach is refused and runs nothing (HTTP 422 file-not-attachable with uuids before the stream opens for an app; a root_start_failure frame with file-parent-required or file-not-found for other restricted callers). An inline event that names more than 50 files answers HTTP 400 too-many-files before the stream opens.
  */
 export const createWorkflowRunStream = async function (
   this: Client,
@@ -182,6 +182,9 @@ export const createWorkflowRunStream = async function (
     }
     if (res.status === 413) {
       errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 422) {
+      errorBody = jsonBody as models.DtoHttpErrorWithUUIDs;
     }
     if (res.status === 429) {
       errorBody = jsonBody as models.DtoHttpError;

@@ -47,6 +47,11 @@ const API_PATH = "/__oaiz/api";
 const SIGNED_OUT_SLUGS = new Set(["app-session-required", "app-session-expired", "session-revoked", "invalid-token"]);
 /** The slugs of a live session whose access a renewal replaces: expired, or issued before the member's access changed. */
 const RENEWABLE_SLUGS = new Set(["token-expired", "authority-refresh-required"]);
+
+/** Whether a 401 refusal slug on an app host can be cleared by one session renewal. */
+export function isRenewableAuthSlug(slug: string | undefined): boolean {
+  return slug !== undefined && RENEWABLE_SLUGS.has(slug);
+}
 const SIGNED_OUT_MESSAGE = "signed-out";
 
 const NO_BROWSER: OaizError = {
@@ -195,8 +200,9 @@ export class AppAuth implements OaizAuth {
   /**
    * Renews the session's cookies; true when OAIZ answered, renewed or refused, and false when no
    * answer arrived. One renewal runs at a time.
+   * @internal
    */
-  private refresh(): Promise<boolean> {
+  refresh(): Promise<boolean> {
     this.refreshing ??= (async () => {
       try {
         await fetch(`${pageOrigin() ?? ""}${AUTH_PATH}/refresh`, {
