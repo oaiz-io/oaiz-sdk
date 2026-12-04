@@ -6,6 +6,80 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+type FocusModality = 'keyboard' | 'pointer';
+
+const MODIFIER_KEYS = new Set([
+  'Alt',
+  'AltGraph',
+  'CapsLock',
+  'Control',
+  'Fn',
+  'Meta',
+  'Shift',
+]);
+
+let lastFocusModality: FocusModality = 'keyboard';
+
+function markPointerModality() {
+  lastFocusModality = 'pointer';
+}
+
+function markKeyboardModality(event: KeyboardEvent) {
+  if (MODIFIER_KEYS.has(event.key)) return;
+  lastFocusModality = 'keyboard';
+}
+
+// Listening from module load records the pointer press that opens a surface
+// whose input auto-focuses on mount.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', markPointerModality, true);
+  window.addEventListener('mousedown', markPointerModality, true);
+  window.addEventListener('keydown', markKeyboardModality, true);
+}
+
+interface PointerFocusHandlers<T extends HTMLElement> {
+  onPointerDown?: React.PointerEventHandler<T> | undefined;
+  onMouseDown?: React.MouseEventHandler<T> | undefined;
+  onFocus?: React.FocusEventHandler<T> | undefined;
+  onBlur?: React.FocusEventHandler<T> | undefined;
+}
+
+/**
+ * Tracks whether a text control received focus via pointer input so browsers'
+ * always-on `:focus-visible` heuristic for text fields does not paint a
+ * keyboard focus ring while entering text after a mouse click or
+ * pointer-triggered auto-focus. Keyboard focus still paints the ring.
+ */
+export function usePointerFocus<T extends HTMLElement>({
+  onPointerDown,
+  onMouseDown,
+  onFocus,
+  onBlur,
+}: PointerFocusHandlers<T>) {
+  const [pointerFocus, setPointerFocus] = React.useState(false);
+
+  // A press on an already-focused control fires no focus event.
+  return {
+    'data-pointer-focus': pointerFocus ? '' : undefined,
+    onPointerDown: (event: React.PointerEvent<T>) => {
+      setPointerFocus(true);
+      onPointerDown?.(event);
+    },
+    onMouseDown: (event: React.MouseEvent<T>) => {
+      setPointerFocus(true);
+      onMouseDown?.(event);
+    },
+    onFocus: (event: React.FocusEvent<T>) => {
+      setPointerFocus(lastFocusModality === 'pointer');
+      onFocus?.(event);
+    },
+    onBlur: (event: React.FocusEvent<T>) => {
+      setPointerFocus(false);
+      onBlur?.(event);
+    },
+  };
+}
+
 /**
  * Suppresses the false-positive `:focus-visible` ring browsers paint when an
  * overlay unmounts after a pointer selection and programmatically restores DOM
