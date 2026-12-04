@@ -12,6 +12,21 @@ export type UploadedRunFile = {
   size: number;
 };
 
+/** Metadata and short-lived read URL of a file stored on a managed database row. */
+export type DatabaseFile = {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  readUrl: string;
+};
+
+/** A database file cell (with `readUrl`) or a reference carrying only `id`. */
+export type DatabaseFileRef = {
+  id: string;
+  readUrl?: string;
+};
+
 export type FileUploadProgress = {
   loaded: number;
   total: number;
@@ -33,6 +48,15 @@ export type FileReadRequestOptions = {
 
 export type RunFileDownloadRef = RunFileRef & { name?: string };
 
+export type DatabaseFileDownloadOptions = FileReadRequestOptions & {
+  name?: string;
+};
+
+export type DatabaseFileDownloadTarget =
+  | DatabaseFile
+  | { id: string; name?: string; readUrl?: string }
+  | string;
+
 /** Structural client interface matching `@oaiz/sdk`'s `oaiz.eventFiles`. */
 export interface OaizFilesClient {
   upload(
@@ -48,6 +72,26 @@ export interface OaizFilesClient {
     options?: FileReadRequestOptions,
   ): Promise<OaizResponse<null>>;
 }
+
+/** Structural client interface matching `@oaiz/sdk`'s `oaiz.files` / `oaiz.database(id).files`. */
+export interface OaizDatabaseFilesClient {
+  upload(
+    file: Blob,
+    options?: FileUploadRequestOptions,
+  ): Promise<OaizResponse<DatabaseFile>>;
+  get(
+    id: string,
+    options?: FileReadRequestOptions,
+  ): Promise<OaizResponse<DatabaseFile>>;
+  download(
+    file: DatabaseFileDownloadTarget,
+    options?: DatabaseFileDownloadOptions,
+  ): Promise<OaizResponse<null>>;
+}
+
+export type FileUploadClient =
+  | Pick<OaizFilesClient, 'upload'>
+  | Pick<OaizDatabaseFilesClient, 'upload'>;
 
 export type FileUploadStatus =
   | 'queued'
@@ -65,12 +109,13 @@ export type FileUploadItem = {
   progress?: number;
   error?: string;
   fileId?: string;
+  file?: DatabaseFile;
 };
 
 export type FileRef = { fileId: string };
 
 export type UseFileUploadsOptions = {
-  files: Pick<OaizFilesClient, 'upload'>;
+  files: FileUploadClient;
   maxFiles?: number;
   maxSize?: number;
   accept?: string;
@@ -90,10 +135,14 @@ export type UseFileUploadsResult = {
 export type UseFileUrlState = {
   url: string | null;
   error: OaizError | null;
+  onError: () => void;
 };
 
 const MSG_MAX_SERVER_SIZE = 'Max 30 MB';
 const MSG_TYPE_NOT_SUPPORTED = 'This file type is not supported';
+const MSG_DATABASE_SIZE_LIMIT = 'Database size limit reached';
+const MSG_EDIT_REQUIRED = 'Edit access is required to upload files';
+const MSG_EMPTY_FILE = 'Empty files cannot be uploaded';
 const MSG_UPLOAD_FAILED = 'Upload failed';
 
 function formatSizeLimit(bytes: number): string {
@@ -137,10 +186,34 @@ type UploadEntry = {
   file: File;
 };
 
+function isDatabaseFile(
+  value: UploadedRunFile | DatabaseFile,
+): value is DatabaseFile {
+  return (
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'readUrl' in value &&
+    typeof value.readUrl === 'string'
+  );
+}
+
+function isDatabaseFileRef(
+  ref: RunFileRef | DatabaseFileRef | null | undefined,
+): ref is DatabaseFileRef {
+  return ref != null && 'id' in ref && typeof ref.id === 'string';
+}
+
+function isDatabaseFilesClient(
+  files: Pick<OaizFilesClient, 'blob'> | Pick<OaizDatabaseFilesClient, 'get'>,
+): files is Pick<OaizDatabaseFilesClient, 'get'> {
+  return 'get' in files && typeof files.get === 'function';
+}
+
 /**
- * Manages a bounded upload queue for run files over `oaiz.eventFiles`.
- * Run files are kept for 90 days; pass `fileRefs` to `events.publish` or `runs.start` and never
- * save a run file ID on a database row.
+ * Manages a bounded upload queue for database files (`oaiz.files` / `oaiz.database(id).files`)
+ * or run files (`oaiz.eventFiles`).
+ * For database files, save each uploaded item's `file` (or `file.id`) on a row.
+ * For run files, pass `fileRefs` to `events.publish` or `runs.start` and never save a run file ID on a row.
  */
 export function useFileUploads({
   files,
@@ -177,29 +250,32 @@ export function useFileUploads({
       };
 
       void Promise.resolve()
-        .then(() =>
-          optionsRef.current.files.upload(entry.file, {
-            signal: controller.signal,
-            onProgress: ({ loaded, total }) => {
-              if (
-                unmountedRef.current ||
-                controllersRef.current.get(id) !== controller
-              ) {
-                return;
-              }
-              const target = entriesRef.current.find(
-                (current) => current.item.id === id,
-              );
-              if (!target || target.item.status !== 'uploading') return;
-              const progress =
-                total > 0
-                  ? Math.min(100, Math.max(0, Math.round((loaded / total) * 100)))
-                  : undefined;
-              if (target.item.progress === progress) return;
-              target.item = { ...target.item, progress };
-              sync();
-            },
-          }),
+        .then(
+          (): Promise<
+            OaizResponse<UploadedRunFile> | OaizResponse<DatabaseFile>
+          > =>
+            optionsRef.current.files.upload(entry.file, {
+              signal: controller.signal,
+              onProgress: ({ loaded, total }) => {
+                if (
+                  unmountedRef.current ||
+                  controllersRef.current.get(id) !== controller
+                ) {
+                  return;
+                }
+                const target = entriesRef.current.find(
+                  (current) => current.item.id === id,
+                );
+                if (!target || target.item.status !== 'uploading') return;
+                const progress =
+                  total > 0
+                    ? Math.min(100, Math.max(0, Math.round((loaded / total) * 100)))
+                    : undefined;
+                if (target.item.progress === progress) return;
+                target.item = { ...target.item, progress };
+                sync();
+              },
+            }),
         )
         .then(
           (response) => {
@@ -218,11 +294,14 @@ export function useFileUploads({
 
             if (response.error === null) {
               const uploaded = response.data;
+              const uploadedId = isDatabaseFile(uploaded)
+                ? uploaded.id
+                : uploaded.fileId;
               const duplicate = entriesRef.current.some(
                 (other) =>
                   other.item.id !== id &&
                   other.item.status === 'uploaded' &&
-                  other.item.fileId === uploaded.fileId,
+                  other.item.fileId === uploadedId,
               );
               if (duplicate) {
                 entriesRef.current.splice(index, 1);
@@ -230,7 +309,8 @@ export function useFileUploads({
                 target.item = {
                   ...target.item,
                   status: 'uploaded',
-                  fileId: uploaded.fileId,
+                  fileId: uploadedId,
+                  file: isDatabaseFile(uploaded) ? uploaded : undefined,
                   size: uploaded.size,
                   mimeType: uploaded.contentType || target.item.mimeType,
                   progress: 100,
@@ -255,6 +335,27 @@ export function useFileUploads({
                   status: 'refused',
                   progress: undefined,
                   error: MSG_TYPE_NOT_SUPPORTED,
+                };
+              } else if (code === 'storage-database-size-limit-exceeded') {
+                target.item = {
+                  ...target.item,
+                  status: 'refused',
+                  progress: undefined,
+                  error: MSG_DATABASE_SIZE_LIMIT,
+                };
+              } else if (code === 'storage-database-edit-required') {
+                target.item = {
+                  ...target.item,
+                  status: 'refused',
+                  progress: undefined,
+                  error: MSG_EDIT_REQUIRED,
+                };
+              } else if (code === 'empty-file-content') {
+                target.item = {
+                  ...target.item,
+                  status: 'refused',
+                  progress: undefined,
+                  error: MSG_EMPTY_FILE,
                 };
               } else {
                 target.item = {
@@ -459,54 +560,158 @@ const EMPTY_FILE_URL_RECORD: FileUrlRecord = {
 };
 
 /**
- * Reads one run file through `oaiz.eventFiles.blob` and returns a same-origin `blob:` URL.
- * Aborts in-flight requests and revokes the URL on unmount and whenever the reference changes.
+ * Resolves a display URL for a database file (`oaiz.files` / `oaiz.database(id).files`) or a run
+ * file (`oaiz.eventFiles`).
+ * - Database file with `readUrl`: returns `readUrl` immediately without a request, plus an
+ *   `onError` handler that calls `files.get(ref.id)` once to refresh an expired token.
+ * - Database file with `{ id }` only: resolves through `files.get(ref.id)` first.
+ * - Run file: reads through `files.blob` and returns a same-origin `blob:` URL, revoking it on
+ *   ref change or unmount.
  */
 export function useFileUrl(
   files: Pick<OaizFilesClient, 'blob'>,
   ref: RunFileRef | null | undefined,
+): UseFileUrlState;
+export function useFileUrl(
+  files: Pick<OaizDatabaseFilesClient, 'get'>,
+  ref: DatabaseFileRef | null | undefined,
+): UseFileUrlState;
+export function useFileUrl(
+  files: Pick<OaizFilesClient, 'blob'> | Pick<OaizDatabaseFilesClient, 'get'>,
+  ref: RunFileRef | DatabaseFileRef | null | undefined,
 ): UseFileUrlState {
-  const fileId = ref?.fileId;
+  const isDbRef = isDatabaseFileRef(ref);
+  const dbId = isDbRef ? ref.id : undefined;
+  const dbReadUrl = isDbRef && ref.readUrl ? ref.readUrl : undefined;
+  const runFileId = !isDbRef ? ref?.fileId : undefined;
   const executionUuid =
-    ref && 'executionUuid' in ref ? ref.executionUuid : undefined;
-  const eventUuid = ref && 'eventUuid' in ref ? ref.eventUuid : undefined;
-  const key = fileId
-    ? `${fileId}${
-        executionUuid !== undefined
-          ? `\0x:${executionUuid}`
-          : eventUuid !== undefined
-            ? `\0e:${eventUuid}`
-            : ''
-      }`
-    : null;
+    !isDbRef && ref && 'executionUuid' in ref ? ref.executionUuid : undefined;
+  const eventUuid =
+    !isDbRef && ref && 'eventUuid' in ref ? ref.eventUuid : undefined;
+
+  const key = dbId
+    ? `db\0${dbId}\0${dbReadUrl ?? ''}`
+    : runFileId
+      ? `run\0${runFileId}${
+          executionUuid !== undefined
+            ? `\0x:${executionUuid}`
+            : eventUuid !== undefined
+              ? `\0e:${eventUuid}`
+              : ''
+        }`
+      : null;
 
   const filesRef = useRef(files);
   filesRef.current = files;
   const runIdRef = useRef(0);
+  const currentRef = useRef({ key, dbId });
+  currentRef.current = { key, dbId };
+  const unmountedRef = useRef(false);
+  const refreshAttemptedKeyRef = useRef<string | null>(null);
+  const refreshControllerRef = useRef<AbortController | null>(null);
 
   const [record, setRecord] = useState<FileUrlRecord>(EMPTY_FILE_URL_RECORD);
 
   useEffect(() => {
-    if (!fileId || !key) {
-      setRecord((current) =>
-        current.key === null ? current : EMPTY_FILE_URL_RECORD,
-      );
-      return;
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      refreshControllerRef.current?.abort();
+      refreshControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    setRecord((previous) =>
+      previous.key === null ? previous : EMPTY_FILE_URL_RECORD,
+    );
+
+    if (!key) {
+      return () => {
+        refreshControllerRef.current?.abort();
+        refreshControllerRef.current = null;
+        refreshAttemptedKeyRef.current = null;
+      };
     }
+
     const runId = ++runIdRef.current;
+
+    if (dbId) {
+      if (dbReadUrl) {
+        return () => {
+          refreshControllerRef.current?.abort();
+          refreshControllerRef.current = null;
+          refreshAttemptedKeyRef.current = null;
+        };
+      }
+
+      const client = filesRef.current;
+      if (!isDatabaseFilesClient(client)) {
+        return () => {
+          refreshControllerRef.current?.abort();
+          refreshControllerRef.current = null;
+          refreshAttemptedKeyRef.current = null;
+        };
+      }
+
+      const controller = new AbortController();
+      let cancelled = false;
+
+      void Promise.resolve()
+        .then(() => client.get(dbId, { signal: controller.signal }))
+        .then(
+          (response) => {
+            if (cancelled || controller.signal.aborted) return;
+            if (response.error !== null) {
+              refreshAttemptedKeyRef.current = key;
+              setRecord({ runId, key, url: null, error: response.error });
+              return;
+            }
+            setRecord({ runId, key, url: response.data.readUrl, error: null });
+          },
+          (cause: unknown) => {
+            if (cancelled || controller.signal.aborted) return;
+            refreshAttemptedKeyRef.current = key;
+            setRecord({
+              runId,
+              key,
+              url: null,
+              error: {
+                code: 'file-load-failed',
+                message: cause instanceof Error ? cause.message : String(cause),
+                hints: [],
+              },
+            });
+          },
+        );
+
+      return () => {
+        cancelled = true;
+        controller.abort();
+        refreshControllerRef.current?.abort();
+        refreshControllerRef.current = null;
+        refreshAttemptedKeyRef.current = null;
+        setRecord((current) =>
+          current.runId === runId ? EMPTY_FILE_URL_RECORD : current,
+        );
+      };
+    }
+
+    if (!runFileId || !('blob' in filesRef.current)) return;
     const controller = new AbortController();
     let cancelled = false;
     let objectUrl: string | null = null;
 
     const requestRef: RunFileRef =
       executionUuid !== undefined
-        ? { fileId, executionUuid }
+        ? { fileId: runFileId, executionUuid }
         : eventUuid !== undefined
-          ? { fileId, eventUuid }
-          : { fileId };
+          ? { fileId: runFileId, eventUuid }
+          : { fileId: runFileId };
 
+    const runFilesClient = filesRef.current;
     void Promise.resolve()
-      .then(() => filesRef.current.blob(requestRef, { signal: controller.signal }))
+      .then(() => runFilesClient.blob(requestRef, { signal: controller.signal }))
       .then(
         (response) => {
           if (cancelled || controller.signal.aborted) return;
@@ -543,10 +748,67 @@ export function useFileUrl(
         current.runId === runId ? EMPTY_FILE_URL_RECORD : current,
       );
     };
-  }, [fileId, executionUuid, eventUuid, key]);
+  }, [dbId, dbReadUrl, runFileId, executionUuid, eventUuid, key]);
 
-  if (!key || record.key !== key) {
-    return { url: null, error: null };
+  const onError = useCallback(() => {
+    const { key: activeKey, dbId: activeDbId } = currentRef.current;
+    const client = filesRef.current;
+    if (!activeKey || !activeDbId || !isDatabaseFilesClient(client)) return;
+    if (refreshAttemptedKeyRef.current === activeKey) return;
+
+    refreshAttemptedKeyRef.current = activeKey;
+    refreshControllerRef.current?.abort();
+    const controller = new AbortController();
+    refreshControllerRef.current = controller;
+    const runId = ++runIdRef.current;
+
+    void Promise.resolve()
+      .then(() => client.get(activeDbId, { signal: controller.signal }))
+      .then(
+        (response) => {
+          if (
+            unmountedRef.current ||
+            controller.signal.aborted ||
+            currentRef.current.key !== activeKey
+          ) {
+            return;
+          }
+          if (response.error !== null) {
+            setRecord({ runId, key: activeKey, url: null, error: response.error });
+            return;
+          }
+          setRecord({ runId, key: activeKey, url: response.data.readUrl, error: null });
+        },
+        (cause: unknown) => {
+          if (
+            unmountedRef.current ||
+            controller.signal.aborted ||
+            currentRef.current.key !== activeKey
+          ) {
+            return;
+          }
+          setRecord({
+            runId,
+            key: activeKey,
+            url: null,
+            error: {
+              code: 'file-load-failed',
+              message: cause instanceof Error ? cause.message : String(cause),
+              hints: [],
+            },
+          });
+        },
+      );
+  }, []);
+
+  if (!key) {
+    return { url: null, error: null, onError };
   }
-  return { url: record.url, error: record.error };
+  if (record.key === key) {
+    return { url: record.url, error: record.error, onError };
+  }
+  if (dbReadUrl) {
+    return { url: dbReadUrl, error: null, onError };
+  }
+  return { url: null, error: null, onError };
 }

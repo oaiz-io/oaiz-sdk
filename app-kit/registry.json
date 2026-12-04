@@ -920,7 +920,7 @@
       "name": "oaiz-files",
       "type": "registry:hook",
       "title": "OAIZ files hooks",
-      "description": "useFileUploads and useFileUrl, which upload files for runs and read run files through the signed-in session as blob URLs.",
+      "description": "useFileUploads and useFileUrl, which upload files for database rows or runs, return database file readUrls with one-shot refresh on expiry, and read run files through the signed-in session as blob URLs.",
       "dependencies": ["@oaiz/sdk@^0.1.4283"],
       "files": [
         {
@@ -928,7 +928,7 @@
           "type": "registry:hook"
         }
       ],
-      "docs": "Pass oaiz.eventFiles to useFileUploads and useFileUrl; run files are kept for 90 days; never save a run file ID on a row."
+      "docs": "For database files, pass oaiz.files (or oaiz.database(id).files) to useFileUploads and save the upload on a row; <img src={row.photo.readUrl}> (or useFileUrl for expiry refresh). For run files, pass oaiz.eventFiles; run files are kept for 90 days; never save a run file ID on a row."
     },
     {
       "name": "sign-in",
@@ -1661,7 +1661,7 @@
       "name": "file-upload",
       "type": "registry:component",
       "title": "File upload and attachments",
-      "description": "FileUpload and AttachmentList, which give picking, dropping, validation, controlled progress, previews, cancellation and removal; pair with useFileUploads for run uploads",
+      "description": "FileUpload and AttachmentList, which give picking, dropping, validation, controlled progress, previews, cancellation and removal; pair with useFileUploads for database or run uploads",
       "registryDependencies": [
         "utils",
         "button",
