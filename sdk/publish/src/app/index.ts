@@ -13,7 +13,20 @@ export type {
 } from "./voice";
 export { createClient, OaizAppClient, OaizClient } from "./client";
 export { OaizConversations } from "./conversations";
-export type { OaizConversationFollowOptions, OaizConversationFrame, OaizConversationHistoryOptions, OaizConversationTokenProvider, OaizConversationTokenScope } from "./conversations";
+export type {
+  OaizConversationFollowOptions,
+  OaizConversationFrame,
+  OaizConversationHistoryOptions,
+  OaizConversationTokenProvider,
+  OaizConversationTokenScope,
+} from "./conversations";
+export { OaizDatabaseFiles } from "./database-files";
+export type {
+  OaizDatabaseFileDownloadOptions,
+  OaizDatabaseFileDownloadTarget,
+  OaizFile,
+  OaizFileInput,
+} from "./database-files";
 export { OaizEmbeddings } from "./embeddings";
 export type { OaizEmbeddingsResult } from "./embeddings";
 export { OaizEvents } from "./events";

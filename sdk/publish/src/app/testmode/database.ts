@@ -188,11 +188,27 @@ async function resetRows(session: TestSession, seedSQL: string): Promise<void> {
     "SELECT format('data.%I', tablename) FROM pg_catalog.pg_tables WHERE schemaname = 'data' ORDER BY tablename",
     [],
   );
+  const hasFileRegistry =
+    (
+      await session.query(
+        "SELECT pg_catalog.to_regclass('oaiz_private.oaiz_files') IS NOT NULL AND pg_catalog.to_regclass('oaiz_private.oaiz_file_refs') IS NOT NULL",
+        [],
+      )
+    )[0]?.[0] === true;
+  if (hasFileRegistry) {
+    // Tables with oaiz_file columns carry a BEFORE TRUNCATE guard trigger; bypass it only for the
+    // superuser test reset and clear the private file registry alongside the customer tables.
+    await session.exec("SET LOCAL session_replication_role = 'replica'");
+  }
   if (every.length > 0) {
     await session.query(
       `TRUNCATE ${every.map(([name]) => name).join(", ")} RESTART IDENTITY CASCADE`,
       [],
     );
+  }
+  if (hasFileRegistry) {
+    await session.exec("TRUNCATE oaiz_private.oaiz_file_refs, oaiz_private.oaiz_files");
+    await session.exec("SET LOCAL session_replication_role = 'origin'");
   }
   if (seedSQL.trim() !== "") await session.exec(seedSQL);
 }

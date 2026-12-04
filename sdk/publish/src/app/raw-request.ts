@@ -17,6 +17,8 @@ export const rawOperations = {
   deleteAppLiveVoiceSession: { method: "DELETE", path: "/internalagents/chat/apps/{appUuid}/voice/sessions/{id}" },
   uploadQueryFile: { method: "POST", path: "/query/files" },
   getQueryFileContent: { method: "GET", path: "/query/files/{fileId}/content" },
+  uploadStorageDatabaseFile: { method: "POST", path: "/storage/databases/{id}/files" },
+  getStorageDatabaseFileContent: { method: "GET", path: "/storage/databases/{id}/files/{fileId}/content" },
 } as const;
 
 type RawOperations = typeof rawOperations;

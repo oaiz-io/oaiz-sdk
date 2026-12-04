@@ -723,6 +723,24 @@ export class OaizChatApi {
 export class StorageApi {
   constructor(private readonly client: Client) {}
 
+  uploadStorageDatabaseFile(
+    ...args: Parameters<Client["uploadStorageDatabaseFile"]>
+  ): ReturnType<Client["uploadStorageDatabaseFile"]> {
+    return this.client.uploadStorageDatabaseFile(...args);
+  }
+
+  getStorageDatabaseFile(
+    ...args: Parameters<Client["getStorageDatabaseFile"]>
+  ): ReturnType<Client["getStorageDatabaseFile"]> {
+    return this.client.getStorageDatabaseFile(...args);
+  }
+
+  getStorageDatabaseFileContent(
+    ...args: Parameters<Client["getStorageDatabaseFileContent"]>
+  ): ReturnType<Client["getStorageDatabaseFileContent"]> {
+    return this.client.getStorageDatabaseFileContent(...args);
+  }
+
   callStorageDatabaseFunction(
     ...args: Parameters<Client["callStorageDatabaseFunction"]>
   ): ReturnType<Client["callStorageDatabaseFunction"]> {
@@ -879,6 +897,11 @@ export type GetQueryFileContentParams = {
   executionUuid?: string;
 };
 
+export type GetStorageDatabaseFileContentParams = {
+  size?: number;
+  token?: string;
+};
+
 export type ListAppUsersParams = {
   cursor?: string;
   pageSize?: number;
@@ -907,12 +930,15 @@ import { listOaizChatMessages as operation5_1 } from "./apis/api_oaiz_chat";
 import { listOaizChatMessagesPages as operation5_2 } from "./apis/api_oaiz_chat";
 import { iterateListOaizChatMessages as operation5_3 } from "./apis/api_oaiz_chat";
 import { sendOaizChatMessage as operation5_4 } from "./apis/api_oaiz_chat";
-import { callStorageDatabaseFunction as operation6_0 } from "./apis/api_storage";
-import { deleteStorageDatabaseRows as operation6_1 } from "./apis/api_storage";
-import { insertStorageDatabaseRows as operation6_2 } from "./apis/api_storage";
-import { selectStorageDatabaseRows as operation6_3 } from "./apis/api_storage";
-import { updateStorageDatabaseRows as operation6_4 } from "./apis/api_storage";
-import { upsertStorageDatabaseRows as operation6_5 } from "./apis/api_storage";
+import { uploadStorageDatabaseFile as operation6_0 } from "./apis/api_storage";
+import { getStorageDatabaseFile as operation6_1 } from "./apis/api_storage";
+import { getStorageDatabaseFileContent as operation6_2 } from "./apis/api_storage";
+import { callStorageDatabaseFunction as operation6_3 } from "./apis/api_storage";
+import { deleteStorageDatabaseRows as operation6_4 } from "./apis/api_storage";
+import { insertStorageDatabaseRows as operation6_5 } from "./apis/api_storage";
+import { selectStorageDatabaseRows as operation6_6 } from "./apis/api_storage";
+import { updateStorageDatabaseRows as operation6_7 } from "./apis/api_storage";
+import { upsertStorageDatabaseRows as operation6_8 } from "./apis/api_storage";
 import { listTools as operation7_0 } from "./apis/api_tools";
 import { getNativeTools as operation7_1 } from "./apis/api_tools";
 import { runTool as operation7_2 } from "./apis/api_tools";
@@ -945,12 +971,15 @@ export interface Client {
   listOaizChatMessagesPages: typeof operation5_2;
   iterateListOaizChatMessages: typeof operation5_3;
   sendOaizChatMessage: typeof operation5_4;
-  callStorageDatabaseFunction: typeof operation6_0;
-  deleteStorageDatabaseRows: typeof operation6_1;
-  insertStorageDatabaseRows: typeof operation6_2;
-  selectStorageDatabaseRows: typeof operation6_3;
-  updateStorageDatabaseRows: typeof operation6_4;
-  upsertStorageDatabaseRows: typeof operation6_5;
+  uploadStorageDatabaseFile: typeof operation6_0;
+  getStorageDatabaseFile: typeof operation6_1;
+  getStorageDatabaseFileContent: typeof operation6_2;
+  callStorageDatabaseFunction: typeof operation6_3;
+  deleteStorageDatabaseRows: typeof operation6_4;
+  insertStorageDatabaseRows: typeof operation6_5;
+  selectStorageDatabaseRows: typeof operation6_6;
+  updateStorageDatabaseRows: typeof operation6_7;
+  upsertStorageDatabaseRows: typeof operation6_8;
   listTools: typeof operation7_0;
   getNativeTools: typeof operation7_1;
   runTool: typeof operation7_2;
@@ -983,12 +1012,15 @@ Client.prototype.listOaizChatMessages = operation5_1;
 Client.prototype.listOaizChatMessagesPages = operation5_2;
 Client.prototype.iterateListOaizChatMessages = operation5_3;
 Client.prototype.sendOaizChatMessage = operation5_4;
-Client.prototype.callStorageDatabaseFunction = operation6_0;
-Client.prototype.deleteStorageDatabaseRows = operation6_1;
-Client.prototype.insertStorageDatabaseRows = operation6_2;
-Client.prototype.selectStorageDatabaseRows = operation6_3;
-Client.prototype.updateStorageDatabaseRows = operation6_4;
-Client.prototype.upsertStorageDatabaseRows = operation6_5;
+Client.prototype.uploadStorageDatabaseFile = operation6_0;
+Client.prototype.getStorageDatabaseFile = operation6_1;
+Client.prototype.getStorageDatabaseFileContent = operation6_2;
+Client.prototype.callStorageDatabaseFunction = operation6_3;
+Client.prototype.deleteStorageDatabaseRows = operation6_4;
+Client.prototype.insertStorageDatabaseRows = operation6_5;
+Client.prototype.selectStorageDatabaseRows = operation6_6;
+Client.prototype.updateStorageDatabaseRows = operation6_7;
+Client.prototype.upsertStorageDatabaseRows = operation6_8;
 Client.prototype.listTools = operation7_0;
 Client.prototype.getNativeTools = operation7_1;
 Client.prototype.runTool = operation7_2;

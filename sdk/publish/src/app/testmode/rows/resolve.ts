@@ -69,6 +69,8 @@ export interface ResolvedTableColumn {
   name: string;
   alias: string;
   aggregate?: TableAggregate;
+  /** True only for a base-table `oaiz_file` column (never a view or aggregate). */
+  file?: boolean;
 }
 
 /** Whether the node reads an aggregate. */
@@ -116,6 +118,7 @@ export function resolveTableRead(read: TableRead, catalog: TableCatalog): Resolv
   root.filter = resolver.filter(table, read.filter);
   for (const embedFilter of read.embedFilters) resolver.attachEmbedFilter(root, embedFilter);
   requireUniqueAggregatedKeys(root);
+  requireUnambiguousFileKeys(root);
   const order = isAggregated(root)
     ? resolveAggregatedOrder(table, read.order, groupColumns(root))
     : resolveTableOrder(table, read.order);
@@ -178,17 +181,27 @@ class TableReadResolver {
     for (const item of items.length === 0 ? [{ star: true }] : items) {
       requireOneSelectForm(item);
       if (item.star) {
-        for (const column of table.columns) node.columns.push({ name: column.name, alias: "" });
+        for (const column of table.columns) {
+          node.columns.push({
+            name: column.name,
+            alias: "",
+            file: table.kind !== "view" && column.file === true,
+          });
+        }
       } else if (item.embed) {
         node.embeds.push(this.embed(table, item.embed, depth + 1));
       } else if (item.aggregate !== undefined) {
         node.columns.push(this.aggregate(table, item, depth));
       } else {
         const column = item.column ?? "";
-        if (catalogColumn(table, column) === undefined)
-          throw columnNotFoundError(table.name, column);
+        const found = catalogColumn(table, column);
+        if (found === undefined) throw columnNotFoundError(table.name, column);
         if (item.alias) validateTableAlias(item.alias);
-        node.columns.push({ name: column, alias: item.alias ?? "" });
+        node.columns.push({
+          name: column,
+          alias: item.alias ?? "",
+          file: table.kind !== "view" && found.file === true,
+        });
       }
     }
     return node;
@@ -317,6 +330,64 @@ function requireUniqueAggregatedKeys(node: ResolvedTableNode): void {
 }
 
 /**
+ * Refuses any output-key collision that would let a non-file column or another embed shadow an
+ * expanded file column or an embed path carrying expanded file cells.
+ */
+export function requireUnambiguousFileKeys(node: ResolvedTableNode): void {
+  checkUnambiguousFileKeys(node);
+}
+
+function checkUnambiguousFileKeys(node: ResolvedTableNode): boolean {
+  const fileColumns = new Set<string>();
+  const nonFileKeys = new Set<string>();
+  for (const column of node.columns) {
+    const key = column.alias || column.name;
+    if (column.file === true && column.aggregate === undefined) {
+      fileColumns.add(key);
+    } else {
+      nonFileKeys.add(key);
+    }
+  }
+  const fileEmbeds = new Map<string, number>();
+  for (const embed of node.embeds) {
+    if (!embed.projected) continue;
+    const childHasFiles = checkUnambiguousFileKeys(embed.node);
+    if (childHasFiles) {
+      fileEmbeds.set(embed.name, (fileEmbeds.get(embed.name) ?? 0) + 1);
+    } else {
+      nonFileKeys.add(embed.name);
+    }
+  }
+  for (const column of node.columns) {
+    const key = column.alias || column.name;
+    if (fileColumns.has(key) && (nonFileKeys.has(key) || (fileEmbeds.get(key) ?? 0) > 0)) {
+      throw tableRequestError(
+        "invalid",
+        `the select reads more than one value into ${JSON.stringify(key)}; give one an alias`,
+      );
+    }
+  }
+  for (const embed of node.embeds) {
+    if (!embed.projected) continue;
+    const key = embed.name;
+    const count = fileEmbeds.get(key) ?? 0;
+    if (count > 1) {
+      throw tableRequestError(
+        "invalid",
+        `the select reads more than one value into ${JSON.stringify(key)}; give one an alias`,
+      );
+    }
+    if (count === 1 && (nonFileKeys.has(key) || fileColumns.has(key))) {
+      throw tableRequestError(
+        "invalid",
+        `the select reads more than one value into ${JSON.stringify(key)}; give one an alias`,
+      );
+    }
+  }
+  return fileColumns.size > 0 || fileEmbeds.size > 0;
+}
+
+/**
  * Keeps an aggregated read's order to the columns it groups by, and ends it with the other groups:
  * one row of each group makes the groups a stable order.
  */
@@ -421,6 +492,7 @@ export function resolveTableWrite(write: TableWrite, catalog: TableCatalog): Res
   for (const embedFilter of write.embedFilters)
     resolver.attachEmbedFilter(representation, embedFilter);
   if (write.representation) {
+    requireUnambiguousFileKeys(representation);
     requireBoundedFanOut(representation, representationRows);
     resolved.representation = representation;
   }

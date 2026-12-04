@@ -286,13 +286,13 @@ describe("eventFiles.upload", () => {
     const client = createClient({ url: API_URL, key: KEY });
 
     const html = await client.eventFiles.upload(new Blob(["a"]));
-    expect(html).toMatchObject({ data: null, status: 0, error: { code: "" } });
+    expect(html).toMatchObject({ data: null, status: 0, error: { message: "Unexpected upload response.", code: "" } });
 
     const emptyId = await client.eventFiles.upload(new Blob(["a"]));
-    expect(emptyId).toMatchObject({ data: null, status: 0, error: { code: "" } });
+    expect(emptyId).toMatchObject({ data: null, status: 0, error: { message: "Unexpected upload response.", code: "" } });
 
     const missingFields = await client.eventFiles.upload(new Blob(["a"]));
-    expect(missingFields).toMatchObject({ data: null, status: 0, error: { code: "" } });
+    expect(missingFields).toMatchObject({ data: null, status: 0, error: { message: "Unexpected upload response.", code: "" } });
   });
 
   it("falls back to fetch without forcing JSON Content-Type outside a browser", async () => {
@@ -349,15 +349,15 @@ describe("eventFiles.upload", () => {
     expect(FakeXhr.records[0].aborted).toBe(true);
   });
 
-  it("propagates eventFiles through client.database(id) on key and app clients and does not expose files", async () => {
+  it("propagates eventFiles through client.database(id) on key and app clients independently of database files", async () => {
     vi.stubGlobal("location", { origin: ORIGIN, href: `${ORIGIN}/`, assign: vi.fn() });
     const keyClient = createClient({ url: API_URL, key: KEY, database: "db-1" });
     const appClient = createClient({ app: "app-1", database: "db-1" });
 
     expect(keyClient.database("db-2").eventFiles).toBe(keyClient.eventFiles);
     expect(appClient.database("db-2").eventFiles).toBe(appClient.eventFiles);
-    expect("files" in keyClient).toBe(false);
-    expect("files" in appClient).toBe(false);
+    expect(keyClient.database("db-2").files).not.toBe(keyClient.files);
+    expect(appClient.database("db-2").files).not.toBe(appClient.files);
   });
 });
 

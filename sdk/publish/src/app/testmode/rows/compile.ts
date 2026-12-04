@@ -5,6 +5,7 @@ import { toOne, type CatalogColumn } from "./catalog";
 import {
   groupColumns,
   isAggregated,
+  requireUnambiguousFileKeys,
   type ResolvedTableColumn,
   type ResolvedTableEmbed,
   type ResolvedTableNode,
@@ -27,8 +28,9 @@ const tablePayloadAlias = `"r"`;
 
 /** The page selected into a common table expression, aggregated beside the count. */
 export function compileRead(read: ResolvedTableRead): TableStatement {
+  requireUnambiguousFileKeys(read.root);
   const builder = new TableStatementBuilder();
-  const root = builder.node(read.root);
+  const root = builder.node(read.root, [], true);
   const where = whereOf(root);
   const page = builder.page(root, read);
   let total = "NULL::bigint";
@@ -50,6 +52,9 @@ export function compileRead(read: ResolvedTableRead): TableStatement {
  * columns with the catalog's column types.
  */
 export function compileWrite(write: ResolvedTableWrite): TableStatement {
+  if (write.representation !== undefined) {
+    requireUnambiguousFileKeys(write.representation);
+  }
   const builder = new TableStatementBuilder();
   const target = builder.nextAlias();
   const table = `${quoteQualified("data", write.table)} AS ${target}`;
@@ -81,7 +86,7 @@ export function compileWrite(write: ResolvedTableWrite): TableStatement {
       `WITH ${expressions.join(", ")} SELECT ${total}, count(*), NULL::text FROM ${tableMutationName}`,
     );
   }
-  const root = builder.node(write.representation);
+  const root = builder.node(write.representation, [], true);
   root.from = `${tableMutationName} AS ${root.alias}`;
   expressions.push(`${tableSourceName} AS (${selectSQL(root)})`);
   const changed = `(SELECT count(*) FROM ${tableMutationName})`;
@@ -97,12 +102,32 @@ function documentBody(singular: boolean): string {
   return `coalesce(json_agg(${tableSourceName}.*), '[]')::text`;
 }
 
-/** The column definition list a payload is read with: each column with its catalog type. */
+/**
+ * The column definition list a payload is read with: each column with its catalog type, except a
+ * file column which reads as json so payloadColumnValue can accept a UUID string, a `{ id }` object
+ * or null.
+ */
 function payloadRecord(columns: CatalogColumn[]): string {
   const definitions = columns.map(
-    (column) => `${quoteTableIdentifier(column.name)} ${column.type}`,
+    (column) => `${quoteTableIdentifier(column.name)} ${column.file ? "json" : column.type}`,
   );
   return `${tablePayloadAlias}(${definitions.join(", ")})`;
+}
+
+/**
+ * Projects one column from the payload record. A file column accepts a JSON string, a JSON object
+ * with a string `id` field, or null, and casts to `extensions.oaiz_file`; any other JSON shape
+ * falls through to a non-UUID literal so PostgreSQL raises 22P02.
+ */
+function payloadColumnValue(column: CatalogColumn): string {
+  const ref = `${tablePayloadAlias}.${quoteTableIdentifier(column.name)}`;
+  if (!column.file) return ref;
+  return (
+    `CASE WHEN ${ref} IS NULL OR json_typeof(${ref}) = 'null' THEN NULL ` +
+    `WHEN json_typeof(${ref}) = 'string' THEN (${ref} #>> '{}') ` +
+    `WHEN json_typeof(${ref}) = 'object' AND json_typeof(${ref} -> 'id') = 'string' THEN (${ref} ->> 'id') ` +
+    `ELSE 'invalid file reference' END::extensions.oaiz_file`
+  );
 }
 
 /** One table of the statement as fragments its parent assembles. */
@@ -158,7 +183,11 @@ const aggregateFunctions: Record<TableAggregate, string> = {
 };
 
 /** One output column. A count without a column counts rows. */
-function columnItem(alias: string, column: ResolvedTableColumn): string {
+function columnItem(alias: string, column: ResolvedTableColumn, expandFile: boolean): string {
+  if (expandFile) {
+    const outputKey = column.alias || column.name;
+    return `oaiz_private.oaiz_file_cell(${alias}.${quoteTableIdentifier(column.name)}) AS ${quoteTableIdentifier(outputKey)}`;
+  }
   let item = `${alias}.${quoteTableIdentifier(column.name)}`;
   if (column.aggregate !== undefined) {
     const argument = column.name === "" ? "*" : item;
@@ -170,10 +199,25 @@ function columnItem(alias: string, column: ResolvedTableColumn): string {
 /** Numbers the bind parameters and the table aliases of one statement. */
 class TableStatementBuilder {
   private readonly args: string[] = [];
+  private readonly filePaths: string[][] = [];
   private aliases = 0;
 
   statement(sql: string): TableStatement {
-    return { sql, args: this.args };
+    return this.filePaths.length > 0
+      ? { sql, args: this.args, filePaths: this.filePaths }
+      : { sql, args: this.args };
+  }
+
+  private addFilePath(prefix: string[], key: string): void {
+    const full = [...prefix, key];
+    if (
+      this.filePaths.some(
+        (existing) => existing.length === full.length && existing.every((part, i) => part === full[i]),
+      )
+    ) {
+      return;
+    }
+    this.filePaths.push(full);
   }
 
   nextAlias(): string {
@@ -195,14 +239,22 @@ class TableStatementBuilder {
     return page;
   }
 
-  node(node: ResolvedTableNode): CompiledTableNode {
+  node(node: ResolvedTableNode, path: string[], projected: boolean): CompiledTableNode {
     const index = this.aliases;
     const alias = this.nextAlias();
+    const items: string[] = [];
+    for (const column of node.columns) {
+      const expandFile = projected && column.file === true && column.aggregate === undefined;
+      items.push(columnItem(alias, column, expandFile));
+      if (expandFile) {
+        this.addFilePath(path, column.alias || column.name);
+      }
+    }
     const compiled: CompiledTableNode = {
       index,
       alias,
       from: `${quoteQualified("data", node.table)} AS ${alias}`,
-      items: node.columns.map((column) => columnItem(alias, column)),
+      items,
       joins: [],
       conditions: [],
       exists: [],
@@ -212,7 +264,7 @@ class TableStatementBuilder {
     };
     const filter = this.filter(alias, node.filter);
     if (filter !== "") compiled.conditions.push(filter);
-    for (const embed of node.embeds) this.embed(compiled, embed);
+    for (const embed of node.embeds) this.embed(compiled, embed, path, projected);
     return compiled;
   }
 
@@ -221,9 +273,16 @@ class TableStatementBuilder {
    * to-many embed at most maxTableNodeRows rows as an array. An inner embed also keeps only the
    * parent rows that have such a row. An embed that is neither renders nothing and binds nothing.
    */
-  private embed(parent: CompiledTableNode, embed: ResolvedTableEmbed): void {
+  private embed(
+    parent: CompiledTableNode,
+    embed: ResolvedTableEmbed,
+    path: string[],
+    parentProjected: boolean,
+  ): void {
     if (!embed.inner && !embed.projected) return;
-    const child = this.node(embed.node);
+    const childProjected = parentProjected && embed.projected;
+    const childPath = childProjected ? [...path, embed.name] : [];
+    const child = this.node(embed.node, childPath, childProjected);
     const relationship = embed.relationship;
     const joinConditions = relationship.columns.map(
       (column, index) =>
@@ -284,9 +343,7 @@ class TableStatementBuilder {
       statement += ` SELECT FROM json_array_elements(${this.param(group.rows)}::json)`;
     } else {
       const names = group.columns.map((column) => quoteTableIdentifier(column.name));
-      const values = group.columns.map(
-        (column) => `${tablePayloadAlias}.${quoteTableIdentifier(column.name)}`,
-      );
+      const values = group.columns.map((column) => payloadColumnValue(column));
       statement += ` (${names.join(", ")}) SELECT ${values.join(", ")} FROM json_to_recordset(${this.param(group.rows)}::json) AS ${payloadRecord(group.columns)}`;
     }
     if (write.resolution !== "") {
@@ -309,7 +366,7 @@ class TableStatementBuilder {
     const group = write.groups[0];
     const assignments = group.columns.map((column) => {
       const name = quoteTableIdentifier(column.name);
-      return `${name} = ${tablePayloadAlias}.${name}`;
+      return `${name} = ${payloadColumnValue(column)}`;
     });
     const from = ` FROM json_to_record(${this.param(group.rows)}::json) AS ${payloadRecord(group.columns)}`;
     return `UPDATE ${table} SET ${assignments.join(", ")}${from}`;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { createTestAuth } from "./auth";
 import { openTestDatabase, type TestDatabase } from "./database";
+import { createTestDatabaseFileStore } from "./database-files";
 import { createTestFileStore } from "./files";
 import { parseJson, stringifyJson, type JsonValue } from "./json";
 import { defaultGrant, parseMembers, type OaizTestMembers } from "./members";
@@ -45,6 +46,9 @@ const rowsRoute =
 const functionCallRoute = /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/functions\/call$/;
 
 const appUsersRoute = /^\/__oaiz\/api\/user\/apps\/([^/]+)\/users$/;
+const databaseFilesUploadRoute = /^\/storage\/databases\/([^/]+)\/files$/;
+const databaseFileContentRoute = /^\/storage\/databases\/([^/]+)\/files\/([^/]+)\/content$/;
+const databaseFileMetadataRoute = /^\/storage\/databases\/([^/]+)\/files\/([^/]+)$/;
 const filesUploadRoute = /^\/query\/files$/;
 const fileContentRoute = /^\/query\/files\/([^/]+)\/content$/;
 const fileMetadataRoute = /^\/query\/files\/([^/]+)$/;
@@ -124,6 +128,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
 
   const auth = createTestAuth(() => files.members.members);
   const fileStore = createTestFileStore();
+  const databaseFileStore = createTestDatabaseFileStore();
 
   /**
    * Signs the request in, reads its body with decode before it looks the database up, as the OAIZ server
@@ -133,7 +138,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
     request: Request,
     id: string,
     decode: (body: string) => Decoded,
-    run: (database: TestDatabase, caller: RowsCaller, decoded: Decoded) => Promise<string>,
+    run: (database: TestDatabase, caller: RowsCaller, decoded: Decoded, sessionId: string) => Promise<string>,
   ): Promise<Response> {
     const signedIn = auth.authenticate(request);
     if (signedIn instanceof Response) return signedIn;
@@ -148,7 +153,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
       const decoded = decode(await request.text());
       const database = databaseFor(id);
       if (database === undefined) return json(404, databaseNotFound);
-      return new Response(await run(await database, caller, decoded), {
+      return new Response(await run(await database, caller, decoded, signedIn.id), {
         status: 200,
         headers: { "content-type": "application/json; charset=utf-8" },
       });
@@ -163,10 +168,11 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
       request,
       id,
       (body) => decodeRowsRequest(operation, body),
-      async (database, caller, decoded) =>
+      async (database, caller, decoded, sessionId) =>
         rowsBody(
           await runRowsRequest(database, caller, decoded),
           (decoded.read ?? decoded.write).singular,
+          (hydratedRows, filePaths) => databaseFileStore.hydrateRows(hydratedRows, filePaths, id, sessionId),
         ),
     );
 
@@ -215,6 +221,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
 
   async function reset(): Promise<void> {
     fileStore.reset();
+    databaseFileStore.reset();
     files = await readTestFiles(options.directory);
     const waiting: Promise<unknown>[] = [];
     for (const [id, entry] of [...open]) {
@@ -270,6 +277,75 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
         return listAppUsers(request, decodeURIComponent(usersRoute[1]));
       }
       const apiPath = path.startsWith(`${apiPrefix}/`) ? path.slice(apiPrefix.length) : null;
+      const dbFileUploadMatch = apiPath === null ? null : databaseFilesUploadRoute.exec(apiPath);
+      if (dbFileUploadMatch) {
+        if (request.method !== "POST") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        const id = databaseId(dbFileUploadMatch[1]);
+        const database = databaseFor(id);
+        if (database === undefined) return json(404, databaseNotFound);
+        const caller: RowsCaller = {
+          subject: signedIn.member.id,
+          organisationRole: signedIn.member.role ?? "member",
+          teams: signedIn.member.teams ?? [],
+          capability: files.members.grants[id] ?? defaultGrant,
+          app: signedIn.clientId,
+        };
+        return databaseFileStore.upload(request, id, await database, caller, signedIn.id);
+      }
+      const dbFileContentMatch = apiPath === null ? null : databaseFileContentRoute.exec(apiPath);
+      if (dbFileContentMatch) {
+        if (request.method !== "GET") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticateSafeRead(request);
+        if (signedIn instanceof Response) return signedIn;
+        const id = databaseId(dbFileContentMatch[1]);
+        if (!files.databases.has(id)) return json(404, databaseNotFound);
+        return databaseFileStore.getContent(
+          request,
+          id,
+          decodeSegment(dbFileContentMatch[2]),
+          signedIn.id,
+        );
+      }
+      const dbFileMetadataMatch = apiPath === null ? null : databaseFileMetadataRoute.exec(apiPath);
+      if (dbFileMetadataMatch) {
+        if (request.method !== "GET") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        const id = databaseId(dbFileMetadataMatch[1]);
+        const database = databaseFor(id);
+        if (database === undefined) return json(404, databaseNotFound);
+        const caller: RowsCaller = {
+          subject: signedIn.member.id,
+          organisationRole: signedIn.member.role ?? "member",
+          teams: signedIn.member.teams ?? [],
+          capability: files.members.grants[id] ?? defaultGrant,
+          app: signedIn.clientId,
+        };
+        return databaseFileStore.getMetadata(
+          id,
+          decodeSegment(dbFileMetadataMatch[2]),
+          await database,
+          caller,
+          signedIn.id,
+        );
+      }
       if (apiPath !== null && filesUploadRoute.test(apiPath)) {
         if (request.method !== "POST") {
           return new Response("404 page not found", {
@@ -327,6 +403,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
     reset,
     async close() {
       fileStore.reset();
+      databaseFileStore.reset();
       const entries = [...open.values()];
       open.clear();
       await Promise.all(entries.map(closeQuietly));
@@ -336,7 +413,15 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
 
 /** The database id a path names, as the folder keys it. */
 function databaseId(segment: string): string {
-  return decodeURIComponent(segment).toLowerCase();
+  return decodeSegment(segment).toLowerCase();
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 /** Closes a database; one that failed to build has nothing to close. */
@@ -416,12 +501,19 @@ async function readOptional(path: string): Promise<string | undefined> {
  * digit, and `count` only when the request asked for one. A single request answers its row as an
  * array of one.
  */
-function rowsBody(result: TableReadResult, single: boolean): string {
+function rowsBody(
+  result: TableReadResult,
+  single: boolean,
+  hydrateFiles?: (rows: JsonValue[], filePaths: string[][]) => void,
+): string {
   let rows: JsonValue[] = [];
   if (result.body !== null) {
     const document = parseJson(result.body);
     if (single) rows = document === null ? [] : [document];
     else rows = document as JsonValue[];
+  }
+  if (hydrateFiles && result.filePaths && result.filePaths.length > 0 && rows.length > 0) {
+    hydrateFiles(rows, result.filePaths);
   }
   const count = result.total === null ? "" : `,"count":${result.total}`;
   return `{"rows":${stringifyJson(rows)}${count}}`;

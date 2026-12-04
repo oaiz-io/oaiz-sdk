@@ -128,6 +128,42 @@ export async function doneCount() {
 }
 ```
 
+### Files on rows
+
+Declare a file column as `photo oaiz_file` in a migration; for a list of files, use a child table
+with one `oaiz_file` column per row (`oaiz_file[]` is refused). Upload a file (at most 30 MiB) with
+`oaiz.files.upload(file)` (or `oaiz.database(id).files.upload(file)` when targeting another
+database), then save `uploaded.id` or `{ id: uploaded.id }` on the row. Selecting the row returns
+`{ id, name, contentType, size, readUrl }`: show images directly in `<img src={row.photo.readUrl}>`
+(or wrap with the app kit's `useFileUrl` to refresh expired URLs and handle unavailable files),
+refresh a URL with `files.get(id)`, and save a file in the browser with `files.download(row.photo)`.
+Use `oaiz_private.oaiz_file_copy(id)` in SQL or an `rpc` function to put an existing file on a
+second row. OAIZ deletes a file 14 days after its row lets it go and an unsaved upload after 24
+hours. Never store base64 file data in rows or events, and keep `oaiz.files` (database rows)
+separate from `oaiz.eventFiles` (run and event transfers). See
+[database files](https://oaiz.io/docs/databases/files).
+
+```ts
+// src/photos.ts
+import type { OaizFile } from "@oaiz/sdk";
+import { oaiz } from "./oaiz";
+
+export async function savePhoto(propertyId: string, file: File) {
+  const uploaded = await oaiz.files.upload(file);
+  if (uploaded.error) return uploaded;
+  return oaiz
+    .from("properties")
+    .update({ photo: uploaded.data.id })
+    .eq("id", propertyId)
+    .select("id, photo")
+    .single();
+}
+
+export async function refreshPhoto(photo: OaizFile) {
+  return oaiz.files.get(photo.id);
+}
+```
+
 ## Use your integrations
 
 Every integration you connect in OAIZ (Gmail, Slack, HubSpot, ...) is a set of tools. `tools.run`
@@ -328,9 +364,9 @@ and `FileNotAvailableError` (404 `file-not-found`) for unreadable reads, while k
 `FileTooLargeError` (413 `file-too-large`), `FileTypeNotAllowedError` (415
 `file-type-not-allowed`) and `TooManyFilesError` (400 `too-many-files`).
 
-Run files are kept for 90 days. Never store a run file ID as a record's file. Durable record files
-are a separate feature. See [run files](https://oaiz.io/docs/runs#files) for upload limits and
-accepted types.
+Run files are kept for 90 days. Never store a run file ID on a database row; use an `oaiz_file`
+column and `oaiz.files` for record files (see [Files on rows](#files-on-rows)). See
+[run files](https://oaiz.io/docs/runs#files) for upload limits and accepted types.
 
 ## Publish an event
 
@@ -482,7 +518,10 @@ the dev server.
 
 In test mode the client needs no change: the plugin answers `/__oaiz/auth` and `/__oaiz/api` on
 the dev server with a local session cookie, and `signIn()` opens a local page where you pick a
-member. File uploads (`eventFiles.upload`), same-app own-file reads (`eventFiles.blob` and
+member. Database row files (`files.upload`, `files.get`, `files.download`, `oaiz_file` cells with
+session-bound `readUrl`, attach checks, `oaiz_private.oaiz_file_copy` and release) run against PGlite
+and an in-memory object store with the 30 MiB size limit, without background image sizes or purge.
+Run file uploads (`eventFiles.upload`), same-app own-file reads (`eventFiles.blob` and
 `eventFiles.download`) and `events.publish` run in test mode with the 30 MiB size limit, 50-file
 cap and same-app uploader checks, without file-type checking. Chat, tools, model calls, embeddings and workflow runs are not
 supported there and answer `501` with `error.code` `test-mode-unsupported`.

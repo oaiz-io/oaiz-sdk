@@ -11,6 +11,9 @@ const slugFunctionNotFound = "storage-function-not-found";
 const slugFunctionCallInvalid = "storage-function-call-invalid";
 const slugFunctionResultTooLarge = "storage-function-result-too-large";
 const slugDatabaseEditRequired = "storage-database-edit-required";
+const slugFileNotAttachable = "file-not-attachable";
+const slugFileNotFound = "file-not-found";
+const slugFileCellInvalid = "storage-database-file-cell-invalid";
 
 /** One field a request body got wrong, as the OAIZ server's validation answer names it. */
 export interface FieldError {
@@ -25,14 +28,18 @@ export class RowsRefusal extends Error {
     readonly slug: string,
     message: string,
     readonly errors?: FieldError[],
+    readonly uuids?: string[],
   ) {
     super(message);
   }
 
-  body(): { message: string; slug: string; errors?: FieldError[] } {
-    return this.errors
-      ? { message: this.message, slug: this.slug, errors: this.errors }
-      : { message: this.message, slug: this.slug };
+  body(): { message: string; slug: string; errors?: FieldError[]; uuids?: string[] } {
+    return {
+      message: this.message,
+      slug: this.slug,
+      ...(this.errors ? { errors: this.errors } : {}),
+      ...(this.uuids && this.uuids.length > 0 ? { uuids: this.uuids } : {}),
+    };
   }
 }
 
@@ -168,4 +175,25 @@ export function functionResultTooLargeError(maxRows: number): RowsRefusal {
 /** A change asked of a database by a caller with View access. */
 export function databaseEditRequiredError(): RowsRefusal {
   return forbidden("editing this database requires edit access", slugDatabaseEditRequired);
+}
+
+/** A row write that names files the writer may not attach. */
+export function fileNotAttachableError(uuids: string[]): RowsRefusal {
+  return new RowsRefusal(
+    422,
+    slugFileNotAttachable,
+    "unprocessable-entity: a file cell takes only an upload of your own that no row holds yet, or keeps the file it holds; upload the file again or copy it with oaiz_private.oaiz_file_copy",
+    undefined,
+    uuids,
+  );
+}
+
+/** A file the caller cannot see or that does not exist. */
+export function fileNotFoundError(): RowsRefusal {
+  return notFound("the file was not found", slugFileNotFound);
+}
+
+/** A malformed file cell encountered during row hydration. */
+export function fileCellInvalidError(message: string): RowsRefusal {
+  return externalService(message, slugFileCellInvalid);
 }

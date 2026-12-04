@@ -27,7 +27,8 @@ SELECT coalesce(json_agg(json_build_object(
   'columns', (
     SELECT coalesce(json_agg(json_build_object(
       'name', a.attname,
-      'type', format_type(a.atttypid, a.atttypmod)
+      'type', format_type(a.atttypid, a.atttypmod),
+      'file', coalesce(c.relkind IN ('r', 'p') AND a.atttypid = pg_catalog.to_regtype('extensions.oaiz_file'), false)
     ) ORDER BY a.attnum), '[]')
     FROM pg_attribute a
     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -81,10 +82,11 @@ export function catalogDepth(select: TableSelectItem[], depth = 0): number {
   return deepest;
 }
 
-/** One column; `type` is format_type's rendering. */
+/** One column; `type` is format_type's rendering. `file` is true only for base-table `oaiz_file` columns. */
 export interface CatalogColumn {
   name: string;
   type: string;
+  file?: boolean;
 }
 
 export interface CatalogForeignKey {

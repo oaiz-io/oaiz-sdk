@@ -1,5 +1,6 @@
 export * from "./publish-event-form-request";
 export * from "./upload-query-file-form-request";
+export * from "./upload-storage-database-file-form-request";
 export * from "./dto-access-reduction-affected-workflow";
 export * from "./dto-access-reduction-impact";
 export * from "./dto-access-reduction-reason";
@@ -194,6 +195,7 @@ export * from "./dto-saved-goal-response";
 export * from "./dto-saved-job-account-access";
 export * from "./dto-select-storage-database-rows-input";
 export * from "./dto-status";
+export * from "./dto-storage-database-file";
 export * from "./dto-storage-database-function-result";
 export * from "./dto-storage-database-rows";
 export * from "./dto-storage-row-count";

@@ -138,6 +138,7 @@ export interface TableOrder {
 export interface TableStatement {
   sql: string;
   args: string[];
+  filePaths?: string[][];
 }
 
 /**
@@ -148,6 +149,7 @@ export interface TableReadResult {
   total: string | null;
   returned: number;
   body: string | null;
+  filePaths?: string[][];
 }
 
 export function emptyFilter(): TableFilter {

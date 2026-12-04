@@ -3,6 +3,7 @@ import type { DtoAppUserPage } from "../models";
 import { APP_REQUEST_HEADER, AppAuth, appApiBase, type OaizAuth } from "./auth";
 import { OaizChat } from "./chat";
 import { createBrowserConversations, OaizConversations, type OaizConversationTokenProvider } from "./conversations";
+import { OaizDatabaseFiles } from "./database-files";
 import { OaizEmbeddings } from "./embeddings";
 import { OaizEvents } from "./events";
 import { OaizEventFiles } from "./event-files";
@@ -21,7 +22,7 @@ export interface OaizKeyClientOptions {
   url: string;
   /** An API key, a member access token or an app access token. */
   key: string;
-  /** The database for `from` and `rpc`, if you use those methods. */
+  /** The database for `from`, `rpc` and `files`, if you use those methods. */
   database?: string;
   app?: never;
   getConversationToken?: never;
@@ -34,7 +35,7 @@ export interface OaizKeyClientOptions {
 export interface OaizAppClientOptions {
   /** The app's ID, which `oaiz view create` prints when it creates the app. */
   app: string;
-  /** The id of the database `from` reads and writes and `rpc` calls. */
+  /** The id of the database `from`, `rpc` and `files` use. */
   database: string;
   key?: never;
   url?: never;
@@ -65,6 +66,8 @@ export class OaizClient<Database extends GenericDatabase = any> {
   readonly events: OaizEvents;
   /** Uploads, reads and downloads run files with this client's credential. */
   readonly eventFiles: OaizEventFiles;
+  /** Uploads, reads and downloads files stored on rows of this client's database. */
+  readonly files: OaizDatabaseFiles;
   /** Runs tools with this client's credential. */
   readonly tools: OaizTools;
   /** Turns texts into vectors with this client's credential. */
@@ -82,10 +85,13 @@ export class OaizClient<Database extends GenericDatabase = any> {
     /** @internal */
     protected readonly open: OpenStream,
     eventFiles: OaizEventFiles,
+    /** @internal */
+    protected readonly makeFiles: (database: () => string) => OaizDatabaseFiles,
   ) {
     this.conversations = new OaizConversations(client, open);
     this.events = new OaizEvents(client);
     this.eventFiles = eventFiles;
+    this.files = makeFiles(() => this.selectedDatabase());
     this.tools = new OaizTools(client);
     this.embeddings = new OaizEmbeddings(client);
     this.llm = new OaizLLM(client);
@@ -120,7 +126,7 @@ export class OaizClient<Database extends GenericDatabase = any> {
 
   /** The same client on another database, with the same key. */
   database(id: string): OaizClient<Database> {
-    return new OaizClient<Database>(this.client, id, this.open, this.eventFiles);
+    return new OaizClient<Database>(this.client, id, this.open, this.eventFiles, this.makeFiles);
   }
 
   private selectedDatabase(): string {
@@ -137,13 +143,14 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
     databaseId: string,
     open: OpenStream,
     eventFiles: OaizEventFiles,
+    makeFiles: (database: () => string) => OaizDatabaseFiles,
     /** Signs the member in, keeps the session fresh and signs out. */
     readonly auth: OaizAuth,
     /** Chats with an OAIZ agent as the signed-in member. */
     readonly chat: OaizChat,
     private readonly appId: string,
   ) {
-    super(client, databaseId, open, eventFiles);
+    super(client, databaseId, open, eventFiles, makeFiles);
   }
 
   /** Lists one page of the people who can use this app. Pass `userId` to look up a saved selection. */
@@ -158,7 +165,16 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
 
   /** The same client on another database, with the same session. */
   database(id: string): OaizAppClient<Database> {
-    return new OaizAppClient<Database>(this.client, id, this.open, this.eventFiles, this.auth, this.chat, this.appId);
+    return new OaizAppClient<Database>(
+      this.client,
+      id,
+      this.open,
+      this.eventFiles,
+      this.makeFiles,
+      this.auth,
+      this.chat,
+      this.appId,
+    );
   }
 }
 
@@ -189,7 +205,8 @@ export function createClient<Database extends GenericDatabase = any>(
     const credential = () => ({ Authorization: `Bearer ${key}` });
     const open = streamOpener(url, credential);
     const eventFiles = new OaizEventFiles(client, url, credential);
-    return new OaizClient<Database>(client, options.database, open, eventFiles);
+    const makeFiles = (database: () => string) => new OaizDatabaseFiles(client, database, url, credential);
+    return new OaizClient<Database>(client, options.database, open, eventFiles, makeFiles);
   }
   if (app !== undefined && key === undefined) {
     if ((options as { url?: unknown }).url !== undefined) {
@@ -200,16 +217,21 @@ export function createClient<Database extends GenericDatabase = any>(
     const client = new Client({ baseUrl: base, authMode: "transport", fetch: auth.fetch });
     // auth.fetch adds the OAIZ request header to every stream.
     const open = streamOpener(base, () => ({}), auth.fetch);
-    const eventFiles = new OaizEventFiles(client, base, () => ({ [APP_REQUEST_HEADER]: "1" }), {
+    const fileHeaders = () => ({ [APP_REQUEST_HEADER]: "1" });
+    const fileTransport = {
       send: auth.fetch,
       withCredentials: true,
       renew: () => auth.refresh(),
-    });
+    };
+    const eventFiles = new OaizEventFiles(client, base, fileHeaders, fileTransport);
+    const makeFiles = (database: () => string) =>
+      new OaizDatabaseFiles(client, database, base, fileHeaders, fileTransport);
     return new OaizAppClient<Database>(
       client,
       options.database,
       open,
       eventFiles,
+      makeFiles,
       auth,
       new OaizChat(client, open, app, auth, base),
       app,

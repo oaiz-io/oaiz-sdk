@@ -8,6 +8,7 @@ import type { OaizTestMember } from "./members";
 
 /** One member's session with one app. */
 export interface SignInSession {
+  id: string;
   member: OaizTestMember;
   clientId: string;
 }
@@ -19,6 +20,11 @@ export interface TestAuth {
   sessionCookie(memberId: string, clientId: string): string;
   /** The session of the request's cookie, or the refusal the OAIZ server's app-host admission answers. */
   authenticate(request: Request): SignInSession | Response;
+  /**
+   * Authenticates a safe-read request on an app host: admits same-origin GET/HEAD without
+   * `X-OAIZ-Request` so plain `<img>` / `<a>` elements can load file content.
+   */
+  authenticateSafeRead(request: Request): SignInSession | Response;
 }
 
 /** The cookie that carries a test session; it holds an opaque id that names a session of this server only. */
@@ -35,7 +41,7 @@ export function createTestAuth(members: () => readonly OaizTestMember[]): TestAu
 
   function open(member: OaizTestMember, clientId: string): string {
     const id = randomBytes(32).toString("base64url");
-    sessions.set(id, { member, clientId });
+    sessions.set(id, { id, member, clientId });
     return id;
   }
 
@@ -49,6 +55,19 @@ export function createTestAuth(members: () => readonly OaizTestMember[]): TestAu
   function authenticate(request: Request): SignInSession | Response {
     const refused = refuseCrossOrigin(request);
     if (refused !== undefined) return refused;
+    return authenticateSession(request);
+  }
+
+  function authenticateSafeRead(request: Request): SignInSession | Response {
+    const refused =
+      request.method === "GET" || request.method === "HEAD"
+        ? refuseCrossOriginSafeRead(request)
+        : refuseCrossOrigin(request);
+    if (refused !== undefined) return refused;
+    return authenticateSession(request);
+  }
+
+  function authenticateSession(request: Request): SignInSession | Response {
     if (request.headers.has("authorization")) {
       return json(401, { message: "authentication: Invalid token", slug: "invalid-token" }, { "www-authenticate": 'Bearer error="invalid_token"' });
     }
@@ -156,12 +175,21 @@ ${forms}
       return `${sessionCookieName}=${open(member, clientId)}`;
     },
     authenticate,
+    authenticateSafeRead,
   };
 }
 
 /** The OAIZ server's refusal of a session request that is not from the app's own page with the OAIZ header. */
 function refuseCrossOrigin(request: Request): Response | undefined {
   if (request.headers.get("sec-fetch-site") === "same-origin" && request.headers.get("x-oaiz-request") === "1") {
+    return undefined;
+  }
+  return json(403, { message: "app session requests must come from the app's origin", slug: "app-origin-required" }, noStore);
+}
+
+/** Same-origin GET/HEAD safe-read check without requiring `X-OAIZ-Request`. */
+function refuseCrossOriginSafeRead(request: Request): Response | undefined {
+  if (request.headers.get("sec-fetch-site") === "same-origin") {
     return undefined;
   }
   return json(403, { message: "app session requests must come from the app's origin", slug: "app-origin-required" }, noStore);

@@ -1,16 +1,32 @@
 import { describe, expectTypeOf, it } from "vitest";
 
-import { createClient, type OaizAppClient, type OaizAuth, type OaizClient, type OaizSession } from "../../index";
+import {
+  createClient,
+  type OaizAppClient,
+  type OaizAuth,
+  type OaizClient,
+  type OaizDatabaseFiles,
+  type OaizEventFiles,
+  type OaizSession,
+} from "../../index";
 
 describe("createClient", () => {
   it("gives an app client auth on every database and a key client none", () => {
     const app = createClient({ app: "app-1", database: "db-1" });
     expectTypeOf(app).toEqualTypeOf<OaizAppClient<any>>();
     expectTypeOf(app.auth).toEqualTypeOf<OaizAuth>();
+    expectTypeOf(app.files).toEqualTypeOf<OaizDatabaseFiles>();
+    expectTypeOf(app.eventFiles).toEqualTypeOf<OaizEventFiles>();
     expectTypeOf(app.database("db-2")).toEqualTypeOf<OaizAppClient<any>>();
+    expectTypeOf(app.database("db-2").files).toEqualTypeOf<OaizDatabaseFiles>();
+    expectTypeOf(app.database("db-2").eventFiles).toEqualTypeOf<OaizEventFiles>();
 
     const server = createClient({ url: "https://api.oaiz.test", key: "oai_server_key", database: "db-1" });
     expectTypeOf(server).toEqualTypeOf<OaizClient<any>>();
+    expectTypeOf(server.files).toEqualTypeOf<OaizDatabaseFiles>();
+    expectTypeOf(server.eventFiles).toEqualTypeOf<OaizEventFiles>();
+    expectTypeOf(server.database("db-2")).toEqualTypeOf<OaizClient<any>>();
+    expectTypeOf(server.database("db-2").files).toEqualTypeOf<OaizDatabaseFiles>();
     // @ts-expect-error a key client signs nobody in
     expectTypeOf(server.auth);
   });

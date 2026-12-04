@@ -1,6 +1,6 @@
 import type { Client, GetQueryFileParams } from "../client";
 import type { CommandUploadFileResponse } from "../models";
-import { sendRaw, sendRawUpload, type RawTransport } from "./raw-request";
+import { sendRaw, sendRawUpload, type RawRequest, type RawTransport } from "./raw-request";
 import { failure, failureFrom, failureFromBody, type OaizResponse } from "./response";
 
 /** Metadata of a file uploaded for use in a run or event. */
@@ -45,7 +45,7 @@ export interface OaizFileReadOptions {
 export type OaizFileDownloadRef = OaizFileRef & { name?: string };
 
 /** @internal */
-export interface OaizEventFilesTransportOptions {
+export interface OaizFilesTransportOptions {
   send?: RawTransport;
   withCredentials?: boolean;
   renew?: () => Promise<boolean>;
@@ -99,19 +99,21 @@ function isTextFormat(essence: string): boolean {
 /** Uploads, reads and downloads run files with this client's credential. Never throws. */
 export class OaizEventFiles {
   private readonly send: RawTransport | undefined;
-  private readonly withCredentials: boolean;
-  private readonly renew: (() => Promise<boolean>) | undefined;
+  private readonly transport: OaizFilesTransportOptions;
 
   /** @internal */
   constructor(
     private readonly client: Client,
     private readonly url: string,
     private readonly headers: () => Record<string, string>,
-    transport: OaizEventFilesTransportOptions = {},
+    transport: OaizFilesTransportOptions = {},
   ) {
     this.send = transport.send;
-    this.withCredentials = transport.withCredentials ?? false;
-    this.renew = transport.renew;
+    this.transport = {
+      send: transport.send,
+      withCredentials: transport.withCredentials ?? false,
+      renew: transport.renew,
+    };
   }
 
   /**
@@ -119,42 +121,25 @@ export class OaizEventFiles {
    * `runs.start`. Never throws.
    */
   async upload(file: Blob, options?: OaizFileUploadOptions): Promise<OaizResponse<OaizUploadedFile>> {
-    try {
-      const form = new FormData();
-      form.append("file", file, uploadFilename(file, options?.name));
-      const response = await sendRawUpload(
-        this.url,
-        { operation: "uploadQueryFile", params: {} },
-        {
-          headers: this.headers(),
-          body: form,
-          signal: options?.signal,
-          onProgress: options?.onProgress,
-          withCredentials: this.withCredentials,
-          renew: this.renew,
-          send: this.send,
-        },
-      );
-      if (response.status < 200 || response.status >= 300) {
-        return failureFromBody(
-          response.status,
-          response.statusText || `HTTP ${response.status}`,
-          parseJsonSafe(response.body),
-        );
-      }
-      const uploaded = parseUploadedFile(response.body);
-      if (uploaded === undefined) {
-        return failure(0, { message: "Unexpected upload response.", code: "", hints: [] });
-      }
-      return {
-        data: uploaded,
-        error: null,
-        count: null,
-        status: response.status,
-      };
-    } catch (cause) {
-      return failureFrom(cause);
+    const response = await uploadMultipart<unknown>(
+      this.url,
+      { operation: "uploadQueryFile", params: {} },
+      file,
+      this.headers(),
+      this.transport,
+      options,
+    );
+    if (response.error !== null) return response;
+    const uploaded = parseUploadedFileObject(response.data);
+    if (uploaded === undefined) {
+      return failure(0, { message: "Unexpected upload response.", code: "", hints: [] });
     }
+    return {
+      data: uploaded,
+      error: null,
+      count: null,
+      status: response.status,
+    };
   }
 
   /**
@@ -194,20 +179,8 @@ export class OaizEventFiles {
    * with error code `download-unavailable`. Never throws.
    */
   async download(ref: OaizFileDownloadRef, options?: OaizFileReadOptions): Promise<OaizResponse<null>> {
-    const doc = (globalThis as { document?: Document }).document;
-    const urlApi = globalThis.URL;
-    if (
-      doc === undefined ||
-      typeof doc.createElement !== "function" ||
-      typeof urlApi?.createObjectURL !== "function" ||
-      typeof urlApi?.revokeObjectURL !== "function"
-    ) {
-      return failure(0, {
-        message: "Downloading a file needs a browser document.",
-        code: "download-unavailable",
-        hints: [],
-      });
-    }
+    const dom = browserDownloadContext();
+    if (dom === null) return downloadUnavailable();
 
     const content = await this.blob(ref, options);
     if (content.error !== null) return content;
@@ -232,31 +205,112 @@ export class OaizEventFiles {
       return failureFrom(options.signal.reason ?? new Error("Download aborted"));
     }
 
+    return triggerBlobDownload(dom, content.data, filename, content.status);
+  }
+}
+
+/** @internal */
+export interface BrowserDownloadContext {
+  document: Document;
+  urlApi: typeof URL;
+}
+
+/** @internal */
+export function browserDownloadContext(): BrowserDownloadContext | null {
+  const doc = (globalThis as { document?: Document }).document;
+  const urlApi = globalThis.URL;
+  if (
+    doc === undefined ||
+    typeof doc.createElement !== "function" ||
+    typeof urlApi?.createObjectURL !== "function" ||
+    typeof urlApi?.revokeObjectURL !== "function"
+  ) {
+    return null;
+  }
+  return { document: doc, urlApi };
+}
+
+/** @internal */
+export function downloadUnavailable(): OaizResponse<never> {
+  return failure(0, {
+    message: "Downloading a file needs a browser document.",
+    code: "download-unavailable",
+    hints: [],
+  });
+}
+
+/** @internal */
+export function triggerBlobDownload(
+  dom: BrowserDownloadContext,
+  blob: Blob,
+  filename: string,
+  status: number,
+): OaizResponse<null> {
+  try {
+    const objectUrl = dom.urlApi.createObjectURL(blob);
     try {
-      const objectUrl = urlApi.createObjectURL(content.data);
-      try {
-        const link = doc.createElement("a");
-        link.href = objectUrl;
-        link.download = filename;
-        link.rel = "noopener";
-        if (doc.body && typeof doc.body.appendChild === "function") {
-          link.style.display = "none";
-          doc.body.appendChild(link);
-          try {
-            link.click();
-          } finally {
-            link.remove();
-          }
-        } else {
+      const link = dom.document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      link.rel = "noopener";
+      if (dom.document.body && typeof dom.document.body.appendChild === "function") {
+        link.style.display = "none";
+        dom.document.body.appendChild(link);
+        try {
           link.click();
+        } finally {
+          link.remove();
         }
-      } finally {
-        urlApi.revokeObjectURL(objectUrl);
+      } else {
+        link.click();
       }
-      return { data: null, error: null, count: null, status: content.status };
-    } catch (cause) {
-      return failureFrom(cause);
+    } finally {
+      dom.urlApi.revokeObjectURL(objectUrl);
     }
+    return { data: null, error: null, count: null, status };
+  } catch (cause) {
+    return failureFrom(cause);
+  }
+}
+
+/**
+ * Uploads one multipart `file` part through `sendRawUpload` and decodes its JSON response.
+ * @internal
+ */
+export async function uploadMultipart<T>(
+  url: string,
+  request: RawRequest,
+  file: Blob,
+  headers: Record<string, string>,
+  transport: OaizFilesTransportOptions,
+  options?: OaizFileUploadOptions,
+): Promise<OaizResponse<T>> {
+  try {
+    const form = new FormData();
+    form.append("file", file, uploadFilename(file, options?.name));
+    const response = await sendRawUpload(url, request, {
+      headers,
+      body: form,
+      signal: options?.signal,
+      onProgress: options?.onProgress,
+      withCredentials: transport.withCredentials,
+      renew: transport.renew,
+      send: transport.send,
+    });
+    if (response.status < 200 || response.status >= 300) {
+      return failureFromBody(
+        response.status,
+        response.statusText || `HTTP ${response.status}`,
+        parseJsonSafe(response.body),
+      );
+    }
+    const parsed = parseJsonSafe(response.body);
+    if (parsed === undefined) {
+      return failure(0, { message: "Unexpected upload response.", code: "", hints: [] });
+    }
+    return { data: parsed as T, error: null, count: null, status: response.status };
+  } catch (cause) {
+    return failureFrom(cause);
   }
 }
 
@@ -283,8 +337,7 @@ function readParentParams(
   return { executionUuid, eventUuid, error: null };
 }
 
-function parseUploadedFile(text: string): OaizUploadedFile | undefined {
-  const parsed = parseJsonSafe(text);
+function parseUploadedFileObject(parsed: unknown): OaizUploadedFile | undefined {
   if (typeof parsed !== "object" || parsed === null) return undefined;
   const candidate = parsed as Partial<CommandUploadFileResponse>;
   if (

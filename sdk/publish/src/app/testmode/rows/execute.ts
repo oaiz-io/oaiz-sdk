@@ -11,6 +11,8 @@ import {
 import { compileRead, compileWrite } from "./compile";
 import {
   boundedTxFailure,
+  fileNotAttachableError,
+  fileNotFoundError,
   singularMismatchError,
   statementFailure,
   statementTimeoutError,
@@ -67,17 +69,15 @@ export function runRowsRequest(
         "query failed",
       );
       const catalog = decodeTableCatalog(document as string);
+      const statement = request.read
+        ? compileRead(resolveTableRead(request.read, catalog))
+        : compileWrite(resolveTableWrite(request.write, catalog));
       const result = request.read
-        ? await readDocument(
-            session,
-            compileRead(resolveTableRead(request.read, catalog)),
-            request.read.singular,
-          )
-        : await writeDocument(
-            session,
-            compileWrite(resolveTableWrite(request.write, catalog)),
-            request.write.singular,
-          );
+        ? await readDocument(session, statement, request.read.singular)
+        : await writeDocument(session, statement, request.write.singular);
+      if (statement.filePaths !== undefined && statement.filePaths.length > 0) {
+        result.filePaths = statement.filePaths;
+      }
       await step(
         session,
         "COMMIT",
@@ -182,14 +182,33 @@ export async function documentStatement(
   return { total: total as string | null, returned: Number(returned), body: body as string | null };
 }
 
+const maxRefusedFileIDs = 50;
+const uuidPattern = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
 /**
  * PostgreSQL refusing the request itself keeps its SQLSTATE, message and hint; a statement
- * timeout has its own answer; anything else is a bounded-transaction failure.
+ * timeout has its own answer; platform file SQLSTATEs map to typed file refusals; anything else
+ * is a bounded-transaction failure.
  */
 export function documentFailure(error: unknown): unknown {
   const sqlState = sqlStateOf(error);
   if (sqlState === undefined) return error;
   if (sqlState === "57014") return statementTimeoutError();
+  if (sqlState === "OZF01") {
+    const detail =
+      typeof (error as { detail?: unknown }).detail === "string"
+        ? (error as { detail: string }).detail
+        : "";
+    const uuids: string[] = [];
+    for (const part of detail.split(",")) {
+      if (uuids.length === maxRefusedFileIDs) break;
+      if (part.length === 36 && uuidPattern.test(part)) {
+        uuids.push(part.toLowerCase());
+      }
+    }
+    return fileNotAttachableError(uuids);
+  }
+  if (sqlState === "OZF02") return fileNotFoundError();
   const failure = error as { message: string; hint?: string };
   if (customerStatementClasses.has(sqlState.slice(0, 2)))
     return statementFailure(sqlState, failure.message, failure.hint);
