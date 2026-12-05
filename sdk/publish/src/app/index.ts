@@ -5,6 +5,13 @@ export type {
   OaizBucketListPage,
   OaizBucketObject,
   OaizBucketObjectSelector,
+  OaizBucketObjectText,
+  OaizBucketReindexResult,
+  OaizBucketReindexSelector,
+  OaizBucketSearchHighlight,
+  OaizBucketSearchHit,
+  OaizBucketSearchOptions,
+  OaizBucketTextUnit,
 } from "./buckets";
 export { OaizChat, OaizChatSessions } from "./chat";
 export type { OaizChatDecision, OaizChatMessage, OaizChatSendOptions, OaizChatTools } from "./chat";

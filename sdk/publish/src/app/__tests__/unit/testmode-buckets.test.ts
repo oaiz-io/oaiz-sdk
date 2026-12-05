@@ -21,6 +21,7 @@ const CONTRACTS_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b1";
 const OTHER_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b2";
 const READONLY_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b3";
 const UNKNOWN_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b9";
+const NIL_UUID = [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-");
 
 interface RequestCase {
   name: string;
@@ -437,7 +438,7 @@ describe("testmode file buckets answer Core's request contract", () => {
           if (id === undefined) throw new Error(`${tc.name}: no object captured as ${name}`);
           return uuidForm(id, form);
         });
-        body = Buffer.from(text.replaceAll("$nil", [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-")), "utf8");
+        body = Buffer.from(text.replaceAll("$nil", NIL_UUID), "utf8");
       }
       if (tc.padTo !== undefined && tc.padTo > body.length) body = Buffer.concat([body, Buffer.alloc(tc.padTo - body.length, " ")]);
 
@@ -477,5 +478,180 @@ describe("testmode file buckets answer Core's request contract", () => {
       if (tc.capture !== undefined) captured[tc.capture] = answer.objectId as string;
     }
     expect(contentCases.requests.length).toBeGreaterThan(100);
+  }, 60_000);
+});
+
+interface TextRequestCase {
+  name: string;
+  route: "search" | "text" | "reindex";
+  grant: "edit" | "view" | "none";
+  flagOff?: boolean;
+  bucketId?: string;
+  body?: string;
+  bodyBase64?: string;
+  padTo?: number;
+  want: { status: number; slug?: string; body?: Record<string, unknown>; object?: Record<string, unknown>; absent?: string[] };
+}
+
+// Core's TestBucketTextRequestContract runs the same cases from the file this one copies.
+const textRequests = JSON.parse(
+  readFileSync(new URL("../fixtures/buckettextrequests/cases.json", import.meta.url), "utf8"),
+) as { object: { path: string; content: string }; cases: TextRequestCase[] };
+
+describe("testmode bucket search, text and reindex", () => {
+  const EDIT_BUCKET_ID = "7e570000-0000-4000-8000-0000000000d1";
+  const VIEW_BUCKET_ID = "7e570000-0000-4000-8000-0000000000d2";
+  const servers: OaizTestServer[] = [];
+  const dirs: string[] = [];
+
+  async function startServer(fileStore = true): Promise<OaizTestServer> {
+    const dir = await mkdtemp(join(tmpdir(), "oaiz-testmode-bucket-text-"));
+    dirs.push(dir);
+    await writeFile(
+      join(dir, "members.json"),
+      JSON.stringify({
+        teams: [],
+        members: [{ id: ALICE_ID, name: "Alice", email: "alice@example.test" }],
+        grants: {},
+        buckets: [
+          { id: EDIT_BUCKET_ID, name: "text-contract-edit", grant: "edit" },
+          { id: VIEW_BUCKET_ID, name: "text-contract-view", grant: "view" },
+        ],
+        ...(fileStore ? {} : { fileStore: false }),
+      }),
+    );
+    const server = await createTestServer({ directory: dir });
+    servers.push(server);
+    return server;
+  }
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    for (const server of servers.splice(0)) await server.close();
+    for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
   });
+
+  /** Posts body as the app on the test host; a FormData body brings its own content type. */
+  function send(server: OaizTestServer, path: string, body: BodyInit): Promise<Response> {
+    const headers: Record<string, string> = {
+      "x-oaiz-request": "1",
+      "sec-fetch-site": "same-origin",
+      cookie: server.sessionCookie(ALICE_ID, APP_ID),
+    };
+    if (!(body instanceof FormData)) headers["content-type"] = "application/json";
+    return server.handle(new Request(`${ORIGIN}/__oaiz/api/storage/buckets/${path}`, { method: "POST", headers, body }));
+  }
+
+  async function uploadFixtureObject(server: OaizTestServer): Promise<Record<string, unknown>> {
+    const form = new FormData();
+    form.append("path", textRequests.object.path);
+    form.append("file", new Blob([textRequests.object.content], { type: "text/plain" }), "file.txt");
+    const response = await send(server, `${EDIT_BUCKET_ID}/objects/upload`, form);
+    expect(response.status).toBe(201);
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  function uuidForm(id: string, form: string): string {
+    switch (form) {
+      case "canonical":
+        return id;
+      case "upper":
+        return id.toUpperCase();
+      case "braces":
+        return `{${id}}`;
+      case "urn":
+        return `urn:uuid:${id}`;
+      case "compact":
+        return id.replaceAll("-", "");
+    }
+    throw new Error(`unknown UUID form ${form}`);
+  }
+
+  it("answers every request case as Core does", async () => {
+    const on = await startServer();
+    const off = await startServer(false);
+    const object = await uploadFixtureObject(on);
+    const objectId = object.objectId as string;
+    const buckets = { edit: EDIT_BUCKET_ID, view: VIEW_BUCKET_ID, none: UNKNOWN_BUCKET_ID };
+    const routes = { search: "search", text: "objects/text", reindex: "objects/reindex" };
+    for (const tc of textRequests.cases) {
+      let body: Buffer;
+      if (tc.bodyBase64 !== undefined) {
+        body = Buffer.from(tc.bodyBase64, "base64");
+      } else {
+        const text = (tc.body ?? "").replace(/\$object(?::([a-z]+))?/g, (_, form: string | undefined) => uuidForm(objectId, form ?? "canonical"));
+        body = Buffer.from(text.replaceAll("$nil", NIL_UUID), "utf8");
+      }
+      if (tc.padTo !== undefined && tc.padTo > body.length) body = Buffer.concat([body, Buffer.alloc(tc.padTo - body.length, " ")]);
+
+      const response = await send(tc.flagOff === true ? off : on, `${tc.bucketId ?? buckets[tc.grant]}/${routes[tc.route]}`, new Uint8Array(body));
+      const raw = await response.text();
+      expect(response.status, `${tc.name}: ${raw.slice(0, 300)}`).toBe(tc.want.status);
+      const answer = JSON.parse(raw) as Record<string, unknown>;
+      if (tc.want.slug !== undefined) expect(answer.slug, tc.name).toBe(tc.want.slug);
+      for (const [key, value] of Object.entries(tc.want.body ?? {})) expect(answer[key], `${tc.name}: ${key}`).toEqual(value);
+      if (tc.want.object !== undefined) {
+        const answered = answer.object as Record<string, unknown>;
+        expect(answered.objectId, tc.name).toBe(objectId);
+        expect(answered.sha256, tc.name).toBe(object.sha256);
+        for (const [key, value] of Object.entries(tc.want.object)) expect(answered[key], `${tc.name}: object.${key}`).toEqual(value);
+      }
+      for (const key of tc.want.absent ?? []) expect(answer, `${tc.name}: ${key}`).not.toHaveProperty(key);
+    }
+    expect(textRequests.cases.length).toBeGreaterThan(100);
+  });
+
+  it("searches, reads and reindexes through the SDK with no text extracted", async () => {
+    const server = await startServer();
+    const cookie = server.sessionCookie(ALICE_ID, APP_ID);
+    vi.stubGlobal("window", { location: { origin: ORIGIN, href: ORIGIN + "/" } });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      headers.set("sec-fetch-site", "same-origin");
+      headers.set("cookie", cookie);
+      return server.handle(new Request(rawUrl.startsWith("http") ? rawUrl : ORIGIN + rawUrl, { ...init, headers }));
+    });
+    const bucket = createClient({ app: APP_ID }).bucket("text-contract-edit");
+    const uploaded = await bucket.upload("avtal/hyresavtal.txt", new Blob(["Hyresavtalet för lokalen."], { type: "text/plain" }));
+    expect(uploaded.error).toBeNull();
+    const objectId = uploaded.data!.objectId;
+
+    const found = await bucket.search("hyresavtal", { mode: "substring", prefix: "avtal/", limit: 5 });
+    expect(found).toEqual({ data: [], error: null, count: null, status: 200 });
+
+    const read = await bucket.text(objectId, [1, 2]);
+    expect(read.error).toBeNull();
+    expect(read.data).toEqual({ object: uploaded.data, textReason: "", unitKind: "", units: [] });
+    expect(read.data?.object.textStatus).toBe("pending");
+
+    expect((await bucket.reindex({ path: "avtal/hyresavtal.txt" })).data).toEqual({ reindexed: 1, skipped: 0, continuationToken: null });
+    expect((await bucket.reindex({ prefix: "" })).data).toEqual({ reindexed: 1, skipped: 0, continuationToken: null });
+    expect((await bucket.get(objectId)).data?.textStatus).toBe("pending");
+
+    const tooShort = await bucket.search("ab", { mode: "substring" });
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.error?.code).toBe("storage-bucket-search-query-invalid");
+    const viewOnly = await createClient({ app: APP_ID }).bucket("text-contract-view").reindex({ prefix: "" });
+    expect(viewOnly.status).toBe(403);
+    expect(viewOnly.error?.code).toBe("storage-bucket-edit-required");
+  });
+
+  it("pages a reindex over more than 1000 objects with Core's continuation token", async () => {
+    const server = await startServer();
+    for (let i = 0; i < 1001; i++) {
+      const form = new FormData();
+      form.append("path", `many/${String(i).padStart(4, "0")}.txt`);
+      form.append("file", new Blob([`file ${i}`], { type: "text/plain" }), "file.txt");
+      expect((await send(server, `${EDIT_BUCKET_ID}/objects/upload`, form)).status).toBe(201);
+    }
+    const first = (await (await send(server, `${EDIT_BUCKET_ID}/objects/reindex`, JSON.stringify({ prefix: "many/" }))).json()) as {
+      reindexed: number;
+      continuationToken: string | null;
+    };
+    expect(first.reindexed).toBe(1000);
+    expect(Buffer.from(first.continuationToken!, "base64url").toString("utf8")).toBe(JSON.stringify({ after: "many/0999.txt" }));
+    const second = await send(server, `${EDIT_BUCKET_ID}/objects/reindex`, JSON.stringify({ prefix: "many/", continuationToken: first.continuationToken }));
+    expect(await second.json()).toEqual({ reindexed: 1, skipped: 0, continuationToken: null });
+  }, 60_000);
 });

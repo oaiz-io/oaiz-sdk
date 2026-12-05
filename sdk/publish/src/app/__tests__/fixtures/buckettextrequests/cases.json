@@ -1,0 +1,1556 @@
+{
+  "object": {
+    "path": "fixture/report.txt",
+    "content": "report"
+  },
+  "cases": [
+    {
+      "name": "search_words_answers_an_array_of_hits",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"hyresavtal\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_with_view_access",
+      "route": "search",
+      "grant": "view",
+      "body": "{\"query\": \"avtal\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_matches_keys_case_insensitively_and_ignores_unknown_keys",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"QUERY\":\"avtal\",\"extra\":[1,{\"a\":null}]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_query_missing",
+      "route": "search",
+      "grant": "edit",
+      "body": "{}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_query_null_body",
+      "route": "search",
+      "grant": "edit",
+      "body": "null",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_query_empty",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_query_only_space_separators_and_controls",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \" \\t 　  \"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_query_of_512_bytes",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_query_of_513_bytes",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_query_of_512_bytes_in_two_byte_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"åååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååå\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_query_of_513_bytes_in_two_byte_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"ååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååa\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_query_is_measured_after_trimming",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_query_is_measured_after_nfc",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"åååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååå\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_query_not_a_string",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": 5}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_substring_of_two_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"ab\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_substring_of_two_characters_padded",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \" ab \", \"mode\": \"substring\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_substring_of_two_multibyte_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"åä\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_substring_of_two_astral_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"🙂🙂\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_substring_of_three_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"abc\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_substring_of_three_multibyte_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"åäö\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_substring_of_three_astral_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"🙂🙂🙂\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_substring_counts_characters_after_nfc",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"a\\u030ab\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_substring_of_a_registration_number",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"556677-8899\", \"mode\": \"substring\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_words_of_two_characters",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"ab\", \"mode\": \"words\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_mode_unknown",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"mode\": \"fuzzy\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-mode-invalid"
+      }
+    },
+    {
+      "name": "search_mode_is_case_sensitive",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"mode\": \"Words\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-mode-invalid"
+      }
+    },
+    {
+      "name": "search_mode_is_checked_before_the_query",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"\", \"mode\": \"fuzzy\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-mode-invalid"
+      }
+    },
+    {
+      "name": "search_mode_not_a_string",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"mode\": 1}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_limit_0_is_the_default",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": 0}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_limit_1",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": 1}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_limit_50",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": 50}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_limit_51",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": 51}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-page-size"
+      }
+    },
+    {
+      "name": "search_limit_negative",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": -1}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-page-size"
+      }
+    },
+    {
+      "name": "search_limit_fraction",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"avtal\",\"limit\":1.5}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_limit_exponent",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"avtal\",\"limit\":1e1}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_limit_text",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": \"ten\"}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_limit_is_checked_after_the_query",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"\", \"limit\": 51}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-search-query-invalid"
+      }
+    },
+    {
+      "name": "search_limit_is_checked_before_the_prefix",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"limit\": 51, \"prefix\": \"/x\"}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-page-size"
+      }
+    },
+    {
+      "name": "search_prefix_valid",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"prefix\": \"avtal/\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_prefix_absolute",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"prefix\": \"/avtal\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "search_prefix_empty_segment",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"prefix\": \"avtal//x\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "search_prefix_dot_dot",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"prefix\": \"../\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "search_prefix_backslash",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"prefix\": \"a\\\\b\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "search_prefix_control_character",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\": \"avtal\", \"prefix\": \"a\\u0001b/\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "search_body_empty",
+      "route": "search",
+      "grant": "edit",
+      "body": "",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_body_array",
+      "route": "search",
+      "grant": "edit",
+      "body": "[]",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_body_string",
+      "route": "search",
+      "grant": "edit",
+      "body": "\"avtal\"",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_body_truncated",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "search_invalid_utf8",
+      "route": "search",
+      "grant": "edit",
+      "bodyBase64": "eyJxdWVyeSI6Imxv/2thbCJ9",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "search_unpaired_high_surrogate_escape",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"lo\\ud800kal\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "search_unpaired_low_surrogate_escape",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"lo\\udc00kal\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "search_paired_surrogate_escapes",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\",\"mode\":\"substring\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_escaped_backslash_is_not_a_surrogate",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"\\\\ud800\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_body_of_64_KiB",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"avtal\"}",
+      "padTo": 65536,
+      "want": {
+        "status": 200,
+        "body": {
+          "hits": []
+        }
+      }
+    },
+    {
+      "name": "search_body_over_64_KiB",
+      "route": "search",
+      "grant": "edit",
+      "body": "{\"query\":\"avtal\"}",
+      "padTo": 65537,
+      "want": {
+        "status": 413,
+        "slug": "request-too-large"
+      }
+    },
+    {
+      "name": "search_without_a_grant",
+      "route": "search",
+      "grant": "none",
+      "body": "{\"query\": \"avtal\"}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "search_without_a_grant_and_an_invalid_query",
+      "route": "search",
+      "grant": "none",
+      "body": "{\"query\": \"\", \"mode\": \"fuzzy\"}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "search_without_a_grant_and_an_invalid_body",
+      "route": "search",
+      "grant": "none",
+      "body": "[]",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "search_without_a_grant_and_invalid_text",
+      "route": "search",
+      "grant": "none",
+      "body": "{\"query\":\"\\ud800\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "search_without_a_grant_and_a_body_over_64_KiB",
+      "route": "search",
+      "grant": "none",
+      "body": "{\"query\":\"avtal\"}",
+      "padTo": 65537,
+      "want": {
+        "status": 413,
+        "slug": "request-too-large"
+      }
+    },
+    {
+      "name": "search_malformed_bucket_id",
+      "route": "search",
+      "grant": "edit",
+      "bucketId": "not-a-uuid",
+      "body": "{\"query\": \"avtal\"}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-bucket-id"
+      }
+    },
+    {
+      "name": "search_malformed_bucket_id_and_a_body_over_64_KiB",
+      "route": "search",
+      "grant": "edit",
+      "bucketId": "not-a-uuid",
+      "body": "{\"query\":\"avtal\"}",
+      "padTo": 65537,
+      "want": {
+        "status": 400,
+        "slug": "invalid-bucket-id"
+      }
+    },
+    {
+      "name": "search_flag_off",
+      "route": "search",
+      "grant": "edit",
+      "flagOff": true,
+      "body": "{\"query\": \"avtal\"}",
+      "want": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "search_flag_off_and_invalid_text",
+      "route": "search",
+      "grant": "edit",
+      "flagOff": true,
+      "body": "{\"query\":\"\\ud800\"}",
+      "want": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "search_flag_off_and_a_malformed_bucket_id",
+      "route": "search",
+      "grant": "edit",
+      "flagOff": true,
+      "bucketId": "not-a-uuid",
+      "body": "{\"query\": \"avtal\"}",
+      "want": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "text_of_a_pending_object",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        },
+        "absent": [
+          "textReason",
+          "unitKind"
+        ]
+      }
+    },
+    {
+      "name": "text_object_id_in_compact_form",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object:compact\",\"units\":[2]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        }
+      }
+    },
+    {
+      "name": "text_object_id_in_braces",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object:braces\",\"units\":[3]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        }
+      }
+    },
+    {
+      "name": "text_object_id_of_38_characters_with_any_first_and_last_character",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"!$object?\",\"units\":[3]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        }
+      }
+    },
+    {
+      "name": "text_object_id_of_38_characters_and_39_bytes",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"\u00e9$object?\",\"units\":[3]}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_object_id_as_urn",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object:urn\",\"units\":[4]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        }
+      }
+    },
+    {
+      "name": "text_object_id_in_upper_case",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object:upper\",\"units\":[5]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        }
+      }
+    },
+    {
+      "name": "text_twenty_units",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\": \"$object\", \"units\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        },
+        "object": {
+          "path": "fixture/report.txt",
+          "textStatus": "pending",
+          "unitCount": null,
+          "size": 6
+        }
+      }
+    },
+    {
+      "name": "text_twenty_one_units",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\": \"$object\", \"units\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_unit_2000",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[2000]}",
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        }
+      }
+    },
+    {
+      "name": "text_unit_2001",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[2001]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_unit_0",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[0]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_unit_negative",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[-1]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_duplicate_units",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[3,1,3]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_no_units",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_units_missing",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_units_null",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":null}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_unit_null",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[null]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_unit_fraction",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[1.5]}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_unit_text",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[\"1\"]}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_units_not_a_list",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":1}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_object_id_missing",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"units\":[1]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-id-required"
+      }
+    },
+    {
+      "name": "text_object_id_null",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":null,\"units\":[1]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-id-required"
+      }
+    },
+    {
+      "name": "text_object_id_nil",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$nil\",\"units\":[1]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-id-required"
+      }
+    },
+    {
+      "name": "text_object_id_invalid",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"not-a-uuid\",\"units\":[1]}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_object_id_not_a_string",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":7,\"units\":[1]}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_object_id_is_checked_before_the_units",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":null,\"units\":[]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-id-required"
+      }
+    },
+    {
+      "name": "text_units_are_checked_before_the_object",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"7e570000-0000-4000-8000-0000000000f9\",\"units\":[0]}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-text-units-invalid"
+      }
+    },
+    {
+      "name": "text_of_a_missing_object",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"7e570000-0000-4000-8000-0000000000f9\",\"units\":[1]}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-object-not-found"
+      }
+    },
+    {
+      "name": "text_of_an_object_of_another_bucket",
+      "route": "text",
+      "grant": "view",
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-object-not-found"
+      }
+    },
+    {
+      "name": "text_body_empty",
+      "route": "text",
+      "grant": "edit",
+      "body": "",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_body_array",
+      "route": "text",
+      "grant": "edit",
+      "body": "[]",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "text_invalid_utf8",
+      "route": "text",
+      "grant": "edit",
+      "bodyBase64": "eyJvYmplY3RJZCI6IngiLCJ1bml0cyI6WzFdLCJub3RlIjoiwyJ9",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "text_unpaired_surrogate_escape",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[1],\"note\":\"\\udc00\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "text_body_of_64_KiB",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "padTo": 65536,
+      "want": {
+        "status": 200,
+        "body": {
+          "units": []
+        }
+      }
+    },
+    {
+      "name": "text_body_over_64_KiB",
+      "route": "text",
+      "grant": "edit",
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "padTo": 65537,
+      "want": {
+        "status": 413,
+        "slug": "request-too-large"
+      }
+    },
+    {
+      "name": "text_without_a_grant",
+      "route": "text",
+      "grant": "none",
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "text_without_a_grant_and_invalid_units",
+      "route": "text",
+      "grant": "none",
+      "body": "{\"objectId\":\"$object\",\"units\":[0]}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "text_without_a_grant_and_invalid_text",
+      "route": "text",
+      "grant": "none",
+      "body": "{\"objectId\":\"$object\",\"units\":[1],\"note\":\"\\ud800\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "text_malformed_bucket_id",
+      "route": "text",
+      "grant": "edit",
+      "bucketId": "not-a-uuid",
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-bucket-id"
+      }
+    },
+    {
+      "name": "text_flag_off",
+      "route": "text",
+      "grant": "edit",
+      "flagOff": true,
+      "body": "{\"objectId\":\"$object\",\"units\":[1]}",
+      "want": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "reindex_a_path",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"fixture/report.txt\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 1,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_the_whole_bucket",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 1,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_a_prefix",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"fixture/\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 1,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_a_prefix_with_no_objects",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"none/\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 0,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_after_a_continuation_token",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"\", \"continuationToken\": \"eyJhZnRlciI6ImEifQ\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 1,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_after_the_last_object",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"\", \"continuationToken\": \"eyJhZnRlciI6ImZpeHR1cmUvcmVwb3J0LnR4dCJ9\"}",
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 0,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_a_missing_path",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"missing/none.txt\"}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-object-not-found"
+      }
+    },
+    {
+      "name": "reindex_with_view_access",
+      "route": "reindex",
+      "grant": "view",
+      "body": "{\"path\": \"fixture/report.txt\"}",
+      "want": {
+        "status": 403,
+        "slug": "storage-bucket-edit-required"
+      }
+    },
+    {
+      "name": "reindex_with_view_access_and_no_selector",
+      "route": "reindex",
+      "grant": "view",
+      "body": "{}",
+      "want": {
+        "status": 403,
+        "slug": "storage-bucket-edit-required"
+      }
+    },
+    {
+      "name": "reindex_with_view_access_and_an_invalid_prefix",
+      "route": "reindex",
+      "grant": "view",
+      "body": "{\"prefix\": \"/x\"}",
+      "want": {
+        "status": 403,
+        "slug": "storage-bucket-edit-required"
+      }
+    },
+    {
+      "name": "reindex_no_selector",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-reindex-selector-invalid"
+      }
+    },
+    {
+      "name": "reindex_null_selectors",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": null, \"prefix\": null}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-reindex-selector-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_and_prefix",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"fixture/report.txt\", \"prefix\": \"\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-reindex-selector-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_and_continuation_token",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"fixture/report.txt\", \"continuationToken\": \"eyJhZnRlciI6ImEifQ\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-reindex-selector-invalid"
+      }
+    },
+    {
+      "name": "reindex_continuation_token_alone",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"continuationToken\": \"eyJhZnRlciI6ImEifQ\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-reindex-selector-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_empty",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_absolute",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"/abs.txt\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_dot_dot",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"a/../b.txt\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_trailing_slash",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": \"dir/\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "reindex_prefix_absolute",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"/abs\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "reindex_continuation_token_invalid",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"\", \"continuationToken\": \"not-a-token\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-list-continuation-token-invalid"
+      }
+    },
+    {
+      "name": "reindex_continuation_token_padded",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"\", \"continuationToken\": \"a=\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-list-continuation-token-invalid"
+      }
+    },
+    {
+      "name": "reindex_prefix_is_checked_before_the_token",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\": \"/x\", \"continuationToken\": \"!\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "reindex_path_not_a_string",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\": 1}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "reindex_body_empty",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "",
+      "want": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "reindex_invalid_utf8",
+      "route": "reindex",
+      "grant": "edit",
+      "bodyBase64": "eyJwYXRoIjoiYf4udHh0In0=",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "reindex_unpaired_surrogate_escape",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"path\":\"a\\ud800.txt\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "reindex_body_of_64_KiB",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\":\"none/\"}",
+      "padTo": 65536,
+      "want": {
+        "status": 200,
+        "body": {
+          "reindexed": 0,
+          "skipped": 0,
+          "continuationToken": null
+        }
+      }
+    },
+    {
+      "name": "reindex_body_over_64_KiB",
+      "route": "reindex",
+      "grant": "edit",
+      "body": "{\"prefix\":\"none/\"}",
+      "padTo": 65537,
+      "want": {
+        "status": 413,
+        "slug": "request-too-large"
+      }
+    },
+    {
+      "name": "reindex_without_a_grant",
+      "route": "reindex",
+      "grant": "none",
+      "body": "{\"path\": \"fixture/report.txt\"}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "reindex_without_a_grant_and_no_selector",
+      "route": "reindex",
+      "grant": "none",
+      "body": "{}",
+      "want": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "reindex_without_a_grant_and_invalid_text",
+      "route": "reindex",
+      "grant": "none",
+      "body": "{\"path\":\"\\udc00\"}",
+      "want": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "reindex_malformed_bucket_id",
+      "route": "reindex",
+      "grant": "edit",
+      "bucketId": "not-a-uuid",
+      "body": "{\"prefix\": \"\"}",
+      "want": {
+        "status": 400,
+        "slug": "invalid-bucket-id"
+      }
+    },
+    {
+      "name": "reindex_flag_off",
+      "route": "reindex",
+      "grant": "edit",
+      "flagOff": true,
+      "body": "{\"prefix\": \"\"}",
+      "want": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    }
+  ]
+}

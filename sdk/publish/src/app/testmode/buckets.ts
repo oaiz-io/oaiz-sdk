@@ -10,6 +10,14 @@ const MAX_FILENAME_BYTES = 255;
 const DEFAULT_LIST_LIMIT = 100;
 const MAX_LIST_LIMIT = 1000;
 const SNIFF_WINDOW = 512;
+const MAX_TEXT_REQUEST_BODY_BYTES = 64 * 1024;
+const MAX_SEARCH_QUERY_BYTES = 512;
+const SUBSTRING_MIN_CHARACTERS = 3;
+const MAX_SEARCH_HITS = 50;
+const MAX_UNITS_PER_READ = 20;
+const MAX_UNITS = 2000;
+const MAX_REINDEX_PAGE_OBJECTS = 1000;
+const TEXT_BODY_REFUSAL = { message: "The request body is not a valid JSON object for this operation", slug: "invalid-input" };
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const NIL_UUID = [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-");
 const OCTET_STREAM = "application/octet-stream";
@@ -54,6 +62,9 @@ export interface TestBucketStore {
   get(request: Request, bucketId: string): Promise<Response>;
   content(request: Request, bucketId: string): Promise<Response>;
   remove(request: Request, bucketId: string): Promise<Response>;
+  search(request: Request, bucketId: string): Promise<Response>;
+  text(request: Request, bucketId: string): Promise<Response>;
+  reindex(request: Request, bucketId: string): Promise<Response>;
   reset(): void;
 }
 
@@ -305,12 +316,127 @@ export function createTestBucketStore(
     return new Response(null, { status: 204 });
   }
 
+  /**
+   * Opens a search, text or reindex request in Core's order: the bucket ID, a body of at most
+   * 64 KiB, the request text, then the bucket's grant. Binding comes after, in each route.
+   */
+  async function openTextRequest(request: Request, rawBucketId: string): Promise<{ bucket: ResolvedBucket; text: string } | Response> {
+    if (parseUuid(rawBucketId) === null) return json(400, { message: "Invalid bucket ID", slug: "invalid-bucket-id" });
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength > MAX_TEXT_REQUEST_BODY_BYTES) {
+      return typed(413, "request-entity-too-large", "the request body is larger than 64 KiB", "request-too-large");
+    }
+    if (!isLosslessJsonText(bytes)) return requestTextInvalid();
+    const bucket = resolveBucketById(rawBucketId);
+    if (bucket instanceof Response) return bucket;
+    return { bucket, text: Buffer.from(bytes).toString("utf8") };
+  }
+
+  /** Validates a search as Core does. Test mode extracts no text, so a valid search has no hits. */
+  async function search(request: Request, rawBucketId: string): Promise<Response> {
+    const opened = await openTextRequest(request, rawBucketId);
+    if (opened instanceof Response) return opened;
+    const body = bindJson(opened.text, { query: TEXT, prefix: TEXT, mode: TEXT, limit: INT }, TEXT_BODY_REFUSAL);
+    if (body instanceof Response) return body;
+    const mode = typeof body.mode === "string" ? body.mode : "";
+    if (mode !== "" && mode !== "words" && mode !== "substring") {
+      return incorrectInput("the search mode must be words or substring", "storage-bucket-search-mode-invalid");
+    }
+    const query = normalizeSearchText(typeof body.query === "string" ? body.query : "");
+    if (query === null || (mode === "substring" && [...query].length < SUBSTRING_MIN_CHARACTERS)) {
+      return incorrectInput(
+        "the search query must be 1 to 512 bytes of text, and at least 3 characters in substring mode",
+        "storage-bucket-search-query-invalid",
+      );
+    }
+    const limit = typeof body.limit === "number" ? body.limit : 0;
+    if (limit !== 0 && (limit < 1 || limit > MAX_SEARCH_HITS)) return incorrectInput("limit must be between 1 and 50", "invalid-page-size");
+    const prefix = normalizeListPrefix(typeof body.prefix === "string" ? body.prefix : "");
+    if (prefix instanceof Response) return prefix;
+    return json(200, { hits: [] });
+  }
+
+  /**
+   * Reads units of one object version as Core does. Test mode extracts no text, so every object
+   * stays pending and the answer holds the object and no units.
+   */
+  async function text(request: Request, rawBucketId: string): Promise<Response> {
+    const opened = await openTextRequest(request, rawBucketId);
+    if (opened instanceof Response) return opened;
+    const body = bindJson(opened.text, { objectId: UUID, units: INTS }, TEXT_BODY_REFUSAL);
+    if (body instanceof Response) return body;
+    if (typeof body.objectId !== "string" || body.objectId === NIL_UUID) return incorrectInput("objectId is required", "storage-bucket-object-id-required");
+    const units = Array.isArray(body.units) ? (body.units as number[]) : [];
+    const sorted = [...units].sort((a, b) => a - b);
+    if (
+      sorted.length === 0 ||
+      sorted.length > MAX_UNITS_PER_READ ||
+      sorted.some((unit, i) => unit < 1 || unit > MAX_UNITS || (i > 0 && sorted[i - 1] === unit))
+    ) {
+      return incorrectInput("units must be 1 to 20 distinct unit numbers between 1 and 2000", "storage-bucket-text-units-invalid");
+    }
+    const obj = objectsById.get(body.objectId);
+    if (obj === undefined || obj.bucketId !== opened.bucket.id || obj.deletedAt !== null) return objectNotFound();
+    return json(200, { object: toDto(obj), units: [] });
+  }
+
+  /**
+   * Reindexes one live object, or one page of live objects under a prefix, as Core does. Objects in
+   * test mode stay pending, so Core would repeat each one's event and skip none.
+   */
+  async function reindex(request: Request, rawBucketId: string): Promise<Response> {
+    const opened = await openTextRequest(request, rawBucketId);
+    if (opened instanceof Response) return opened;
+    const body = bindJson(opened.text, { path: TEXT, prefix: TEXT, continuationToken: TEXT }, TEXT_BODY_REFUSAL);
+    if (body instanceof Response) return body;
+    if (opened.bucket.grant !== "edit") return editRequired();
+    const path = typeof body.path === "string" ? body.path : null;
+    const rawPrefix = typeof body.prefix === "string" ? body.prefix : null;
+    const token = typeof body.continuationToken === "string" ? body.continuationToken : "";
+    if ((path === null) === (rawPrefix === null) || (path !== null && token !== "")) {
+      return incorrectInput(
+        "provide exactly one of path or prefix; a continuation token goes only with prefix",
+        "storage-bucket-reindex-selector-invalid",
+      );
+    }
+    if (path !== null) {
+      const normalizedPath = normalizeObjectPath(path);
+      if (normalizedPath instanceof Response) return normalizedPath;
+      if (currentObject(opened.bucket.id, normalizedPath) === null) return objectNotFound();
+      return json(200, { reindexed: 1, skipped: 0, continuationToken: null });
+    }
+    const prefix = normalizeListPrefix(rawPrefix as string);
+    if (prefix instanceof Response) return prefix;
+    const after = token === "" ? "" : decodeContinuationToken(token);
+    if (after instanceof Response) return after;
+    const paths = [...objectsById.values()]
+      .filter((obj) => obj.bucketId === opened.bucket.id && obj.supersededAt === null && obj.deletedAt === null)
+      .map((obj) => obj.path)
+      .filter((objPath) => objPath.startsWith(prefix) && (after === "" || compareUtf8(objPath, after) > 0))
+      .sort(compareUtf8);
+    const page = paths.slice(0, MAX_REINDEX_PAGE_OBJECTS);
+    const more = paths.length > page.length;
+    return json(200, {
+      reindexed: page.length,
+      skipped: 0,
+      continuationToken: more ? encodeContinuationToken(page[page.length - 1]) : null,
+    });
+  }
+
   function reset(): void {
     objectsById.clear();
     createdAtById.clear();
   }
 
-  return { lookup, upload, list, get, content, remove, reset };
+  return { lookup, upload, list, get, content, remove, search, text, reindex, reset };
+}
+
+/** The search query Core searches for: NFC, space separators and controls as spaces, trimmed, 1-512 bytes; null when invalid. */
+function normalizeSearchText(raw: string): string | null {
+  const mapped = raw.normalize("NFC").replace(/[\p{Zs}\p{Cc}]/gu, " ");
+  const query = goTrimSpace(mapped);
+  if (query === "" || Buffer.byteLength(query, "utf8") > MAX_SEARCH_QUERY_BYTES) return null;
+  return query;
 }
 
 /** Answers a cross-site browser request to a bucket route as Core's Fetch-Metadata check does. */
@@ -337,13 +463,33 @@ function toDto(obj: StoredBucketObject) {
   };
 }
 
-/** A UUID in any form Core's decoder reads, as canonical lowercase text, or null. */
+/**
+ * A UUID in any form Core's decoder (Go's uuid.Parse) reads, as canonical lowercase text, or null.
+ * Go chooses the form by the length in UTF-8 bytes; at 38 bytes it drops the first byte and never
+ * reads the last, so any single-byte characters may stand where braces usually do.
+ */
 function parseUuid(value: string): string | null {
-  let canonical = value;
-  if (value.length === 38 && value.startsWith("{") && value.endsWith("}")) canonical = value.slice(1, 37);
-  else if (value.length === 45 && value.slice(0, 9).toLowerCase() === "urn:uuid:") canonical = value.slice(9);
-  else if (/^[0-9a-fA-F]{32}$/.test(value)) {
-    canonical = `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+  const bytes = Buffer.from(value, "utf8");
+  // One character per byte, so a byte outside ASCII never matches the hex pattern.
+  const text = bytes.toString("latin1");
+  let canonical: string;
+  switch (bytes.length) {
+    case 36:
+      canonical = text;
+      break;
+    case 38:
+      canonical = text.slice(1, 37);
+      break;
+    case 45:
+      if (text.slice(0, 9).toLowerCase() !== "urn:uuid:") return null;
+      canonical = text.slice(9);
+      break;
+    case 32:
+      if (!/^[0-9a-fA-F]{32}$/.test(text)) return null;
+      canonical = `${text.slice(0, 8)}-${text.slice(8, 12)}-${text.slice(12, 16)}-${text.slice(16, 20)}-${text.slice(20)}`;
+      break;
+    default:
+      return null;
   }
   return UUID_PATTERN.test(canonical) ? canonical.toLowerCase() : null;
 }
@@ -786,10 +932,33 @@ async function readRequestText(request: Request): Promise<string | Response> {
   return Buffer.from(bytes).toString("utf8");
 }
 
-type FieldKind = "string" | "int" | "uuid";
+type FieldKind = "string" | "int" | "ints" | "uuid";
 const TEXT: FieldKind = "string";
 const INT: FieldKind = "int";
+const INTS: FieldKind = "ints";
 const UUID: FieldKind = "uuid";
+
+/** Whether raw JSON value text is an integer Go decodes into an int. */
+function isIntLexeme(raw: string): boolean {
+  return /^-?(0|[1-9][0-9]*)$/.test(raw) && fitsInt64(raw);
+}
+
+/** The raw text of each element of the JSON array raw, or null when raw is not an array. */
+function jsonArrayElements(raw: string): string[] | null {
+  if (raw[0] !== "[") return null;
+  const elements: string[] = [];
+  let i = skipJsonSpace(raw, 1);
+  if (raw[i] === "]") return elements;
+  for (;;) {
+    const end = scanJsonValue(raw, i);
+    if (end < 0) return null;
+    elements.push(raw.slice(i, end));
+    i = skipJsonSpace(raw, end);
+    if (raw[i] === "]") return elements;
+    if (raw[i] !== ",") return null;
+    i = skipJsonSpace(raw, i + 1);
+  }
+}
 
 /** Whether an integer lexeme fits Go's int, which Core's input structs use. */
 function fitsInt64(lexeme: string): boolean {
@@ -831,8 +1000,15 @@ function bindJson(
         bound[field] = value;
         break;
       case "int": {
-        if (!/^-?(0|[1-9][0-9]*)$/.test(raw) || !fitsInt64(raw)) return json(400, refusal);
+        if (!isIntLexeme(raw)) return json(400, refusal);
         bound[field] = Number(raw);
+        break;
+      }
+      case "ints": {
+        // A null element leaves Go's int at zero.
+        const elements = jsonArrayElements(raw);
+        if (elements === null || elements.some((element) => element !== "null" && !isIntLexeme(element))) return json(400, refusal);
+        bound[field] = elements.map((element) => (element === "null" ? 0 : Number(element)));
         break;
       }
       case "uuid": {

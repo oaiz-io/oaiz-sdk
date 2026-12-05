@@ -525,6 +525,9 @@ Run file uploads (`eventFiles.upload`), same-app own-file reads (`eventFiles.blo
 `eventFiles.download`) and `events.publish` run in test mode with the 30 MiB size limit, 50-file
 cap and same-app uploader checks, without file-type checking. Chat, tools, model calls, embeddings and workflow runs are not
 supported there and answer `501` with `error.code` `test-mode-unsupported`.
+File bucket `search`, `text` and `reindex` check each request and answer refusals as OAIZ does.
+Test mode extracts no text, so objects stay `pending`, `search` returns no hits, `text` returns
+no units and `reindex` counts the objects it selects as reindexed and none as skipped.
 When a file in `tests/` does not load, the request answers `500` with `error.code`
 `test-mode-setup` and the reason in `error.message`, and the dev server prints the reason.
 

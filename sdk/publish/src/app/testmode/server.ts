@@ -57,6 +57,9 @@ const bucketObjectRoutes = [
   ["get", /^\/storage\/buckets\/([^/]+)\/objects\/get$/],
   ["content", /^\/storage\/buckets\/([^/]+)\/objects\/content$/],
   ["delete", /^\/storage\/buckets\/([^/]+)\/objects\/delete$/],
+  ["search", /^\/storage\/buckets\/([^/]+)\/search$/],
+  ["text", /^\/storage\/buckets\/([^/]+)\/objects\/text$/],
+  ["reindex", /^\/storage\/buckets\/([^/]+)\/objects\/reindex$/],
 ] as const;
 const filesUploadRoute = /^\/query\/files$/;
 const fileContentRoute = /^\/query\/files\/([^/]+)\/content$/;
@@ -329,6 +332,12 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
             return bucketStore.content(request, bucketId);
           case "delete":
             return bucketStore.remove(request, bucketId);
+          case "search":
+            return bucketStore.search(request, bucketId);
+          case "text":
+            return bucketStore.text(request, bucketId);
+          case "reindex":
+            return bucketStore.reindex(request, bucketId);
         }
       }
       const dbFileUploadMatch = apiPath === null ? null : databaseFilesUploadRoute.exec(apiPath);
