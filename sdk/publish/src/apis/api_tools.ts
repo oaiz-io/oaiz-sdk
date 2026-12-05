@@ -151,7 +151,7 @@ export const listTools = async function (
 /**
  * Get Native Tools.
  *
- * Get list of available native tools with their metadata and descriptions. Returns tools based on configured API keys. A request through an app asking for the app surface gets the native tools on that surface. A tool that uses no OAIZ resource is included when the app's native tool list names it, and a resource tool stays subject to the app's resource access.
+ * Get list of available native tools with their metadata and descriptions. Returns tools based on configured API keys. The file bucket tools are listed only for an organisation with file storage. A request through an app asking for the app surface gets the native tools on that surface. A tool that uses no OAIZ resource is included when the app's native tool list names it, and a resource tool stays subject to the app's resource access.
  */
 export const getNativeTools = async function (
   this: Client,
