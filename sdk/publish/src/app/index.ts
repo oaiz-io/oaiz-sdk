@@ -1,4 +1,11 @@
 export type { OaizAuth, OaizAuthResponse, OaizSession, OaizUser } from "./auth";
+export { OaizBucket } from "./buckets";
+export type {
+  OaizBucketListOptions,
+  OaizBucketListPage,
+  OaizBucketObject,
+  OaizBucketObjectSelector,
+} from "./buckets";
 export { OaizChat, OaizChatSessions } from "./chat";
 export type { OaizChatDecision, OaizChatMessage, OaizChatSendOptions, OaizChatTools } from "./chat";
 export { OaizVoice } from "./voice";
@@ -61,7 +68,7 @@ export type {
   OaizWidgetToolResult,
   OaizWidgetToolText,
 } from "./widget";
-export type { OaizAppClientOptions, OaizClientOptions, OaizConversationClient, OaizConversationClientOptions, OaizKeyClientOptions } from "./client";
+export type { OaizAppBucketClientOptions, OaizAppClientOptions, OaizAppClientWithoutDatabase, OaizClientOptions, OaizConversationClient, OaizConversationClientOptions, OaizKeyClientOptions } from "./client";
 export { OaizFilterBuilder, OaizQueryBuilder } from "./query";
 export type {
   OaizDeleteOptions,

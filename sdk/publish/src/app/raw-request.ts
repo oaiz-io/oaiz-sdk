@@ -19,6 +19,8 @@ export const rawOperations = {
   getQueryFileContent: { method: "GET", path: "/query/files/{fileId}/content" },
   uploadStorageDatabaseFile: { method: "POST", path: "/storage/databases/{id}/files" },
   getStorageDatabaseFileContent: { method: "GET", path: "/storage/databases/{id}/files/{fileId}/content" },
+  uploadStorageBucketObject: { method: "POST", path: "/storage/buckets/{bucketId}/objects/upload" },
+  getStorageBucketObjectContent: { method: "POST", path: "/storage/buckets/{bucketId}/objects/content" },
 } as const;
 
 type RawOperations = typeof rawOperations;

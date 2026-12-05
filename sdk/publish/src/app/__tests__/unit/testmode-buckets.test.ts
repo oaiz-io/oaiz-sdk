@@ -1,0 +1,481 @@
+import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createClient } from "../../index";
+import {
+  bucketContentDisposition,
+  SERVED_TYPE_PATTERN,
+  servedBucketContentType,
+  sniffBucketContentType,
+} from "../../testmode/buckets";
+import { createTestServer, type OaizTestServer } from "../../testmode/server";
+
+const APP_ID = "7e570000-0000-4000-8000-0000000000a1";
+const DB_ID = "7e570000-0000-4000-8000-0000000000d1";
+const ALICE_ID = "7e570000-0000-4000-8000-000000000001";
+const CONTRACTS_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b1";
+const OTHER_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b2";
+const READONLY_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b3";
+const UNKNOWN_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b9";
+
+interface RequestCase {
+  name: string;
+  op: "lookup" | "upload" | "list" | "get" | "content" | "delete";
+  bucket: "edit" | "view" | "missing" | "malformed" | "compact" | "upper";
+  flagOff?: boolean;
+  body?: string;
+  bodyBase64?: string;
+  padTo?: number;
+  upload?: { path?: string; pathBase64?: string; noFile?: boolean; content?: string; contentRepeat?: [string, number] };
+  capture?: string;
+  expect: {
+    status: number;
+    slug?: string;
+    object?: Record<string, unknown>;
+    body?: Record<string, unknown>;
+    list?: { items: string[]; commonPrefixes: string[]; isTruncated: boolean };
+    headers?: Record<string, string>;
+    contentBase64?: string;
+  };
+}
+
+interface ContentCases {
+  passThroughPattern: string;
+  uploads: { name: string; base64: string; stored: string; served: string; disposition: string }[];
+  served: { name: string; stored: string; served: string; disposition: string }[];
+  requests: RequestCase[];
+}
+
+// Core's component tests read the same cases from the file this one copies.
+const contentCases = JSON.parse(
+  readFileSync(new URL("../fixtures/bucketcontent/cases.json", import.meta.url), "utf8"),
+) as ContentCases;
+const ORIGIN = "https://notes.oaiz.test";
+
+describe("testmode file buckets parity with Core", () => {
+  let dir: string;
+  let server: OaizTestServer;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "oaiz-testmode-buckets-"));
+    await writeFile(
+      join(dir, "members.json"),
+      JSON.stringify({
+        teams: [],
+        members: [{ id: ALICE_ID, name: "Alice", email: "alice@example.test" }],
+        grants: {},
+        buckets: [
+          { id: CONTRACTS_BUCKET_ID, name: "contracts", grant: "edit" },
+          { id: OTHER_BUCKET_ID, name: "other-bucket", grant: "edit" },
+          { id: READONLY_BUCKET_ID, name: "readonly-bucket", grant: "view" },
+        ],
+      }),
+    );
+    server = await createTestServer({ directory: dir });
+    const cookie = server.sessionCookie(ALICE_ID, APP_ID);
+    vi.stubGlobal("window", { location: { origin: ORIGIN, href: ORIGIN + "/" } });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const fullUrl = rawUrl.startsWith("http") ? rawUrl : ORIGIN + rawUrl;
+      const headers = new Headers(init?.headers);
+      headers.set("sec-fetch-site", "same-origin");
+      headers.set("cookie", cookie);
+      return server.handle(new Request(fullUrl, { ...init, headers }));
+    });
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("matches Core for upload, NFC normalization, versioning, UTF-8 listing, get, download, and remove", async () => {
+    const client = createClient({ app: APP_ID, database: DB_ID });
+    const bucket = client.bucket("contracts");
+
+    // Upload S3 UTF-8 order example + NFD path.
+    for (const p of ["ä", "b", "a/c", "a/b", "a", "Z", "A"]) {
+      const up = await bucket.upload(p, new Blob([`body-${p}`], { type: "text/plain" }));
+      expect(up.error).toBeNull();
+      expect(up.status).toBe(201);
+      expect(up.data?.contentType).toBe("text/plain");
+      expect(up.data?.unitCount).toBeNull();
+    }
+
+    // NFD and NFC refer to one path; second upload creates a new version.
+    const v1 = await bucket.upload("rooms/cafe\u0301.txt", new Blob(["v1"], { type: "text/plain" }));
+    expect(v1.error).toBeNull();
+    expect(v1.data?.path).toBe("rooms/caf\u00e9.txt");
+    expect(v1.data?.size).toBe(2);
+    expect(v1.data?.unitCount).toBeNull();
+
+    const v2 = await bucket.upload("rooms/caf\u00e9.txt", new Blob(["v2-updated"], { type: "text/plain" }));
+    expect(v2.error).toBeNull();
+    expect(v2.data?.objectId).not.toBe(v1.data?.objectId);
+    expect(v2.data?.size).toBe(10);
+
+    // Delete "Z"; missing path delete also succeeds.
+    expect((await bucket.remove("Z")).status).toBe(204);
+    expect((await bucket.remove("does-not-exist.txt")).status).toBe(204);
+
+    // Flat listing in exact UTF-8 byte order (no superseded or deleted versions).
+    const flat = await bucket.list({ limit: 100 });
+    expect(flat.error).toBeNull();
+    expect(flat.data?.items.map((o) => o.path)).toEqual([
+      "A",
+      "a",
+      "a/b",
+      "a/c",
+      "b",
+      "rooms/caf\u00e9.txt",
+      "ä",
+    ]);
+
+    // Delimiter "/" folds folders into commonPrefixes.
+    const delim = await bucket.list({ delimiter: "/", limit: 100 });
+    expect(delim.error).toBeNull();
+    expect(delim.data?.items.map((o) => o.path)).toEqual(["A", "a", "b", "ä"]);
+    expect(delim.data?.commonPrefixes).toEqual(["a/", "rooms/"]);
+
+    // Prefix + startAfter + continuationToken pagination.
+    const p1 = await bucket.list({ startAfter: "A", limit: 2 });
+    expect(p1.data?.items.map((o) => o.path)).toEqual(["a", "a/b"]);
+    expect(p1.data?.isTruncated).toBe(true);
+    expect(p1.data?.nextContinuationToken).toBeTruthy();
+
+    const p2 = await bucket.list({ continuationToken: p1.data!.nextContinuationToken, limit: 2 });
+    expect(p2.data?.items.map((o) => o.path)).toEqual(["a/c", "b"]);
+
+    // Get by path returns v2; get by v1 objectId still returns retained v1.
+    const current = await bucket.get("rooms/cafe\u0301.txt");
+    expect(current.data?.objectId).toBe(v2.data?.objectId);
+    const oldVersion = await bucket.get(v1.data!.objectId);
+    expect(oldVersion.data?.objectId).toBe(v1.data?.objectId);
+
+    // Download returns identical bytes.
+    const blob = await bucket.download("rooms/caf\u00e9.txt");
+    expect(blob.error).toBeNull();
+    expect(await blob.data?.text()).toBe("v2-updated");
+
+    // Cross-bucket lookup by objectId answers 404.
+    const otherBucket = client.bucket("other-bucket");
+    const cross = await otherBucket.get(v2.data!.objectId);
+    expect(cross.status).toBe(404);
+
+    // Every stored type, served type and disposition Core answers for the shared contract cases.
+    const cookie = server.sessionCookie(ALICE_ID, APP_ID);
+    const contentOf = (path: string, site = "same-origin") =>
+      server.handle(
+        new Request(`${ORIGIN}/__oaiz/api/storage/buckets/${CONTRACTS_BUCKET_ID}/objects/content`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-oaiz-request": "1", "sec-fetch-site": site, cookie },
+          body: JSON.stringify({ path }),
+        }),
+      );
+    for (const tc of contentCases.uploads) {
+      const bytes = Buffer.from(tc.base64, "base64");
+      const path = `golden/${tc.name}.png`;
+      const declared = tc.stored === "image/png" ? "text/html" : "image/png";
+      const up = await bucket.upload(path, new Blob([bytes], { type: declared }));
+      expect(up.error, tc.name).toBeNull();
+      expect(up.data?.contentType, `${tc.name} stored`).toBe(tc.stored);
+
+      const response = await contentOf(path);
+      expect(response.status, tc.name).toBe(200);
+      expect(Buffer.from(await response.arrayBuffer()).equals(bytes), `${tc.name} bytes`).toBe(true);
+      expect(response.headers.get("content-type"), `${tc.name} served`).toBe(tc.served);
+      expect(response.headers.get("content-disposition"), tc.name).toBe(`${tc.disposition}; filename=${tc.name}.png`);
+      expect(response.headers.get("x-content-type-options"), tc.name).toBe("nosniff");
+      expect(response.headers.get("content-security-policy"), tc.name).toBe("default-src 'none'; sandbox");
+      expect(response.headers.get("cache-control"), tc.name).toBe("private, no-store");
+      expect(response.headers.get("cross-origin-resource-policy"), tc.name).toBe("same-origin");
+    }
+
+    // Cross-site download request is rejected with 403.
+    const crossSite = await contentOf("golden/png.png", "cross-site");
+    expect(crossSite.status).toBe(403);
+  });
+
+  it("refuses unknown buckets, enforces grants, rejects out-of-range limits, and validates paths/markers like Core", async () => {
+    const client = createClient({ app: APP_ID, database: DB_ID });
+
+    // Unknown bucket name or UUID answers 404 instead of inventing a bucket.
+    const unknownByName = await client.bucket("does-not-exist").list();
+    expect(unknownByName.status).toBe(404);
+    expect(unknownByName.error?.code).toBe("storage-bucket-access-denied");
+
+    const unknownById = await client.bucket(UNKNOWN_BUCKET_ID).list();
+    expect(unknownById.status).toBe(404);
+    expect(unknownById.error?.code).toBe("storage-bucket-access-denied");
+
+    // View-only bucket allows list, refuses upload and remove with 403.
+    const readonly = client.bucket("readonly-bucket");
+    expect((await readonly.list()).status).toBe(200);
+    const readonlyUp = await readonly.upload("a.txt", new Blob(["hi"], { type: "text/plain" }));
+    expect(readonlyUp.status).toBe(403);
+    expect(readonlyUp.error?.code).toBe("storage-bucket-edit-required");
+    const readonlyDel = await readonly.remove("a.txt");
+    expect(readonlyDel.status).toBe(403);
+
+    // Out-of-range list limits answer 400 (never clamped).
+    const bucket = client.bucket("contracts");
+    const overLimit = await bucket.list({ limit: 1001 });
+    expect(overLimit.status).toBe(400);
+    expect(overLimit.error?.code).toBe("invalid-page-size");
+
+    const negativeLimit = await bucket.list({ limit: -1 });
+    expect(negativeLimit.status).toBe(400);
+    expect(negativeLimit.error?.code).toBe("invalid-page-size");
+
+    // Standalone "_oaiz" is allowed; "_oaiz/" prefix is rejected.
+    const standalone = await bucket.upload("_oaiz", new Blob(["ok"], { type: "text/plain" }));
+    expect(standalone.status).toBe(201);
+    const reserved = await bucket.upload("_oaiz/internal.txt", new Blob(["no"], { type: "text/plain" }));
+    expect(reserved.status).toBe(400);
+    expect(reserved.error?.code).toBe("storage-bucket-object-path-invalid");
+
+    // NUL byte in startAfter or continuationToken answers 400.
+    const nulStartAfter = await bucket.list({ startAfter: "a\x00b" });
+    expect(nulStartAfter.status).toBe(400);
+    expect(nulStartAfter.error?.code).toBe("storage-bucket-object-path-invalid");
+
+    const nulToken = Buffer.from(JSON.stringify({ v: 1, after: "a\x00b" }), "utf8").toString("base64url");
+    const nulTokenRes = await bucket.list({ continuationToken: nulToken });
+    expect(nulTokenRes.status).toBe(400);
+    expect(nulTokenRes.error?.code).toBe("storage-bucket-list-continuation-token-invalid");
+  });
+  it("serves every stored type with Core's served type and disposition", () => {
+    for (const tc of contentCases.served) {
+      const served = servedBucketContentType(tc.stored);
+      expect(served, tc.name).toBe(tc.served);
+      expect(bucketContentDisposition(`${tc.name}.bin`, served), tc.name).toBe(`${tc.disposition}; filename=${tc.name}.bin`);
+    }
+    for (const tc of contentCases.uploads) {
+      expect(sniffBucketContentType(Buffer.from(tc.base64, "base64")), tc.name).toBe(tc.stored);
+    }
+  });
+
+  it("holds the served grammar to the contract and every sniffed type to the grammar", () => {
+    expect(SERVED_TYPE_PATTERN).toBe(contentCases.passThroughPattern);
+    const grammar = new RegExp(contentCases.passThroughPattern);
+    for (const tc of contentCases.uploads) {
+      expect(grammar.test(tc.stored), `${tc.name}: ${tc.stored}`).toBe(true);
+    }
+  });
+
+  it("answers Core's statuses and slugs for text, selectors, names, order of checks and cross-site requests", async () => {
+    const cookie = server.sessionCookie(ALICE_ID, APP_ID);
+    const call = (path: string, body: BodyInit, headers: Record<string, string> = {}) =>
+      server.handle(
+        new Request(`${ORIGIN}/__oaiz/api/storage/buckets${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-oaiz-request": "1", "sec-fetch-site": "same-origin", cookie, ...headers },
+          body,
+        }),
+      );
+    const answer = async (response: Response) => ({ status: response.status, slug: ((await response.json()) as { slug: string }).slug });
+    const objects = `/${CONTRACTS_BUCKET_ID}/objects`;
+    const textInvalid = { status: 400, slug: "storage-bucket-request-text-invalid" };
+
+    // Text that JSON decoding would replace is refused on every JSON route.
+    expect(await answer(await call("/lookup", Buffer.from('{"name":"contracts\xff"}', "latin1")))).toEqual(textInvalid);
+    expect(await answer(await call(`${objects}/list`, Buffer.from('{"prefix":"a\xff/"}', "latin1")))).toEqual(textInvalid);
+    expect(await answer(await call(`${objects}/get`, '{"path":"a\\ud800.txt"}'))).toEqual(textInvalid);
+    expect(await answer(await call(`${objects}/get`, '{"path":"a\\udc00.txt"}'))).toEqual(textInvalid);
+    expect(await answer(await call(`${objects}/content`, Buffer.from('{"path":"a\xfe"}', "latin1")))).toEqual(textInvalid);
+    expect(await answer(await call(`${objects}/delete`, Buffer.from('{"path":"a\xfe"}', "latin1")))).toEqual(textInvalid);
+    expect((await call(`${objects}/get`, '{"path":"a\\ud83d\\ude00.txt"}')).status).toBe(404);
+    expect(await answer(await call(`${objects}/get`, '{"path":"a\\\\ud800.txt"}'))).toEqual({ status: 400, slug: "storage-bucket-object-path-invalid" });
+
+    // An invalid UTF-8 multipart path is refused before the path rules run.
+    const boundary = "contract-boundary";
+    const multipart = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="path"\r\n\r\n`, "latin1"),
+      Buffer.from([0x61, 0xff, 0x2e, 0x74]),
+      Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--${boundary}--\r\n`, "latin1"),
+    ]);
+    expect(await answer(await call(`${objects}/upload`, multipart, { "content-type": `multipart/form-data; boundary=${boundary}` }))).toEqual(textInvalid);
+
+    // A bucket name in UUID form is refused, as Core refuses to create one.
+    expect(await answer(await call("/lookup", JSON.stringify({ name: OTHER_BUCKET_ID })))).toEqual({ status: 400, slug: "storage-bucket-name-invalid" });
+
+    // Selectors and list fields that Core's decoder refuses.
+    const selector = { status: 400, slug: "storage-bucket-object-selector-invalid" };
+    expect(await answer(await call(`${objects}/get`, JSON.stringify({ objectId: "not-a-uuid" })))).toEqual(selector);
+    expect(await answer(await call(`${objects}/get`, JSON.stringify({ objectId: [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-") })))).toEqual(selector);
+    expect(await answer(await call(`${objects}/get`, JSON.stringify({ path: 7 })))).toEqual(selector);
+    const listRefused = { status: 400, slug: "invalid-input" };
+    expect(await answer(await call(`${objects}/list`, JSON.stringify({ limit: 1.5 })))).toEqual(listRefused);
+    expect(await answer(await call(`${objects}/list`, JSON.stringify({ prefix: 3 })))).toEqual(listRefused);
+    expect((await call(`${objects}/list`, "null")).status).toBe(200);
+    // Core checks the prefix before the delimiter and the limit.
+    expect(await answer(await call(`${objects}/list`, JSON.stringify({ prefix: "/a", delimiter: "|", limit: 5000 })))).toEqual({ status: 400, slug: "storage-bucket-object-path-invalid" });
+    expect(await answer(await call(`${objects}/list`, JSON.stringify({ delimiter: "|", limit: 5000 })))).toEqual({ status: 400, slug: "storage-bucket-list-delimiter-invalid" });
+    expect(await answer(await call(`${objects}/list`, JSON.stringify({ continuationToken: "a=" })))).toEqual({ status: 400, slug: "storage-bucket-list-continuation-token-invalid" });
+
+    // Core reads the delete body before it checks the grant, and empty uploads have Core's slug.
+    const readonly = `/${READONLY_BUCKET_ID}/objects`;
+    expect(await answer(await call(`${readonly}/delete`, "{}"))).toEqual({ status: 400, slug: "storage-bucket-object-path-invalid" });
+    expect(await answer(await call(`${readonly}/delete`, JSON.stringify({ path: "a.txt" })))).toEqual({ status: 403, slug: "storage-bucket-edit-required" });
+    const empty = await createClient({ app: APP_ID }).bucket("contracts").upload("empty.txt", new Blob([]));
+    expect(empty.status).toBe(400);
+    expect(empty.error?.code).toBe("empty-file-content");
+
+    // Every bucket route refuses a cross-site browser request.
+    for (const [path, body] of [["/lookup", JSON.stringify({ name: "contracts" })], [`${objects}/list`, "{}"], [`${objects}/delete`, JSON.stringify({ path: "a" })]]) {
+      expect((await call(path, body, { "sec-fetch-site": "cross-site" })).status, path).toBe(403);
+    }
+  });
+});
+
+describe("testmode file buckets answer Core's request contract", () => {
+  const VIEW_BUCKET_ID = "7e570000-0000-4000-8000-0000000000c2";
+  const servers: Record<"on" | "off", OaizTestServer | null> = { on: null, off: null };
+  const dirs: string[] = [];
+
+  async function startServer(fileStore: boolean): Promise<OaizTestServer> {
+    const dir = await mkdtemp(join(tmpdir(), "oaiz-testmode-bucket-contract-"));
+    dirs.push(dir);
+    await writeFile(
+      join(dir, "members.json"),
+      JSON.stringify({
+        teams: [],
+        members: [{ id: ALICE_ID, name: "Alice", email: "alice@example.test" }],
+        grants: {},
+        buckets: [
+          { id: CONTRACTS_BUCKET_ID, name: "contracts", grant: "edit" },
+          { id: VIEW_BUCKET_ID, name: "readonly-room", grant: "view" },
+        ],
+        ...(fileStore ? {} : { fileStore: false }),
+      }),
+    );
+    return createTestServer({ directory: dir });
+  }
+
+  afterEach(async () => {
+    for (const key of ["on", "off"] as const) {
+      await servers[key]?.close();
+      servers[key] = null;
+    }
+    for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+  });
+
+  function uuidForm(id: string, form: string): string {
+    switch (form) {
+      case "canonical":
+        return id;
+      case "upper":
+        return id.toUpperCase();
+      case "braces":
+        return `{${id}}`;
+      case "urn":
+        return `urn:uuid:${id}`;
+      case "compact":
+        return id.replaceAll("-", "");
+    }
+    throw new Error(`unknown UUID form ${form}`);
+  }
+
+  function bucketSegment(which: RequestCase["bucket"]): string {
+    switch (which) {
+      case "edit":
+        return CONTRACTS_BUCKET_ID;
+      case "view":
+        return VIEW_BUCKET_ID;
+      case "missing":
+        return UNKNOWN_BUCKET_ID;
+      case "malformed":
+        return "not-a-uuid";
+      case "compact":
+        return CONTRACTS_BUCKET_ID.replaceAll("-", "");
+      case "upper":
+        return CONTRACTS_BUCKET_ID.toUpperCase();
+    }
+  }
+
+  function uploadBody(upload: NonNullable<RequestCase["upload"]>): { body: Buffer; contentType: string } {
+    const boundary = "contract-boundary-7e57";
+    const parts: Buffer[] = [];
+    const path = upload.pathBase64 !== undefined ? Buffer.from(upload.pathBase64, "base64") : upload.path !== undefined ? Buffer.from(upload.path, "utf8") : null;
+    if (path !== null) {
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="path"\r\n\r\n`, "latin1"), path, Buffer.from("\r\n", "latin1"));
+    }
+    if (upload.noFile !== true) {
+      const content = upload.contentRepeat !== undefined ? Buffer.alloc(upload.contentRepeat[1], upload.contentRepeat[0]) : Buffer.from(upload.content ?? "", "utf8");
+      parts.push(
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upload.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`, "latin1"),
+        content,
+        Buffer.from("\r\n", "latin1"),
+      );
+    }
+    parts.push(Buffer.from(`--${boundary}--\r\n`, "latin1"));
+    return { body: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+  }
+
+  it("answers every request case as Core does", async () => {
+    servers.on = await startServer(true);
+    servers.off = await startServer(false);
+    const placeholders: Record<string, string> = { $edit: CONTRACTS_BUCKET_ID, $view: VIEW_BUCKET_ID };
+    const captured: Record<string, string> = {};
+    for (const tc of contentCases.requests) {
+      const server = tc.flagOff === true ? servers.off : servers.on;
+      const path = tc.op === "lookup" ? "/storage/buckets/lookup" : `/storage/buckets/${bucketSegment(tc.bucket)}/objects/${tc.op}`;
+      let body: Buffer;
+      let contentType = "application/json";
+      if (tc.upload !== undefined) {
+        ({ body, contentType } = uploadBody(tc.upload));
+      } else if (tc.bodyBase64 !== undefined) {
+        body = Buffer.from(tc.bodyBase64, "base64");
+      } else {
+        const text = (tc.body ?? "").replace(/\$obj:([a-z0-9]+):([a-z]+)/g, (_, name: string, form: string) => {
+          const id = captured[name];
+          if (id === undefined) throw new Error(`${tc.name}: no object captured as ${name}`);
+          return uuidForm(id, form);
+        });
+        body = Buffer.from(text.replaceAll("$nil", [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-")), "utf8");
+      }
+      if (tc.padTo !== undefined && tc.padTo > body.length) body = Buffer.concat([body, Buffer.alloc(tc.padTo - body.length, " ")]);
+
+      const response = await server!.handle(
+        new Request(`${ORIGIN}/__oaiz/api${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": contentType,
+            "x-oaiz-request": "1",
+            "sec-fetch-site": "same-origin",
+            cookie: server!.sessionCookie(ALICE_ID, APP_ID),
+          },
+          body: new Uint8Array(body),
+        }),
+      );
+      const raw = Buffer.from(await response.arrayBuffer());
+      expect(response.status, `${tc.name}: ${raw.toString("utf8").slice(0, 300)}`).toBe(tc.expect.status);
+      const answer = tc.expect.slug || tc.expect.object || tc.expect.body || tc.expect.list ? (JSON.parse(raw.toString("utf8")) as Record<string, unknown>) : {};
+      if (tc.expect.slug !== undefined) expect(answer.slug, tc.name).toBe(tc.expect.slug);
+      for (const want of [tc.expect.object ?? {}, tc.expect.body ?? {}]) {
+        for (const [key, value] of Object.entries(want)) {
+          const expected = typeof value === "string" && placeholders[value] !== undefined ? placeholders[value] : value;
+          expect(answer[key], `${tc.name}: ${key}`).toEqual(expected);
+        }
+      }
+      if (tc.expect.list !== undefined) {
+        expect((answer.items as { path: string }[]).map((item) => item.path), tc.name).toEqual(tc.expect.list.items);
+        expect(answer.commonPrefixes, tc.name).toEqual(tc.expect.list.commonPrefixes);
+        expect(answer.isTruncated, tc.name).toBe(tc.expect.list.isTruncated);
+      }
+      for (const [name, value] of Object.entries(tc.expect.headers ?? {})) {
+        expect(response.headers.get(name), `${tc.name}: ${name}`).toBe(value);
+      }
+      if (tc.expect.contentBase64 !== undefined) {
+        expect(raw.equals(Buffer.from(tc.expect.contentBase64, "base64")), `${tc.name}: content`).toBe(true);
+      }
+      if (tc.capture !== undefined) captured[tc.capture] = answer.objectId as string;
+    }
+    expect(contentCases.requests.length).toBeGreaterThan(100);
+  });
+});

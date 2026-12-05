@@ -1,6 +1,7 @@
 import { Client, type ListAppUsersParams } from "../client";
 import type { DtoAppUserPage } from "../models";
 import { APP_REQUEST_HEADER, AppAuth, appApiBase, type OaizAuth } from "./auth";
+import { OaizBucket } from "./buckets";
 import { OaizChat } from "./chat";
 import { createBrowserConversations, OaizConversations, type OaizConversationTokenProvider } from "./conversations";
 import { OaizDatabaseFiles } from "./database-files";
@@ -42,6 +43,16 @@ export interface OaizAppClientOptions {
   getConversationToken?: never;
 }
 
+/** A client of an app that uses no database; `database(id)` selects one later. */
+export interface OaizAppBucketClientOptions {
+  /** The app's ID, which `oaiz view create` prints when it creates the app. */
+  app: string;
+  database?: never;
+  key?: never;
+  url?: never;
+  getConversationToken?: never;
+}
+
 /** A client for a website that uses short-lived OAIZ Chat thread tokens. */
 export interface OaizConversationClientOptions {
   /** The OAIZ API base URL. */
@@ -56,7 +67,23 @@ export interface OaizConversationClient {
   readonly conversations: OaizConversations;
 }
 
-export type OaizClientOptions = OaizKeyClientOptions | OaizAppClientOptions | OaizConversationClientOptions;
+export type OaizClientOptions =
+  | OaizKeyClientOptions
+  | OaizAppClientOptions
+  | OaizAppBucketClientOptions
+  | OaizConversationClientOptions;
+
+/** The methods of a client that read or write its selected database. */
+type OaizDatabaseMembers = keyof { from: never; rpc: never; files: never };
+
+/**
+ * An app client without a database: buckets, events, tools, models, runs, chat and sign-in work, and
+ * `database(id)` returns the client that reads and writes that database.
+ */
+export type OaizAppClientWithoutDatabase<Database extends GenericDatabase = any> = Omit<
+  OaizAppClient<Database>,
+  OaizDatabaseMembers
+>;
 
 /** Works with OAIZ using one credential and, when selected, one database. */
 export class OaizClient<Database extends GenericDatabase = any> {
@@ -87,6 +114,8 @@ export class OaizClient<Database extends GenericDatabase = any> {
     eventFiles: OaizEventFiles,
     /** @internal */
     protected readonly makeFiles: (database: () => string) => OaizDatabaseFiles,
+    /** @internal */
+    protected readonly makeBucket: (nameOrId: string) => OaizBucket,
   ) {
     this.conversations = new OaizConversations(client, open);
     this.events = new OaizEvents(client);
@@ -124,9 +153,14 @@ export class OaizClient<Database extends GenericDatabase = any> {
     }
   }
 
+  /** Selects one OAIZ file bucket by name or ID. A bucket name is never a UUID, so a UUID selects by ID. */
+  bucket(nameOrId: string): OaizBucket {
+    return this.makeBucket(nameOrId);
+  }
+
   /** The same client on another database, with the same key. */
   database(id: string): OaizClient<Database> {
-    return new OaizClient<Database>(this.client, id, this.open, this.eventFiles, this.makeFiles);
+    return new OaizClient<Database>(this.client, id, this.open, this.eventFiles, this.makeFiles, this.makeBucket);
   }
 
   private selectedDatabase(): string {
@@ -140,17 +174,18 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
   /** @internal */
   constructor(
     client: Client,
-    databaseId: string,
+    databaseId: string | undefined,
     open: OpenStream,
     eventFiles: OaizEventFiles,
     makeFiles: (database: () => string) => OaizDatabaseFiles,
+    makeBucket: (nameOrId: string) => OaizBucket,
     /** Signs the member in, keeps the session fresh and signs out. */
     readonly auth: OaizAuth,
     /** Chats with an OAIZ agent as the signed-in member. */
     readonly chat: OaizChat,
     private readonly appId: string,
   ) {
-    super(client, databaseId, open, eventFiles, makeFiles);
+    super(client, databaseId, open, eventFiles, makeFiles, makeBucket);
   }
 
   /** Lists one page of the people who can use this app. Pass `userId` to look up a saved selection. */
@@ -171,6 +206,7 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
       this.open,
       this.eventFiles,
       this.makeFiles,
+      this.makeBucket,
       this.auth,
       this.chat,
       this.appId,
@@ -180,18 +216,22 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
 
 /**
  * An OAIZ client. Pass `database` and the `Database` type `oaiz db types` writes to type its tables.
- * With `app` it signs the app's member in on the page's own host and calls OAIZ there.
+ * With `app` it signs the app's member in on the page's own host and calls OAIZ there; an app client
+ * without `database` has no `from`, `rpc` or `files` until `database(id)` selects one.
  */
 export function createClient<Database extends GenericDatabase = any>(
   options: OaizAppClientOptions,
 ): OaizAppClient<Database>;
+export function createClient<Database extends GenericDatabase = any>(
+  options: OaizAppBucketClientOptions,
+): OaizAppClientWithoutDatabase<Database>;
 export function createClient<Database extends GenericDatabase = any>(
   options: OaizKeyClientOptions,
 ): OaizClient<Database>;
 export function createClient(options: OaizConversationClientOptions): OaizConversationClient;
 export function createClient<Database extends GenericDatabase = any>(
   options: OaizClientOptions,
-): OaizClient<Database> | OaizConversationClient {
+): OaizClient<Database> | OaizAppClientWithoutDatabase<Database> | OaizConversationClient {
   const { key, app, getConversationToken } = options;
   if (getConversationToken !== undefined) {
     if (typeof getConversationToken !== "function" || key !== undefined || app !== undefined || options.database !== undefined) {
@@ -206,7 +246,8 @@ export function createClient<Database extends GenericDatabase = any>(
     const open = streamOpener(url, credential);
     const eventFiles = new OaizEventFiles(client, url, credential);
     const makeFiles = (database: () => string) => new OaizDatabaseFiles(client, database, url, credential);
-    return new OaizClient<Database>(client, options.database, open, eventFiles, makeFiles);
+    const makeBucket = (nameOrId: string) => new OaizBucket(client, nameOrId, url, credential);
+    return new OaizClient<Database>(client, options.database, open, eventFiles, makeFiles, makeBucket);
   }
   if (app !== undefined && key === undefined) {
     if ((options as { url?: unknown }).url !== undefined) {
@@ -226,12 +267,15 @@ export function createClient<Database extends GenericDatabase = any>(
     const eventFiles = new OaizEventFiles(client, base, fileHeaders, fileTransport);
     const makeFiles = (database: () => string) =>
       new OaizDatabaseFiles(client, database, base, fileHeaders, fileTransport);
+    const makeBucket = (nameOrId: string) =>
+      new OaizBucket(client, nameOrId, base, fileHeaders, fileTransport);
     return new OaizAppClient<Database>(
       client,
       options.database,
       open,
       eventFiles,
       makeFiles,
+      makeBucket,
       auth,
       new OaizChat(client, open, app, auth, base),
       app,

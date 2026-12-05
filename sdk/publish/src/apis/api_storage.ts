@@ -7,6 +7,572 @@ import { ApiError } from "../errors";
 import * as models from "../models";
 
 /**
+ * Look up a file bucket by name.
+ *
+ * Resolve a file bucket by name inside the caller's organisation. Returns 404 when the bucket does not exist or the caller has no grant.
+ */
+export const lookupStorageBucket = async function (
+  this: Client,
+  body: models.DtoLookupStorageBucketInput,
+  options?: RequestOptions,
+): Promise<models.DtoStorageBucketSummary> {
+  let path = `/storage/buckets/lookup`;
+  const selectedAuth = this._selectAuthAlternative("lookupStorageBucket", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "lookupStorageBucket",
+      pathTemplate: "/storage/buckets/lookup",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [200],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 200) {
+    return await this._decodeJson<models.DtoStorageBucketSummary>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * Download file bucket object bytes.
+ *
+ * Stream the raw bytes of one object selected by live path or specific objectId inside the bucket. Serves hard download-safety headers and rejects cross-site browser requests. Requires View, Edit, or Owner access.
+ */
+export const getStorageBucketObjectContent = async function (
+  this: Client,
+  bucketId: string,
+  body: models.DtoGetStorageBucketObjectInput,
+  options?: RequestOptions,
+): Promise<Blob> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/objects/content`;
+  const selectedAuth = this._selectAuthAlternative("getStorageBucketObjectContent", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "getStorageBucketObjectContent",
+      pathTemplate: "/storage/buckets/{bucketId}/objects/content",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [200],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 200) {
+    return await res.blob();
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * Delete a live object from a file bucket.
+ *
+ * Mark the current live version at path as deleted. Deleting a missing path succeeds. Requires Edit or Owner access.
+ */
+export const deleteStorageBucketObject = async function (
+  this: Client,
+  bucketId: string,
+  body: models.DtoDeleteStorageBucketObjectInput,
+  options?: RequestOptions,
+): Promise<void> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/objects/delete`;
+  const selectedAuth = this._selectAuthAlternative("deleteStorageBucketObject", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "deleteStorageBucketObject",
+      pathTemplate: "/storage/buckets/{bucketId}/objects/delete",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [204],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+};
+/**
+ * Get file bucket object metadata.
+ *
+ * Return metadata for one object selected by live path or specific objectId inside the bucket. Requires View, Edit, or Owner access.
+ */
+export const getStorageBucketObject = async function (
+  this: Client,
+  bucketId: string,
+  body: models.DtoGetStorageBucketObjectInput,
+  options?: RequestOptions,
+): Promise<models.DtoStorageBucketObject> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/objects/get`;
+  const selectedAuth = this._selectAuthAlternative("getStorageBucketObject", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "getStorageBucketObject",
+      pathTemplate: "/storage/buckets/{bucketId}/objects/get",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [200],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 200) {
+    return await this._decodeJson<models.DtoStorageBucketObject>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * List live objects in a file bucket.
+ *
+ * List live objects and optional folder prefixes in UTF-8 byte order. Superseded and deleted versions are omitted. Requires View, Edit, or Owner access.
+ */
+export const listStorageBucketObjects = async function (
+  this: Client,
+  bucketId: string,
+  body?: models.DtoListStorageBucketObjectsInput,
+  options?: RequestOptions,
+): Promise<models.DtoListStorageBucketObjectsOutput> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/objects/list`;
+  const selectedAuth = this._selectAuthAlternative("listStorageBucketObjects", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const requestBody = body === undefined ? undefined : JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "listStorageBucketObjects",
+      pathTemplate: "/storage/buckets/{bucketId}/objects/list",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [200],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 200) {
+    return await this._decodeJson<models.DtoListStorageBucketObjectsOutput>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * Upload an object to a file bucket.
+ *
+ * Upload one file at an object path inside the bucket. Uploading to an existing path supersedes the previous live version while retaining its bytes and row. Requires Edit or Owner access.
+ */
+export const uploadStorageBucketObject = async function (
+  this: Client,
+  bucketId: string,
+  body: { file: Blob | ArrayBuffer | Uint8Array; path: string },
+  options?: RequestOptions,
+): Promise<models.DtoStorageBucketObject> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/objects/upload`;
+  const selectedAuth = this._selectAuthAlternative("uploadStorageBucketObject", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  const requestBody = this._multipartBody(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "uploadStorageBucketObject",
+      pathTemplate: "/storage/buckets/{bucketId}/objects/upload",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [201],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 201) {
+    return await this._decodeJson<models.DtoStorageBucketObject>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
  * Upload a file to a managed database.
  *
  * Upload one file into the managed database's bucket and register it as an unattached upload owned by the caller. Requires edit or owner access on the database.

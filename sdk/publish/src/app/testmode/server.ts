@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { createTestAuth } from "./auth";
+import { createTestBucketStore, fileStoreNotEnabled, refuseCrossSiteBucketRequest } from "./buckets";
 import { openTestDatabase, type TestDatabase } from "./database";
 import { createTestDatabaseFileStore } from "./database-files";
 import { createTestFileStore } from "./files";
@@ -49,6 +50,14 @@ const appUsersRoute = /^\/__oaiz\/api\/user\/apps\/([^/]+)\/users$/;
 const databaseFilesUploadRoute = /^\/storage\/databases\/([^/]+)\/files$/;
 const databaseFileContentRoute = /^\/storage\/databases\/([^/]+)\/files\/([^/]+)\/content$/;
 const databaseFileMetadataRoute = /^\/storage\/databases\/([^/]+)\/files\/([^/]+)$/;
+const bucketLookupRoute = /^\/storage\/buckets\/lookup$/;
+const bucketObjectRoutes = [
+  ["upload", /^\/storage\/buckets\/([^/]+)\/objects\/upload$/],
+  ["list", /^\/storage\/buckets\/([^/]+)\/objects\/list$/],
+  ["get", /^\/storage\/buckets\/([^/]+)\/objects\/get$/],
+  ["content", /^\/storage\/buckets\/([^/]+)\/objects\/content$/],
+  ["delete", /^\/storage\/buckets\/([^/]+)\/objects\/delete$/],
+] as const;
 const filesUploadRoute = /^\/query\/files$/;
 const fileContentRoute = /^\/query\/files\/([^/]+)\/content$/;
 const fileMetadataRoute = /^\/query\/files\/([^/]+)$/;
@@ -129,6 +138,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
   const auth = createTestAuth(() => files.members.members);
   const fileStore = createTestFileStore();
   const databaseFileStore = createTestDatabaseFileStore();
+  const bucketStore = createTestBucketStore(() => files.members.buckets ?? [], () => files.members.grants);
 
   /**
    * Signs the request in, reads its body with decode before it looks the database up, as the OAIZ server
@@ -222,6 +232,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
   async function reset(): Promise<void> {
     fileStore.reset();
     databaseFileStore.reset();
+    bucketStore.reset();
     files = await readTestFiles(options.directory);
     const waiting: Promise<unknown>[] = [];
     for (const [id, entry] of [...open]) {
@@ -277,6 +288,49 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
         return listAppUsers(request, decodeURIComponent(usersRoute[1]));
       }
       const apiPath = path.startsWith(`${apiPrefix}/`) ? path.slice(apiPrefix.length) : null;
+      if (apiPath !== null && bucketLookupRoute.test(apiPath)) {
+        if (request.method !== "POST") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        return (
+          refuseCrossSiteBucketRequest(request) ??
+          (files.members.fileStore === false ? fileStoreNotEnabled() : bucketStore.lookup(request))
+        );
+      }
+      const bucketObjectRoute =
+        apiPath === null ? undefined : bucketObjectRoutes.find(([, route]) => route.test(apiPath));
+      const bucketObjectMatch = bucketObjectRoute === undefined || apiPath === null ? null : bucketObjectRoute[1].exec(apiPath);
+      if (bucketObjectRoute !== undefined && bucketObjectMatch) {
+        if (request.method !== "POST") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        const signedIn = auth.authenticate(request);
+        if (signedIn instanceof Response) return signedIn;
+        const crossSite = refuseCrossSiteBucketRequest(request);
+        if (crossSite !== null) return crossSite;
+        if (files.members.fileStore === false) return fileStoreNotEnabled();
+        const bucketId = decodeSegment(bucketObjectMatch[1]);
+        switch (bucketObjectRoute[0]) {
+          case "upload":
+            return bucketStore.upload(request, bucketId, signedIn.member.id);
+          case "list":
+            return bucketStore.list(request, bucketId);
+          case "get":
+            return bucketStore.get(request, bucketId);
+          case "content":
+            return bucketStore.content(request, bucketId);
+          case "delete":
+            return bucketStore.remove(request, bucketId);
+        }
+      }
       const dbFileUploadMatch = apiPath === null ? null : databaseFilesUploadRoute.exec(apiPath);
       if (dbFileUploadMatch) {
         if (request.method !== "POST") {

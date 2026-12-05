@@ -723,6 +723,42 @@ export class OaizChatApi {
 export class StorageApi {
   constructor(private readonly client: Client) {}
 
+  lookupStorageBucket(
+    ...args: Parameters<Client["lookupStorageBucket"]>
+  ): ReturnType<Client["lookupStorageBucket"]> {
+    return this.client.lookupStorageBucket(...args);
+  }
+
+  getStorageBucketObjectContent(
+    ...args: Parameters<Client["getStorageBucketObjectContent"]>
+  ): ReturnType<Client["getStorageBucketObjectContent"]> {
+    return this.client.getStorageBucketObjectContent(...args);
+  }
+
+  deleteStorageBucketObject(
+    ...args: Parameters<Client["deleteStorageBucketObject"]>
+  ): ReturnType<Client["deleteStorageBucketObject"]> {
+    return this.client.deleteStorageBucketObject(...args);
+  }
+
+  getStorageBucketObject(
+    ...args: Parameters<Client["getStorageBucketObject"]>
+  ): ReturnType<Client["getStorageBucketObject"]> {
+    return this.client.getStorageBucketObject(...args);
+  }
+
+  listStorageBucketObjects(
+    ...args: Parameters<Client["listStorageBucketObjects"]>
+  ): ReturnType<Client["listStorageBucketObjects"]> {
+    return this.client.listStorageBucketObjects(...args);
+  }
+
+  uploadStorageBucketObject(
+    ...args: Parameters<Client["uploadStorageBucketObject"]>
+  ): ReturnType<Client["uploadStorageBucketObject"]> {
+    return this.client.uploadStorageBucketObject(...args);
+  }
+
   uploadStorageDatabaseFile(
     ...args: Parameters<Client["uploadStorageDatabaseFile"]>
   ): ReturnType<Client["uploadStorageDatabaseFile"]> {
@@ -930,15 +966,21 @@ import { listOaizChatMessages as operation5_1 } from "./apis/api_oaiz_chat";
 import { listOaizChatMessagesPages as operation5_2 } from "./apis/api_oaiz_chat";
 import { iterateListOaizChatMessages as operation5_3 } from "./apis/api_oaiz_chat";
 import { sendOaizChatMessage as operation5_4 } from "./apis/api_oaiz_chat";
-import { uploadStorageDatabaseFile as operation6_0 } from "./apis/api_storage";
-import { getStorageDatabaseFile as operation6_1 } from "./apis/api_storage";
-import { getStorageDatabaseFileContent as operation6_2 } from "./apis/api_storage";
-import { callStorageDatabaseFunction as operation6_3 } from "./apis/api_storage";
-import { deleteStorageDatabaseRows as operation6_4 } from "./apis/api_storage";
-import { insertStorageDatabaseRows as operation6_5 } from "./apis/api_storage";
-import { selectStorageDatabaseRows as operation6_6 } from "./apis/api_storage";
-import { updateStorageDatabaseRows as operation6_7 } from "./apis/api_storage";
-import { upsertStorageDatabaseRows as operation6_8 } from "./apis/api_storage";
+import { lookupStorageBucket as operation6_0 } from "./apis/api_storage";
+import { getStorageBucketObjectContent as operation6_1 } from "./apis/api_storage";
+import { deleteStorageBucketObject as operation6_2 } from "./apis/api_storage";
+import { getStorageBucketObject as operation6_3 } from "./apis/api_storage";
+import { listStorageBucketObjects as operation6_4 } from "./apis/api_storage";
+import { uploadStorageBucketObject as operation6_5 } from "./apis/api_storage";
+import { uploadStorageDatabaseFile as operation6_6 } from "./apis/api_storage";
+import { getStorageDatabaseFile as operation6_7 } from "./apis/api_storage";
+import { getStorageDatabaseFileContent as operation6_8 } from "./apis/api_storage";
+import { callStorageDatabaseFunction as operation6_9 } from "./apis/api_storage";
+import { deleteStorageDatabaseRows as operation6_10 } from "./apis/api_storage";
+import { insertStorageDatabaseRows as operation6_11 } from "./apis/api_storage";
+import { selectStorageDatabaseRows as operation6_12 } from "./apis/api_storage";
+import { updateStorageDatabaseRows as operation6_13 } from "./apis/api_storage";
+import { upsertStorageDatabaseRows as operation6_14 } from "./apis/api_storage";
 import { listTools as operation7_0 } from "./apis/api_tools";
 import { getNativeTools as operation7_1 } from "./apis/api_tools";
 import { runTool as operation7_2 } from "./apis/api_tools";
@@ -971,15 +1013,21 @@ export interface Client {
   listOaizChatMessagesPages: typeof operation5_2;
   iterateListOaizChatMessages: typeof operation5_3;
   sendOaizChatMessage: typeof operation5_4;
-  uploadStorageDatabaseFile: typeof operation6_0;
-  getStorageDatabaseFile: typeof operation6_1;
-  getStorageDatabaseFileContent: typeof operation6_2;
-  callStorageDatabaseFunction: typeof operation6_3;
-  deleteStorageDatabaseRows: typeof operation6_4;
-  insertStorageDatabaseRows: typeof operation6_5;
-  selectStorageDatabaseRows: typeof operation6_6;
-  updateStorageDatabaseRows: typeof operation6_7;
-  upsertStorageDatabaseRows: typeof operation6_8;
+  lookupStorageBucket: typeof operation6_0;
+  getStorageBucketObjectContent: typeof operation6_1;
+  deleteStorageBucketObject: typeof operation6_2;
+  getStorageBucketObject: typeof operation6_3;
+  listStorageBucketObjects: typeof operation6_4;
+  uploadStorageBucketObject: typeof operation6_5;
+  uploadStorageDatabaseFile: typeof operation6_6;
+  getStorageDatabaseFile: typeof operation6_7;
+  getStorageDatabaseFileContent: typeof operation6_8;
+  callStorageDatabaseFunction: typeof operation6_9;
+  deleteStorageDatabaseRows: typeof operation6_10;
+  insertStorageDatabaseRows: typeof operation6_11;
+  selectStorageDatabaseRows: typeof operation6_12;
+  updateStorageDatabaseRows: typeof operation6_13;
+  upsertStorageDatabaseRows: typeof operation6_14;
   listTools: typeof operation7_0;
   getNativeTools: typeof operation7_1;
   runTool: typeof operation7_2;
@@ -1012,15 +1060,21 @@ Client.prototype.listOaizChatMessages = operation5_1;
 Client.prototype.listOaizChatMessagesPages = operation5_2;
 Client.prototype.iterateListOaizChatMessages = operation5_3;
 Client.prototype.sendOaizChatMessage = operation5_4;
-Client.prototype.uploadStorageDatabaseFile = operation6_0;
-Client.prototype.getStorageDatabaseFile = operation6_1;
-Client.prototype.getStorageDatabaseFileContent = operation6_2;
-Client.prototype.callStorageDatabaseFunction = operation6_3;
-Client.prototype.deleteStorageDatabaseRows = operation6_4;
-Client.prototype.insertStorageDatabaseRows = operation6_5;
-Client.prototype.selectStorageDatabaseRows = operation6_6;
-Client.prototype.updateStorageDatabaseRows = operation6_7;
-Client.prototype.upsertStorageDatabaseRows = operation6_8;
+Client.prototype.lookupStorageBucket = operation6_0;
+Client.prototype.getStorageBucketObjectContent = operation6_1;
+Client.prototype.deleteStorageBucketObject = operation6_2;
+Client.prototype.getStorageBucketObject = operation6_3;
+Client.prototype.listStorageBucketObjects = operation6_4;
+Client.prototype.uploadStorageBucketObject = operation6_5;
+Client.prototype.uploadStorageDatabaseFile = operation6_6;
+Client.prototype.getStorageDatabaseFile = operation6_7;
+Client.prototype.getStorageDatabaseFileContent = operation6_8;
+Client.prototype.callStorageDatabaseFunction = operation6_9;
+Client.prototype.deleteStorageDatabaseRows = operation6_10;
+Client.prototype.insertStorageDatabaseRows = operation6_11;
+Client.prototype.selectStorageDatabaseRows = operation6_12;
+Client.prototype.updateStorageDatabaseRows = operation6_13;
+Client.prototype.upsertStorageDatabaseRows = operation6_14;
 Client.prototype.listTools = operation7_0;
 Client.prototype.getNativeTools = operation7_1;
 Client.prototype.runTool = operation7_2;

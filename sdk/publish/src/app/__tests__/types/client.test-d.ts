@@ -2,7 +2,11 @@ import { describe, expectTypeOf, it } from "vitest";
 
 import {
   createClient,
+  type OaizAppBucketClientOptions,
   type OaizAppClient,
+  type OaizAppClientOptions,
+  type OaizAppClientWithoutDatabase,
+  type OaizBucket,
   type OaizAuth,
   type OaizClient,
   type OaizDatabaseFiles,
@@ -29,6 +33,45 @@ describe("createClient", () => {
     expectTypeOf(server.database("db-2").files).toEqualTypeOf<OaizDatabaseFiles>();
     // @ts-expect-error a key client signs nobody in
     expectTypeOf(server.auth);
+  });
+
+  it("gives an app client without a database buckets but no database methods", () => {
+    const app = createClient({ app: "app-1" });
+    expectTypeOf(app).toEqualTypeOf<OaizAppClientWithoutDatabase<any>>();
+    expectTypeOf(app.bucket("contracts")).toEqualTypeOf<OaizBucket>();
+    expectTypeOf(app.auth).toEqualTypeOf<OaizAuth>();
+    expectTypeOf(app.eventFiles).toEqualTypeOf<OaizEventFiles>();
+    // @ts-expect-error from needs a database
+    app.from("people");
+    // @ts-expect-error rpc needs a database
+    void app.rpc("count_people");
+    // @ts-expect-error files needs a database
+    expectTypeOf(app.files);
+    expectTypeOf(app.database("db-1")).toEqualTypeOf<OaizAppClient<any>>();
+    expectTypeOf(app.database("db-1").files).toEqualTypeOf<OaizDatabaseFiles>();
+  });
+
+  it("keeps an explicitly typed database options value working as before", () => {
+    const options: OaizAppClientOptions = { app: "app-1", database: "db-1" };
+    const app = createClient(options);
+    expectTypeOf(app).toEqualTypeOf<OaizAppClient<any>>();
+    expectTypeOf(app.files).toEqualTypeOf<OaizDatabaseFiles>();
+    expectTypeOf(app.from).toBeFunction();
+    expectTypeOf(app.rpc).toBeFunction();
+    // @ts-expect-error the database options require a database
+    const missing: OaizAppClientOptions = { app: "app-1" };
+    void missing;
+  });
+
+  it("gives an explicitly typed bucket-only options value no database methods", () => {
+    const options: OaizAppBucketClientOptions = { app: "app-1" };
+    const app = createClient(options);
+    expectTypeOf(app).toEqualTypeOf<OaizAppClientWithoutDatabase<any>>();
+    // @ts-expect-error from needs a database
+    app.from("people");
+    // @ts-expect-error the bucket-only options take no database
+    const withDatabase: OaizAppBucketClientOptions = { app: "app-1", database: "db-1" };
+    void withDatabase;
   });
 
   it("takes exactly one of key and app", () => {
