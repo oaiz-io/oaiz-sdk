@@ -1,5 +1,6 @@
 export type { OaizAuth, OaizAuthResponse, OaizSession, OaizUser } from "./auth";
 export { OaizBucket } from "./buckets";
+export type { BucketUploadAbortOutcome, OaizBucketUploadOptions } from "./bucket-transfer";
 export type {
   OaizBucketListOptions,
   OaizBucketListPage,

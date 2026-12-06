@@ -1,6 +1,8 @@
 import type {
   Client,
   RequestOptions,
+  GetStorageBucketObjectContentParams,
+  PutStorageBucketUploadPartParams,
   GetStorageDatabaseFileContentParams,
 } from "../client";
 import { ApiError } from "../errors";
@@ -103,12 +105,13 @@ export const lookupStorageBucket = async function (
 /**
  * Download file bucket object bytes.
  *
- * Stream the raw bytes of one object selected by live path or specific objectId inside the bucket. Serves hard download-safety headers and rejects cross-site browser requests. Requires View, Edit, or Owner access.
+ * Stream the raw bytes of one object selected by live path or specific objectId inside the bucket. A Range header with one valid "bytes=" range returns 206 with that part. An invalid, unsupported or unsatisfiable range returns 416. Serves hard download-safety headers and rejects cross-site browser requests. Requires View, Edit, or Owner access.
  */
 export const getStorageBucketObjectContent = async function (
   this: Client,
   bucketId: string,
   body: models.DtoGetStorageBucketObjectInput,
+  params?: GetStorageBucketObjectContentParams,
   options?: RequestOptions,
 ): Promise<Blob> {
   let path = `/storage/buckets/${wireEscape(String(bucketId))}/objects/content`;
@@ -121,6 +124,9 @@ export const getStorageBucketObjectContent = async function (
     ],
   ]);
   const headers: Record<string, string> = {};
+  if (params?.range !== undefined) {
+    headers["Range"] = String(params.range);
+  }
   if (selectedAuth.has("ApiKeyAuth")) {
     const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
     if (apiKey0 !== undefined) {
@@ -145,7 +151,7 @@ export const getStorageBucketObjectContent = async function (
       pathTemplate: "/storage/buckets/{bucketId}/objects/content",
       idempotent: false,
       idempotencyKeyHeader: "Idempotency-Key",
-      successStatuses: [200],
+      successStatuses: [200, 206],
     },
     options,
   );
@@ -173,6 +179,9 @@ export const getStorageBucketObjectContent = async function (
     if (res.status === 413) {
       errorBody = jsonBody as models.DtoHttpError;
     }
+    if (res.status === 416) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
     if (res.status === 429) {
       errorBody = jsonBody as models.DtoHttpError;
     }
@@ -190,7 +199,7 @@ export const getStorageBucketObjectContent = async function (
       body: errorBody,
     });
   }
-  if (res.status === 200) {
+  if (res.status === 200 || res.status === 206) {
     return await res.blob();
   }
   throw new ApiError(res.status);
@@ -854,6 +863,388 @@ export const searchStorageBucket = async function (
   }
   if (res.status === 200) {
     return await this._decodeJson<models.DtoSearchStorageBucketOutput>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * Abort an upload in parts.
+ *
+ * Release the reservation for the supplied upload token. Returns 204 for an open or already cancelled upload, 410 for an expired token, or 409 storage-bucket-upload-closed for a committed upload. A committed object stays available. Requires Edit or Owner access with the credential that started the upload.
+ */
+export const abortStorageBucketUpload = async function (
+  this: Client,
+  bucketId: string,
+  body: models.DtoAbortStorageBucketUploadInput,
+  options?: RequestOptions,
+): Promise<void> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/uploads/abort`;
+  const selectedAuth = this._selectAuthAlternative("abortStorageBucketUpload", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "abortStorageBucketUpload",
+      pathTemplate: "/storage/buckets/{bucketId}/uploads/abort",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [204],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+};
+/**
+ * Complete an upload in parts.
+ *
+ * Register the uploaded file as the object path's new version once every byte is stored. Send the original path and upload token. The stored type is sniffed from the file's first bytes. Completing the same upload again returns the committed version. A 409 complete-in-progress response allows a retry with the same token. Requires Edit or Owner access.
+ */
+export const completeStorageBucketUpload = async function (
+  this: Client,
+  bucketId: string,
+  body: models.DtoCompleteStorageBucketUploadInput,
+  options?: RequestOptions,
+): Promise<models.DtoStorageBucketObject> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/uploads/complete`;
+  const selectedAuth = this._selectAuthAlternative("completeStorageBucketUpload", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "completeStorageBucketUpload",
+      pathTemplate: "/storage/buckets/{bucketId}/uploads/complete",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [201],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 201) {
+    return await this._decodeJson<models.DtoStorageBucketObject>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * Send a part of an upload.
+ *
+ * Send one part with Content-Range and the Oaiz-Upload-Token header. The range uses bytes, names the first and last byte offsets, and ends with a slash followed by the declared size. A part holds at most 16 MiB and starts where the stored bytes end, even at an unaligned offset. Every non-final part's length is a multiple of 256 KiB. Use an asterisk in place of the offsets and omit the body to read how many bytes are stored. Requires Edit or Owner access.
+ */
+export const putStorageBucketUploadPart = async function (
+  this: Client,
+  bucketId: string,
+  body: Blob | ArrayBuffer | Uint8Array,
+  params?: PutStorageBucketUploadPartParams,
+  options?: RequestOptions,
+): Promise<models.DtoStorageBucketUploadPartOutput> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/uploads/part`;
+  const selectedAuth = this._selectAuthAlternative("putStorageBucketUploadPart", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (params?.contentRange !== undefined) {
+    headers["Content-Range"] = String(params.contentRange);
+  }
+  if (params?.oaizUploadToken !== undefined) {
+    headers["Oaiz-Upload-Token"] = String(params.oaizUploadToken);
+  }
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/octet-stream";
+  const res = await this._request(
+    "PUT",
+    path,
+    headers,
+    body,
+    {
+      operationId: "putStorageBucketUploadPart",
+      pathTemplate: "/storage/buckets/{bucketId}/uploads/part",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [200],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 200) {
+    return await this._decodeJson<models.DtoStorageBucketUploadPartOutput>(res);
+  }
+  throw new ApiError(res.status);
+};
+/**
+ * Start an upload in parts.
+ *
+ * Start uploading one file of up to 2 GiB to an object path inside the bucket. The bucket and organisation byte limits count stored bytes and unexpired reservations. An allowance covers eight open uploads per bucket, 24 across the organisation and up to 10% of the organisation byte quota. All service accounts of an organisation share one allowance. App uploads count toward the signed-in user's allowance. Exceeding an allowance returns 429 storage-bucket-upload-open-limit. Send bytes with putStorageBucketUploadPart, then register the file with completeStorageBucketUpload. Requires Edit or Owner access. The upload continues for 12 hours.
+ */
+export const startStorageBucketUpload = async function (
+  this: Client,
+  bucketId: string,
+  body: models.DtoStartStorageBucketUploadInput,
+  options?: RequestOptions,
+): Promise<models.DtoStartStorageBucketUploadOutput> {
+  let path = `/storage/buckets/${wireEscape(String(bucketId))}/uploads/start`;
+  const selectedAuth = this._selectAuthAlternative("startStorageBucketUpload", [
+    [
+      { schemeId: "BearerAuth", kind: "bearer" },
+    ],
+    [
+      { schemeId: "ApiKeyAuth", kind: "apiKey", name: "authorization" },
+    ],
+  ]);
+  const headers: Record<string, string> = {};
+  if (selectedAuth.has("ApiKeyAuth")) {
+    const apiKey0 = this._apiKey("ApiKeyAuth", "authorization");
+    if (apiKey0 !== undefined) {
+      headers["authorization"] = apiKey0;
+    }
+  }
+  if (selectedAuth.has("BearerAuth")) {
+    const bearerAuth = this._bearerAuth();
+    if (bearerAuth !== undefined) {
+      headers["Authorization"] = bearerAuth;
+    }
+  }
+  headers["Content-Type"] = "application/json";
+  const requestBody = JSON.stringify(body);
+  const res = await this._request(
+    "POST",
+    path,
+    headers,
+    requestBody,
+    {
+      operationId: "startStorageBucketUpload",
+      pathTemplate: "/storage/buckets/{bucketId}/uploads/start",
+      idempotent: false,
+      idempotencyKeyHeader: "Idempotency-Key",
+      successStatuses: [201],
+    },
+    options,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    const { rawBody, jsonBody } = await this._readErrorBody(res);
+    let errorBody: unknown = jsonBody;
+    if (res.status === 400) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 401) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 402) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 403) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 404) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 409) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 413) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 429) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 500) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    if (res.status === 503) {
+      errorBody = jsonBody as models.DtoHttpError;
+    }
+    throw new ApiError(res.status, {
+      headers: res.headers,
+      requestId: res.headers.get("x-request-id") ?? undefined,
+      rawBody,
+      jsonBody,
+      body: errorBody,
+    });
+  }
+  if (res.status === 201) {
+    return await this._decodeJson<models.DtoStartStorageBucketUploadOutput>(res);
   }
   throw new ApiError(res.status);
 };

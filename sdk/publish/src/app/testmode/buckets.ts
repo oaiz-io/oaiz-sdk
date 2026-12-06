@@ -18,6 +18,13 @@ const MAX_UNITS_PER_READ = 20;
 const MAX_UNITS = 2000;
 const MAX_REINDEX_PAGE_OBJECTS = 1000;
 const TEXT_BODY_REFUSAL = { message: "The request body is not a valid JSON object for this operation", slug: "invalid-input" };
+const MAX_LARGE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+const UPLOAD_PART_MAX_BYTES = 16 * 1024 * 1024;
+const UPLOAD_PART_ALIGNMENT = 256 * 1024;
+const UPLOAD_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const UPLOAD_TOKEN_MAX_BYTES = 4 * 1024;
+const LARGE_UPLOAD_SNIFF_WINDOW = 64 * 1024;
+const TEXT_EXTRACTION_MAX_BYTES = 50 * 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const NIL_UUID = [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-");
 const OCTET_STREAM = "application/octet-stream";
@@ -55,9 +62,34 @@ interface StoredBucketObject {
   deletedAt: string | null;
 }
 
+/** One upload in parts, held in memory under its opaque token. */
+interface PendingUpload {
+  memberId: string;
+  clientId: string | null;
+  bucketId: string;
+  objectId: string;
+  path: string;
+  size: number;
+  parts: Uint8Array[];
+  stored: number;
+  expiresAt: number;
+  completed: boolean;
+  cancelled?: boolean;
+}
+
+/** Who sends a request: the member, and the app when the request comes from an app. */
+export interface TestBucketCaller {
+  memberId: string;
+  clientId: string | null;
+}
+
 export interface TestBucketStore {
   lookup(request: Request): Promise<Response>;
   upload(request: Request, bucketId: string, actorId: string): Promise<Response>;
+  startUpload(request: Request, bucketId: string, caller: TestBucketCaller): Promise<Response>;
+  putUploadPart(request: Request, bucketId: string, caller: TestBucketCaller): Promise<Response>;
+  completeUpload(request: Request, bucketId: string, caller: TestBucketCaller): Promise<Response>;
+  abortUpload(request: Request, bucketId: string, caller: TestBucketCaller): Promise<Response>;
   list(request: Request, bucketId: string): Promise<Response>;
   get(request: Request, bucketId: string): Promise<Response>;
   content(request: Request, bucketId: string): Promise<Response>;
@@ -78,6 +110,7 @@ export function createTestBucketStore(
 ): TestBucketStore {
   const objectsById = new Map<string, StoredBucketObject>();
   const createdAtById = new Map<string, string>();
+  const uploadsByToken = new Map<string, PendingUpload>();
 
   function resolved(entry: OaizTestBucket, grants: Record<string, OaizTestGrant>): ResolvedBucket {
     const id = entry.id.toLowerCase();
@@ -285,18 +318,163 @@ export function createTestBucketStore(
     const selected = await resolveSelectedObject(request, rawBucketId);
     if (selected instanceof Response) return selected;
     const servedType = servedBucketContentType(selected.contentType);
-    return new Response(selected.bytes, {
-      status: 200,
-      headers: {
-        "content-type": servedType,
-        "content-disposition": bucketContentDisposition(downloadFilename(selected.path), servedType),
-        "cross-origin-resource-policy": "same-origin",
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; sandbox",
-        "cache-control": "private, no-store",
-        etag: selected.etag,
-      },
+    const safety = {
+      "cross-origin-resource-policy": "same-origin",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cache-control": "private, no-store",
+    };
+    const range = parseByteRange(request.headers.get("range"), selected.size);
+    if (range === "unsatisfiable") {
+      return new Response(
+        JSON.stringify({
+          message: "incorrect-input: the requested range starts past the end of the object",
+          slug: "storage-bucket-object-range-not-satisfiable",
+        }),
+        {
+          status: 416,
+          headers: { ...safety, "content-type": "application/json; charset=utf-8", "content-range": ["bytes *", selected.size].join("/") },
+        },
+      );
+    }
+    const headers: Record<string, string> = {
+      "content-type": servedType,
+      "content-disposition": bucketContentDisposition(downloadFilename(selected.path), servedType),
+      ...safety,
+      etag: selected.etag,
+      "accept-ranges": "bytes",
+    };
+    if (range === null) return new Response(selected.bytes, { status: 200, headers });
+    const last = range.offset + range.length - 1;
+    headers["content-range"] = [`bytes ${range.offset}-${last}`, selected.size].join("/");
+    return new Response(selected.bytes.slice(range.offset, last + 1), { status: 206, headers });
+  }
+
+  function uploadFor(token: string, caller: TestBucketCaller, bucketId: string): PendingUpload | Response {
+    const upload = token.length > UPLOAD_TOKEN_MAX_BYTES ? undefined : uploadsByToken.get(token);
+    if (upload === undefined || upload.memberId !== caller.memberId || upload.clientId !== caller.clientId || upload.bucketId !== bucketId) {
+      return uploadTokenInvalid();
+    }
+    if (Date.now() >= upload.expiresAt) {
+      return uploadExpired();
+    }
+    return upload;
+  }
+
+  async function startUpload(request: Request, rawBucketId: string, caller: TestBucketCaller): Promise<Response> {
+    const bucket = resolveBucketById(rawBucketId);
+    if (bucket instanceof Response) return bucket;
+    if (bucket.grant !== "edit") return editRequired();
+    const text = await readRequestText(request, 8 << 10);
+    if (text instanceof Response) return text;
+    const refusal = { message: "Provide the object path and the file size", slug: "invalid-input" };
+    const body = bindJson(text, { path: TEXT, size: INT }, refusal);
+    if (body instanceof Response) return body;
+    if (typeof body.path !== "string" || body.path === "") return json(400, refusal);
+    const normalizedPath = normalizeObjectPath(body.path);
+    if (normalizedPath instanceof Response) return normalizedPath;
+    const size = typeof body.size === "number" ? body.size : 0;
+    if (size < 1) return incorrectInput("the upload size must be at least one byte", "storage-bucket-upload-size-invalid");
+    if (size > MAX_LARGE_UPLOAD_BYTES) return typed(413, "request-entity-too-large", "File too large", "file-too-large");
+    const token = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+    const expiresAt = Math.floor((Date.now() + UPLOAD_TOKEN_TTL_MS) / 1000) * 1000;
+    uploadsByToken.set(token, {
+      memberId: caller.memberId,
+      clientId: caller.clientId,
+      bucketId: bucket.id,
+      objectId: randomUUID(),
+      path: normalizedPath,
+      size,
+      parts: [],
+      stored: 0,
+      expiresAt,
+      completed: false,
     });
+    return json(201, { uploadToken: token, partSize: UPLOAD_PART_MAX_BYTES, expiresAt: new Date(expiresAt).toISOString().replace(".000Z", "Z") });
+  }
+
+  async function putUploadPart(request: Request, rawBucketId: string, caller: TestBucketCaller): Promise<Response> {
+    const body = new Uint8Array(await request.arrayBuffer());
+    if (body.byteLength > MAX_REQUEST_BODY_BYTES) return requestTooLarge();
+    if (body.byteLength > UPLOAD_PART_MAX_BYTES) {
+      return typed(413, "request-entity-too-large", "an upload part may hold at most 16 MiB", "storage-bucket-upload-part-too-large");
+    }
+    const bucket = resolveBucketById(rawBucketId);
+    if (bucket instanceof Response) return bucket;
+    if (bucket.grant !== "edit") return editRequired();
+    const part = parseUploadContentRange(request.headers.get("content-range") ?? "", body.byteLength);
+    if (part instanceof Response) return part;
+    const upload = uploadFor(request.headers.get("oaiz-upload-token") ?? "", caller, bucket.id);
+    if (upload instanceof Response) return upload;
+    if (part.total !== upload.size) {
+      return incorrectInput("the upload's bytes do not match its declared size", "storage-bucket-upload-size-mismatch");
+    }
+    if (upload.cancelled) return uploadExpired();
+    const complete = upload.stored === upload.size;
+    if (part.status) return json(200, { nextOffset: upload.stored, complete });
+    if (complete) return typed(409, "conflict", "the upload has already received all its bytes", "storage-bucket-upload-closed");
+    if (part.first !== upload.stored) {
+      return typed(409, "conflict", "the part does not start where the stored bytes end; query the upload status", "storage-bucket-upload-offset-mismatch");
+    }
+    upload.parts.push(body);
+    upload.stored += body.byteLength;
+    return json(200, { nextOffset: upload.stored, complete: upload.stored === upload.size });
+  }
+
+  async function completeUpload(request: Request, rawBucketId: string, caller: TestBucketCaller): Promise<Response> {
+    const bucket = resolveBucketById(rawBucketId);
+    if (bucket instanceof Response) return bucket;
+    if (bucket.grant !== "edit") return editRequired();
+    const text = await readRequestText(request, 16 << 10);
+    if (text instanceof Response) return text;
+    const refusal = { message: "the upload token is not valid for this request", slug: "storage-bucket-upload-token-invalid" };
+    const body = bindJson(text, { uploadToken: TEXT, path: TEXT }, refusal);
+    if (body instanceof Response) return body;
+    if (typeof body.uploadToken !== "string" || typeof body.path !== "string") return uploadTokenInvalid();
+    const upload = uploadFor(body.uploadToken, caller, bucket.id);
+    if (upload instanceof Response) return upload;
+    if (normalizeObjectPath(body.path) !== upload.path) return uploadTokenInvalid();
+    if (upload.cancelled) return uploadExpired();
+    if (upload.completed) {
+      const registered = objectsById.get(upload.objectId);
+      if (registered !== undefined && registered.deletedAt === null) return json(201, toDto(registered));
+      return objectNotFound();
+    }
+    if (upload.stored !== upload.size) {
+      return typed(409, "conflict", "the upload is missing bytes; query the upload status", "storage-bucket-upload-incomplete");
+    }
+    const bytes = new Uint8Array(upload.size);
+    let offset = 0;
+    for (const chunk of upload.parts) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const now = new Date().toISOString();
+    const previous = currentObject(bucket.id, upload.path);
+    if (previous !== null) previous.supersededAt = now;
+    const md5 = createHash("md5").update(bytes).digest("hex");
+    const stored: StoredBucketObject = {
+      objectId: upload.objectId,
+      bucketId: bucket.id,
+      path: upload.path,
+      size: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      md5,
+      crc32c: computeCrc32c(bytes),
+      etag: `"${md5}"`,
+      contentType: sniffBucketContentType(bytes.subarray(0, LARGE_UPLOAD_SNIFF_WINDOW)),
+      textStatus: bytes.byteLength > TEXT_EXTRACTION_MAX_BYTES ? "too_large" : "pending",
+      unitCount: null,
+      createdAt: now,
+      createdBy: caller.memberId,
+      bytes,
+      supersededAt: null,
+      deletedAt: null,
+    };
+    objectsById.set(stored.objectId, stored);
+    upload.completed = true;
+    upload.parts = [];
+    return json(201, toDto(stored));
   }
 
   async function remove(request: Request, rawBucketId: string): Promise<Response> {
@@ -423,12 +601,33 @@ export function createTestBucketStore(
     });
   }
 
+  async function abortUpload(request: Request, rawBucketId: string, caller: TestBucketCaller): Promise<Response> {
+    const bucket = resolveBucketById(rawBucketId);
+    if (bucket instanceof Response) return bucket;
+    if (bucket.grant !== "edit") return editRequired();
+    const text = await readRequestText(request, 8 << 10);
+    if (text instanceof Response) return text;
+    const refusal = { message: "the upload token is not valid for this request", slug: "storage-bucket-upload-token-invalid" };
+    const body = bindJson(text, { uploadToken: TEXT }, refusal);
+    if (body instanceof Response) return body;
+    if (typeof body.uploadToken !== "string") return uploadTokenInvalid();
+    const upload = uploadFor(body.uploadToken, caller, bucket.id);
+    if (upload instanceof Response) return upload;
+    if (upload.completed) {
+      return typed(409, "conflict", "the upload is already committed", "storage-bucket-upload-closed");
+    }
+    upload.cancelled = true;
+    upload.parts = [];
+    return new Response(null, { status: 204 });
+  }
+
   function reset(): void {
     objectsById.clear();
     createdAtById.clear();
+    uploadsByToken.clear();
   }
 
-  return { lookup, upload, list, get, content, remove, search, text, reindex, reset };
+  return { lookup, upload, startUpload, putUploadPart, completeUpload, abortUpload, list, get, content, remove, search, text, reindex, reset };
 }
 
 /** The search query Core searches for: NFC, space separators and controls as spaces, trimmed, 1-512 bytes; null when invalid. */
@@ -443,6 +642,75 @@ function normalizeSearchText(raw: string): string | null {
 export function refuseCrossSiteBucketRequest(request: Request): Response | null {
   const site = (request.headers.get("sec-fetch-site") ?? "").toLowerCase();
   return ALLOWED_FETCH_SITES.has(site) ? null : json(403, { message: "cross-site request rejected", slug: "cross-site-resource-blocked" });
+}
+
+function uploadExpired(): Response {
+  return json(410, { message: "the upload has expired; start it again", slug: "storage-bucket-upload-expired" });
+}
+
+function uploadTokenInvalid(): Response {
+  return incorrectInput("the upload token is not valid for this request", "storage-bucket-upload-token-invalid");
+}
+
+function rangeNumber(text: string): number | null {
+  return /^[0-9]{1,19}$/.test(text) && fitsInt64(text) ? Number(text) : null;
+}
+
+/** Reads an upload part's Content-Range as Core does: a data span or a status query. */
+function parseUploadContentRange(
+  header: string,
+  length: number,
+): { status: boolean; first: number; last: number; total: number } | Response {
+  const invalid = (reason: string) => incorrectInput(`invalid upload Content-Range: ${reason}`, "storage-bucket-upload-range-invalid");
+  const shape = "expected a bytes range or status query with an exact total size";
+  if (!header.startsWith("bytes ")) return invalid(shape);
+  const rest = header.slice("bytes ".length);
+  const slash = rest.indexOf("/");
+  if (slash < 0) return invalid(shape);
+  const span = rest.slice(0, slash);
+  const total = rangeNumber(rest.slice(slash + 1));
+  if (total === null || total < 1) return invalid("the total must be a positive number");
+  if (span === "*") {
+    if (length !== 0) return invalid("a status query carries no body");
+    return { status: true, first: 0, last: -1, total };
+  }
+  const dash = span.indexOf("-");
+  if (dash < 0) return invalid("expected first and last byte offsets before the total size");
+  const first = rangeNumber(span.slice(0, dash));
+  const last = rangeNumber(span.slice(dash + 1));
+  if (first === null || last === null || last < first || last >= total) return invalid("the span must lie inside the total");
+  if (last - first + 1 !== length) return invalid("the span must match the Content-Length");
+  if (last + 1 !== total && length % UPLOAD_PART_ALIGNMENT !== 0) {
+    return invalid("every part but the last must be a multiple of 256 KiB");
+  }
+  return { status: false, first, last, total };
+}
+
+/** Reads one "bytes=" download range as Core does; null serves the whole object. */
+function parseByteRange(header: string | null, size: number): { offset: number; length: number } | "unsatisfiable" | null {
+  if (header === null) return null;
+  if (!header.startsWith("bytes=") || size <= 0) return "unsatisfiable";
+  const spec = header.slice("bytes=".length);
+  if (spec.includes(",")) return "unsatisfiable";
+  const dash = spec.indexOf("-");
+  if (dash < 0) return "unsatisfiable";
+  const firstText = spec.slice(0, dash);
+  const lastText = spec.slice(dash + 1);
+  if (firstText === "") {
+    const suffix = rangeNumber(lastText);
+    if (suffix === null || suffix === 0) return "unsatisfiable";
+    const length = Math.min(suffix, size);
+    return { offset: size - length, length };
+  }
+  const first = rangeNumber(firstText);
+  if (first === null || first >= size) return "unsatisfiable";
+  let last = size - 1;
+  if (lastText !== "") {
+    const parsed = rangeNumber(lastText);
+    if (parsed === null || parsed < first) return "unsatisfiable";
+    last = Math.min(parsed, size - 1);
+  }
+  return { offset: first, length: last - first + 1 };
 }
 
 function toDto(obj: StoredBucketObject) {
@@ -925,9 +1193,9 @@ export function isLosslessJsonText(bytes: Uint8Array): boolean {
 }
 
 /** Reads a request body as Core does before it looks the bucket up: bounded, and lossless as text. */
-async function readRequestText(request: Request): Promise<string | Response> {
+async function readRequestText(request: Request, limit = MAX_REQUEST_BODY_BYTES): Promise<string | Response> {
   const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > MAX_REQUEST_BODY_BYTES) return requestTooLarge();
+  if (bytes.byteLength > limit) return requestTooLarge(limit);
   if (!isLosslessJsonText(bytes)) return requestTextInvalid();
   return Buffer.from(bytes).toString("utf8");
 }
@@ -1137,8 +1405,8 @@ function incorrectInput(message: string, slug: string): Response {
   return typed(400, "incorrect-input", message, slug);
 }
 
-function requestTooLarge(): Response {
-  return typed(413, "request-entity-too-large", `request body exceeds maximum ${MAX_REQUEST_BODY_BYTES} bytes`, "request-too-large");
+function requestTooLarge(limit = MAX_REQUEST_BODY_BYTES): Response {
+  return typed(413, "request-entity-too-large", `request body exceeds maximum ${limit} bytes`, "request-too-large");
 }
 
 /** Answers a bucket route of an organisation without file buckets as Core does. */

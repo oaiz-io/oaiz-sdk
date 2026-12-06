@@ -60,6 +60,10 @@ const bucketObjectRoutes = [
   ["search", /^\/storage\/buckets\/([^/]+)\/search$/],
   ["text", /^\/storage\/buckets\/([^/]+)\/objects\/text$/],
   ["reindex", /^\/storage\/buckets\/([^/]+)\/objects\/reindex$/],
+  ["uploadStart", /^\/storage\/buckets\/([^/]+)\/uploads\/start$/],
+  ["uploadPart", /^\/storage\/buckets\/([^/]+)\/uploads\/part$/],
+  ["uploadComplete", /^\/storage\/buckets\/([^/]+)\/uploads\/complete$/],
+  ["uploadAbort", /^\/storage\/buckets\/([^/]+)\/uploads\/abort$/],
 ] as const;
 const filesUploadRoute = /^\/query\/files$/;
 const fileContentRoute = /^\/query\/files\/([^/]+)\/content$/;
@@ -309,7 +313,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
         apiPath === null ? undefined : bucketObjectRoutes.find(([, route]) => route.test(apiPath));
       const bucketObjectMatch = bucketObjectRoute === undefined || apiPath === null ? null : bucketObjectRoute[1].exec(apiPath);
       if (bucketObjectRoute !== undefined && bucketObjectMatch) {
-        if (request.method !== "POST") {
+        if (request.method !== (bucketObjectRoute[0] === "uploadPart" ? "PUT" : "POST")) {
           return new Response("404 page not found", {
             status: 404,
             headers: { "content-type": "text/plain" },
@@ -338,6 +342,14 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
             return bucketStore.text(request, bucketId);
           case "reindex":
             return bucketStore.reindex(request, bucketId);
+          case "uploadStart":
+            return bucketStore.startUpload(request, bucketId, { memberId: signedIn.member.id, clientId: signedIn.clientId ?? null });
+          case "uploadPart":
+            return bucketStore.putUploadPart(request, bucketId, { memberId: signedIn.member.id, clientId: signedIn.clientId ?? null });
+          case "uploadComplete":
+            return bucketStore.completeUpload(request, bucketId, { memberId: signedIn.member.id, clientId: signedIn.clientId ?? null });
+          case "uploadAbort":
+            return bucketStore.abortUpload(request, bucketId, { memberId: signedIn.member.id, clientId: signedIn.clientId ?? null });
         }
       }
       const dbFileUploadMatch = apiPath === null ? null : databaseFilesUploadRoute.exec(apiPath);

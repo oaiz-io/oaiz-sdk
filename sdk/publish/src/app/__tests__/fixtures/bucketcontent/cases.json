@@ -3633,6 +3633,669 @@
         "status": 403,
         "slug": "file-store-feature-not-enabled"
       }
+    },
+    {
+      "name": "upload start refuses invalid UTF-8",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "bodyBase64": "eyJwYXRoIjoiYf8uYmluIiwic2l6ZSI6NX0=",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "upload start refuses a missing path",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"size\":5}",
+      "expect": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "upload start refuses a size of the wrong type",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":\"5\"}",
+      "expect": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "upload start refuses a size beyond int64",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":9223372036854775808}",
+      "expect": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "upload start refuses a fractional size",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":1.5}",
+      "expect": {
+        "status": 400,
+        "slug": "invalid-input"
+      }
+    },
+    {
+      "name": "upload start refuses a size of zero",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":0}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-size-invalid"
+      }
+    },
+    {
+      "name": "upload start refuses a negative size",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":-1}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-size-invalid"
+      }
+    },
+    {
+      "name": "upload start refuses a missing size",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\"}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-size-invalid"
+      }
+    },
+    {
+      "name": "upload start refuses one byte over 2 GiB",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":2147483649}",
+      "expect": {
+        "status": 413,
+        "slug": "file-too-large"
+      }
+    },
+    {
+      "name": "upload start accepts 2 GiB",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"two-gib.bin\",\"size\":2147483648}",
+      "expect": {
+        "status": 201,
+        "body": {
+          "partSize": 16777216
+        }
+      }
+    },
+    {
+      "name": "upload start refuses a traversal path",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"../a.bin\",\"size\":5}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "upload start refuses the reserved prefix",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"_oaiz/a.bin\",\"size\":5}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-object-path-invalid"
+      }
+    },
+    {
+      "name": "upload start ignores an unknown field",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"unknown-field.bin\",\"size\":5,\"contentType\":\"image/png\"}",
+      "expect": {
+        "status": 201,
+        "body": {
+          "partSize": 16777216
+        }
+      }
+    },
+    {
+      "name": "upload start reads only the first JSON value",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\":\"a.bin\",\"size\":5} {}",
+      "expect": {
+        "status": 201,
+        "body": {
+          "partSize": 16777216
+        }
+      }
+    },
+    {
+      "name": "upload start to a view bucket needs edit",
+      "op": "uploadStart",
+      "bucket": "view",
+      "body": "{\"path\":\"a.bin\",\"size\":5}",
+      "expect": {
+        "status": 403,
+        "slug": "storage-bucket-edit-required"
+      }
+    },
+    {
+      "name": "upload start to a missing bucket",
+      "op": "uploadStart",
+      "bucket": "missing",
+      "body": "{\"path\":\"a.bin\",\"size\":5}",
+      "expect": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "upload start to a malformed bucket",
+      "op": "uploadStart",
+      "bucket": "malformed",
+      "body": "{\"path\":\"a.bin\",\"size\":5}",
+      "expect": {
+        "status": 400,
+        "slug": "invalid-bucket-id"
+      }
+    },
+    {
+      "name": "upload start with the flag off",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "flagOff": true,
+      "body": "{\"path\":\"a.bin\",\"size\":5}",
+      "expect": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "upload start for the parts",
+      "op": "uploadStart",
+      "bucket": "edit",
+      "body": "{\"path\": \"large/a.bin\", \"size\": 300000}",
+      "captureToken": "a",
+      "expect": {
+        "status": 201,
+        "body": {
+          "partSize": 16777216
+        }
+      }
+    },
+    {
+      "name": "upload status before any part",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 200,
+        "body": {
+          "nextOffset": 0,
+          "complete": false
+        }
+      }
+    },
+    {
+      "name": "upload part refuses a changed token",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "changed:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses a truncated token",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "truncated:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses a missing token",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses another member's token",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "as": "other",
+      "token": "$token:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses a token over 4 KiB",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses another total",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes */300001",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-size-mismatch"
+      }
+    },
+    {
+      "name": "upload part refuses a starting offset ahead of storage",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 1-262144/300000",
+      "partRepeat": [
+        "a",
+        262144
+      ],
+      "expect": {
+        "status": 409,
+        "slug": "storage-bucket-upload-offset-mismatch"
+      }
+    },
+    {
+      "name": "upload part refuses an unaligned middle end",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-999/300000",
+      "partRepeat": [
+        "a",
+        1000
+      ],
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-range-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses a span longer than its body",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-262143/300000",
+      "partRepeat": [
+        "a",
+        262143
+      ],
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-range-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses an unknown total",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-262143/*",
+      "partRepeat": [
+        "a",
+        262144
+      ],
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-range-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses a missing Content-Range",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "partRepeat": [
+        "a",
+        262144
+      ],
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-range-invalid"
+      }
+    },
+    {
+      "name": "upload part refuses one byte over 16 MiB",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-16777216/16777217",
+      "partRepeat": [
+        "a",
+        16777217
+      ],
+      "expect": {
+        "status": 413,
+        "slug": "storage-bucket-upload-part-too-large"
+      }
+    },
+    {
+      "name": "upload part to a view bucket needs edit",
+      "op": "uploadPart",
+      "bucket": "view",
+      "token": "$token:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 403,
+        "slug": "storage-bucket-edit-required"
+      }
+    },
+    {
+      "name": "upload part to a missing bucket",
+      "op": "uploadPart",
+      "bucket": "missing",
+      "token": "$token:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 404,
+        "slug": "storage-bucket-access-denied"
+      }
+    },
+    {
+      "name": "upload part with the flag off",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "flagOff": true,
+      "token": "$token:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "upload part first",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-262143/300000",
+      "partRepeat": [
+        "a",
+        262144
+      ],
+      "expect": {
+        "status": 200,
+        "body": {
+          "nextOffset": 262144,
+          "complete": false
+        }
+      }
+    },
+    {
+      "name": "upload part sent twice",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-262143/300000",
+      "partRepeat": [
+        "a",
+        262144
+      ],
+      "expect": {
+        "status": 409,
+        "slug": "storage-bucket-upload-offset-mismatch"
+      }
+    },
+    {
+      "name": "upload complete before the last part",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "token": "$token:a",
+      "expect": {
+        "status": 409,
+        "slug": "storage-bucket-upload-incomplete"
+      }
+    },
+    {
+      "name": "upload part last",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 262144-299999/300000",
+      "partRepeat": [
+        "a",
+        37856
+      ],
+      "expect": {
+        "status": 200,
+        "body": {
+          "nextOffset": 300000,
+          "complete": true
+        }
+      }
+    },
+    {
+      "name": "upload status after the last part",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes */300000",
+      "expect": {
+        "status": 200,
+        "body": {
+          "nextOffset": 300000,
+          "complete": true
+        }
+      }
+    },
+    {
+      "name": "upload part after the last",
+      "op": "uploadPart",
+      "bucket": "edit",
+      "token": "$token:a",
+      "contentRange": "bytes 0-262143/300000",
+      "partRepeat": [
+        "a",
+        262144
+      ],
+      "expect": {
+        "status": 409,
+        "slug": "storage-bucket-upload-closed"
+      }
+    },
+    {
+      "name": "upload complete refuses an empty body",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "body": "{}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload complete refuses a token of the wrong type",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "body": "{\"uploadToken\":7}",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload complete refuses invalid UTF-8",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "bodyBase64": "eyJ1cGxvYWRUb2tlbiI6Iv8ifQ==",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-request-text-invalid"
+      }
+    },
+    {
+      "name": "upload complete refuses a changed token",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "token": "changed:a",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload complete refuses another member's token",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "as": "other",
+      "token": "$token:a",
+      "expect": {
+        "status": 400,
+        "slug": "storage-bucket-upload-token-invalid"
+      }
+    },
+    {
+      "name": "upload complete on a view bucket needs edit",
+      "op": "uploadComplete",
+      "bucket": "view",
+      "token": "$token:a",
+      "expect": {
+        "status": 403,
+        "slug": "storage-bucket-edit-required"
+      }
+    },
+    {
+      "name": "upload complete with the flag off",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "flagOff": true,
+      "token": "$token:a",
+      "expect": {
+        "status": 403,
+        "slug": "file-store-feature-not-enabled"
+      }
+    },
+    {
+      "name": "upload complete",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "token": "$token:a",
+      "capture": "large",
+      "expect": {
+        "status": 201,
+        "object": {
+          "bucketId": "$edit",
+          "path": "large/a.bin",
+          "size": 300000,
+          "contentType": "text/plain",
+          "textStatus": "pending",
+          "unitCount": null
+        }
+      }
+    },
+    {
+      "name": "upload complete again answers the version",
+      "op": "uploadComplete",
+      "bucket": "edit",
+      "token": "$token:a",
+      "expect": {
+        "status": 201,
+        "object": {
+          "bucketId": "$edit",
+          "path": "large/a.bin",
+          "size": 300000
+        }
+      }
+    },
+    {
+      "name": "download a range",
+      "op": "content",
+      "bucket": "edit",
+      "body": "{\"objectId\":\"$obj:large:canonical\"}",
+      "range": "bytes=0-9",
+      "expect": {
+        "status": 206,
+        "headers": {
+          "Content-Range": "bytes 0-9/300000",
+          "Accept-Ranges": "bytes",
+          "Content-Type": "text/plain",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, no-store",
+          "Cross-Origin-Resource-Policy": "same-origin"
+        },
+        "contentBase64": "YWFhYWFhYWFhYQ=="
+      }
+    },
+    {
+      "name": "download a suffix range",
+      "op": "content",
+      "bucket": "edit",
+      "body": "{\"objectId\":\"$obj:large:canonical\"}",
+      "range": "bytes=-3",
+      "expect": {
+        "status": 206,
+        "headers": {
+          "Content-Range": "bytes 299997-299999/300000"
+        },
+        "contentBase64": "YWFh"
+      }
+    },
+    {
+      "name": "download a range past the end",
+      "op": "content",
+      "bucket": "edit",
+      "body": "{\"objectId\":\"$obj:large:canonical\"}",
+      "range": "bytes=300000-",
+      "expect": {
+        "status": 416,
+        "slug": "storage-bucket-object-range-not-satisfiable",
+        "headers": {
+          "Content-Range": "bytes */300000",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, no-store",
+          "Cross-Origin-Resource-Policy": "same-origin"
+        }
+      }
+    },
+    {
+      "name": "download several ranges is refused",
+      "op": "content",
+      "bucket": "edit",
+      "body": "{\"objectId\":\"$obj:large:canonical\"}",
+      "range": "bytes=0-1,4-5",
+      "expect": {
+        "status": 416,
+        "slug": "storage-bucket-object-range-not-satisfiable",
+        "headers": {
+          "Content-Range": "bytes */300000"
+        }
+      }
     }
   ]
 }

@@ -777,6 +777,30 @@ export class StorageApi {
     return this.client.searchStorageBucket(...args);
   }
 
+  abortStorageBucketUpload(
+    ...args: Parameters<Client["abortStorageBucketUpload"]>
+  ): ReturnType<Client["abortStorageBucketUpload"]> {
+    return this.client.abortStorageBucketUpload(...args);
+  }
+
+  completeStorageBucketUpload(
+    ...args: Parameters<Client["completeStorageBucketUpload"]>
+  ): ReturnType<Client["completeStorageBucketUpload"]> {
+    return this.client.completeStorageBucketUpload(...args);
+  }
+
+  putStorageBucketUploadPart(
+    ...args: Parameters<Client["putStorageBucketUploadPart"]>
+  ): ReturnType<Client["putStorageBucketUploadPart"]> {
+    return this.client.putStorageBucketUploadPart(...args);
+  }
+
+  startStorageBucketUpload(
+    ...args: Parameters<Client["startStorageBucketUpload"]>
+  ): ReturnType<Client["startStorageBucketUpload"]> {
+    return this.client.startStorageBucketUpload(...args);
+  }
+
   uploadStorageDatabaseFile(
     ...args: Parameters<Client["uploadStorageDatabaseFile"]>
   ): ReturnType<Client["uploadStorageDatabaseFile"]> {
@@ -951,6 +975,15 @@ export type GetQueryFileContentParams = {
   executionUuid?: string;
 };
 
+export type GetStorageBucketObjectContentParams = {
+  range?: string;
+};
+
+export type PutStorageBucketUploadPartParams = {
+  contentRange?: string;
+  oaizUploadToken?: string;
+};
+
 export type GetStorageDatabaseFileContentParams = {
   size?: number;
   token?: string;
@@ -993,15 +1026,19 @@ import { reindexStorageBucketObjects as operation6_5 } from "./apis/api_storage"
 import { getStorageBucketObjectText as operation6_6 } from "./apis/api_storage";
 import { uploadStorageBucketObject as operation6_7 } from "./apis/api_storage";
 import { searchStorageBucket as operation6_8 } from "./apis/api_storage";
-import { uploadStorageDatabaseFile as operation6_9 } from "./apis/api_storage";
-import { getStorageDatabaseFile as operation6_10 } from "./apis/api_storage";
-import { getStorageDatabaseFileContent as operation6_11 } from "./apis/api_storage";
-import { callStorageDatabaseFunction as operation6_12 } from "./apis/api_storage";
-import { deleteStorageDatabaseRows as operation6_13 } from "./apis/api_storage";
-import { insertStorageDatabaseRows as operation6_14 } from "./apis/api_storage";
-import { selectStorageDatabaseRows as operation6_15 } from "./apis/api_storage";
-import { updateStorageDatabaseRows as operation6_16 } from "./apis/api_storage";
-import { upsertStorageDatabaseRows as operation6_17 } from "./apis/api_storage";
+import { abortStorageBucketUpload as operation6_9 } from "./apis/api_storage";
+import { completeStorageBucketUpload as operation6_10 } from "./apis/api_storage";
+import { putStorageBucketUploadPart as operation6_11 } from "./apis/api_storage";
+import { startStorageBucketUpload as operation6_12 } from "./apis/api_storage";
+import { uploadStorageDatabaseFile as operation6_13 } from "./apis/api_storage";
+import { getStorageDatabaseFile as operation6_14 } from "./apis/api_storage";
+import { getStorageDatabaseFileContent as operation6_15 } from "./apis/api_storage";
+import { callStorageDatabaseFunction as operation6_16 } from "./apis/api_storage";
+import { deleteStorageDatabaseRows as operation6_17 } from "./apis/api_storage";
+import { insertStorageDatabaseRows as operation6_18 } from "./apis/api_storage";
+import { selectStorageDatabaseRows as operation6_19 } from "./apis/api_storage";
+import { updateStorageDatabaseRows as operation6_20 } from "./apis/api_storage";
+import { upsertStorageDatabaseRows as operation6_21 } from "./apis/api_storage";
 import { listTools as operation7_0 } from "./apis/api_tools";
 import { getNativeTools as operation7_1 } from "./apis/api_tools";
 import { runTool as operation7_2 } from "./apis/api_tools";
@@ -1043,15 +1080,19 @@ export interface Client {
   getStorageBucketObjectText: typeof operation6_6;
   uploadStorageBucketObject: typeof operation6_7;
   searchStorageBucket: typeof operation6_8;
-  uploadStorageDatabaseFile: typeof operation6_9;
-  getStorageDatabaseFile: typeof operation6_10;
-  getStorageDatabaseFileContent: typeof operation6_11;
-  callStorageDatabaseFunction: typeof operation6_12;
-  deleteStorageDatabaseRows: typeof operation6_13;
-  insertStorageDatabaseRows: typeof operation6_14;
-  selectStorageDatabaseRows: typeof operation6_15;
-  updateStorageDatabaseRows: typeof operation6_16;
-  upsertStorageDatabaseRows: typeof operation6_17;
+  abortStorageBucketUpload: typeof operation6_9;
+  completeStorageBucketUpload: typeof operation6_10;
+  putStorageBucketUploadPart: typeof operation6_11;
+  startStorageBucketUpload: typeof operation6_12;
+  uploadStorageDatabaseFile: typeof operation6_13;
+  getStorageDatabaseFile: typeof operation6_14;
+  getStorageDatabaseFileContent: typeof operation6_15;
+  callStorageDatabaseFunction: typeof operation6_16;
+  deleteStorageDatabaseRows: typeof operation6_17;
+  insertStorageDatabaseRows: typeof operation6_18;
+  selectStorageDatabaseRows: typeof operation6_19;
+  updateStorageDatabaseRows: typeof operation6_20;
+  upsertStorageDatabaseRows: typeof operation6_21;
   listTools: typeof operation7_0;
   getNativeTools: typeof operation7_1;
   runTool: typeof operation7_2;
@@ -1093,15 +1134,19 @@ Client.prototype.reindexStorageBucketObjects = operation6_5;
 Client.prototype.getStorageBucketObjectText = operation6_6;
 Client.prototype.uploadStorageBucketObject = operation6_7;
 Client.prototype.searchStorageBucket = operation6_8;
-Client.prototype.uploadStorageDatabaseFile = operation6_9;
-Client.prototype.getStorageDatabaseFile = operation6_10;
-Client.prototype.getStorageDatabaseFileContent = operation6_11;
-Client.prototype.callStorageDatabaseFunction = operation6_12;
-Client.prototype.deleteStorageDatabaseRows = operation6_13;
-Client.prototype.insertStorageDatabaseRows = operation6_14;
-Client.prototype.selectStorageDatabaseRows = operation6_15;
-Client.prototype.updateStorageDatabaseRows = operation6_16;
-Client.prototype.upsertStorageDatabaseRows = operation6_17;
+Client.prototype.abortStorageBucketUpload = operation6_9;
+Client.prototype.completeStorageBucketUpload = operation6_10;
+Client.prototype.putStorageBucketUploadPart = operation6_11;
+Client.prototype.startStorageBucketUpload = operation6_12;
+Client.prototype.uploadStorageDatabaseFile = operation6_13;
+Client.prototype.getStorageDatabaseFile = operation6_14;
+Client.prototype.getStorageDatabaseFileContent = operation6_15;
+Client.prototype.callStorageDatabaseFunction = operation6_16;
+Client.prototype.deleteStorageDatabaseRows = operation6_17;
+Client.prototype.insertStorageDatabaseRows = operation6_18;
+Client.prototype.selectStorageDatabaseRows = operation6_19;
+Client.prototype.updateStorageDatabaseRows = operation6_20;
+Client.prototype.upsertStorageDatabaseRows = operation6_21;
 Client.prototype.listTools = operation7_0;
 Client.prototype.getNativeTools = operation7_1;
 Client.prototype.runTool = operation7_2;

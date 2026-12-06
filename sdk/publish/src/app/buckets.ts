@@ -9,13 +9,20 @@ import type {
   DtoStorageBucketObjectText,
   DtoStorageBucketSearchHit,
 } from "../models";
-import { isRenewableAuthSlug } from "./auth";
 import type {
   OaizFileReadOptions,
   OaizFilesTransportOptions,
-  OaizFileUploadOptions,
 } from "./event-files";
-import { sendRaw, sendRawUpload } from "./raw-request";
+import {
+  BUCKET_SINGLE_UPLOAD_MAX_BYTES,
+  type BucketTransferContext,
+  type BucketUploadAbortOutcome,
+  type OaizBucketUploadOptions,
+  abortBucketUpload,
+  downloadBucketObjectInRanges,
+  uploadBucketFileInParts,
+} from "./bucket-transfer";
+import { sendRawUpload } from "./raw-request";
 import { failure, failureFrom, failureFromBody, type OaizResponse } from "./response";
 
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -159,16 +166,21 @@ export class OaizBucket {
   }
 
   /**
-   * Uploads one file (at most 30 MiB) to `path` inside this bucket. Replacing an existing path
-   * creates a new immutable version and supersedes the previous one. Never throws.
+   * Uploads one file (at most 2 GiB) to `path` inside this bucket. A file over 30 MiB is sent in
+   * parts that resume after a network break; `onProgress` reports the bytes the server holds.
+   * Replacing an existing path creates a new immutable version and supersedes the previous one.
+   * If completion is unconfirmed, check the destination object before retrying. Never throws.
    */
   async upload(
     path: string,
     file: Blob,
-    options?: OaizFileUploadOptions,
+    options?: OaizBucketUploadOptions,
   ): Promise<OaizResponse<OaizBucketObject>> {
     const resolved = await this.resolveBucketId(options?.signal);
     if (resolved.error !== null) return resolved;
+    if (file.size > BUCKET_SINGLE_UPLOAD_MAX_BYTES) {
+      return uploadBucketFileInParts(this.transferContext(resolved.data), path, file, options, parseBucketObject);
+    }
 
     try {
       const form = new FormData();
@@ -202,6 +214,13 @@ export class OaizBucket {
     } catch (cause) {
       return failureFrom(cause);
     }
+  }
+
+  /** Releases an upload started with this credential. A `committed` result means the file stays in the bucket. */
+  async abortUpload(uploadToken: string, options?: { signal?: AbortSignal }): Promise<OaizResponse<BucketUploadAbortOutcome>> {
+    const resolved = await this.resolveBucketId(options?.signal);
+    if (resolved.error !== null) return resolved;
+    return abortBucketUpload(this.transferContext(resolved.data), uploadToken, options?.signal);
   }
 
   /**
@@ -253,7 +272,7 @@ export class OaizBucket {
 
   /**
    * Downloads the raw bytes of one object selected by live `path` or specific version `objectId`
-   * as a `Blob`. Never throws.
+   * as a `Blob`, in 32 MiB ranges of one version. Never throws.
    */
   async download(
     pathOrObjectId: OaizBucketObjectSelector,
@@ -261,59 +280,16 @@ export class OaizBucket {
   ): Promise<OaizResponse<Blob>> {
     const resolved = await this.resolveBucketId(options?.signal);
     if (resolved.error !== null) return resolved;
-
-    const selector = toObjectSelector(pathOrObjectId);
-    const sendOnce = () =>
-      sendRaw(
-        this.url,
-        { operation: "getStorageBucketObjectContent", params: { bucketId: resolved.data } },
-        {
-          headers: this.headers(),
-          body: selector,
-          signal: options?.signal,
-          credentials: this.transport.withCredentials ? "include" : undefined,
-        },
-        this.transport.send,
-      );
-
-    try {
-      let response = await sendOnce();
-      if (!response.ok) {
-        const refusal = await response.json().catch(() => undefined);
-        if (
-          response.status === 401 &&
-          this.transport.renew &&
-          isRenewableAuthSlug(extractErrorSlug(refusal)) &&
-          (await this.transport.renew())
-        ) {
-          response = await sendOnce();
-          if (!response.ok) {
-            const retryRefusal = await response.json().catch(() => undefined);
-            return failureFromBody(
-              response.status,
-              response.statusText || `HTTP ${response.status}`,
-              retryRefusal,
-            );
-          }
-        } else {
-          return failureFromBody(
-            response.status,
-            response.statusText || `HTTP ${response.status}`,
-            refusal,
-          );
-        }
-      }
-      const bytes = await response.arrayBuffer();
-      const contentType = response.headers.get("content-type") ?? "application/octet-stream";
-      return {
-        data: new Blob([bytes], { type: contentType }),
-        error: null,
-        count: null,
-        status: response.status,
-      };
-    } catch (cause) {
-      return failureFrom(cause);
-    }
+    return downloadBucketObjectInRanges(
+      this.transferContext(resolved.data),
+      toObjectSelector(pathOrObjectId),
+      async (path) => {
+        const found = await this.get({ path }, { signal: options?.signal });
+        if (found.error !== null) return found;
+        return { data: { objectId: found.data.objectId, etag: found.data.etag }, error: null, count: null, status: 200 };
+      },
+      options?.signal,
+    );
   }
 
   /**
@@ -417,6 +393,10 @@ export class OaizBucket {
     } catch (cause) {
       return failureFrom(cause);
     }
+  }
+
+  private transferContext(bucketId: string): BucketTransferContext {
+    return { url: this.url, bucketId, headers: this.headers, transport: this.transport };
   }
 
   private async resolveBucketId(signal?: AbortSignal): Promise<OaizResponse<string>> {
@@ -538,10 +518,4 @@ function parseJsonSafe(text: string): unknown {
   } catch {
     return undefined;
   }
-}
-
-function extractErrorSlug(body: unknown): string | undefined {
-  if (typeof body !== "object" || body === null) return undefined;
-  const slug = (body as { slug?: unknown }).slug;
-  return typeof slug === "string" ? slug : undefined;
 }

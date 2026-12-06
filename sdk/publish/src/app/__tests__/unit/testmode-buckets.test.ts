@@ -17,6 +17,7 @@ import { createTestServer, type OaizTestServer } from "../../testmode/server";
 const APP_ID = "7e570000-0000-4000-8000-0000000000a1";
 const DB_ID = "7e570000-0000-4000-8000-0000000000d1";
 const ALICE_ID = "7e570000-0000-4000-8000-000000000001";
+const BOB_ID = "7e570000-0000-4000-8000-000000000002";
 const CONTRACTS_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b1";
 const OTHER_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b2";
 const READONLY_BUCKET_ID = "7e570000-0000-4000-8000-0000000000b3";
@@ -25,7 +26,7 @@ const NIL_UUID = [8, 4, 4, 4, 12].map((length) => "0".repeat(length)).join("-");
 
 interface RequestCase {
   name: string;
-  op: "lookup" | "upload" | "list" | "get" | "content" | "delete";
+  op: "lookup" | "upload" | "list" | "get" | "content" | "delete" | "uploadStart" | "uploadPart" | "uploadComplete";
   bucket: "edit" | "view" | "missing" | "malformed" | "compact" | "upper";
   flagOff?: boolean;
   body?: string;
@@ -33,6 +34,15 @@ interface RequestCase {
   padTo?: number;
   upload?: { path?: string; pathBase64?: string; noFile?: boolean; content?: string; contentRepeat?: [string, number] };
   capture?: string;
+  /** Sends the request as a second member with Edit on the bucket. */
+  as?: "other";
+  /** An upload token: "$token:name", "changed:name", "truncated:name", or literal text. */
+  token?: string;
+  captureToken?: string;
+  contentRange?: string;
+  /** A part body: a string repeated a number of times. */
+  partRepeat?: [string, number];
+  range?: string;
   expect: {
     status: number;
     slug?: string;
@@ -67,7 +77,10 @@ describe("testmode file buckets parity with Core", () => {
       join(dir, "members.json"),
       JSON.stringify({
         teams: [],
-        members: [{ id: ALICE_ID, name: "Alice", email: "alice@example.test" }],
+        members: [
+          { id: ALICE_ID, name: "Alice", email: "alice@example.test" },
+          { id: BOB_ID, name: "Bob", email: "bob@example.test" },
+        ],
         grants: {},
         buckets: [
           { id: CONTRACTS_BUCKET_ID, name: "contracts", grant: "edit" },
@@ -93,6 +106,71 @@ describe("testmode file buckets parity with Core", () => {
     vi.unstubAllGlobals();
     await server.close();
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("uploads a file over 30 MiB in parts and downloads it identical in ranges", async () => {
+    const client = createClient({ app: APP_ID, database: DB_ID });
+    const bucket = client.bucket("contracts");
+    const content = new Uint8Array(40 * 1024 * 1024);
+    for (let i = 0; i < content.length; i += 997) content[i] = (i / 997) % 251;
+    const progress: number[] = [];
+    const up = await bucket.upload("large/scan.bin", new Blob([content]), { onProgress: (p) => progress.push(p.loaded) });
+    expect(up.error).toBeNull();
+    expect(up.data?.size).toBe(content.length);
+    expect(progress.at(-1)).toBe(content.length);
+    const down = await bucket.download("large/scan.bin");
+    expect(down.error).toBeNull();
+    const bytes = Buffer.from(await down.data!.arrayBuffer());
+    expect(Buffer.compare(bytes, Buffer.from(content))).toBe(0);
+  });
+
+  it("refuses an upload token twelve hours after its start", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-05T00:00:00Z"));
+      const started = await fetch(`/__oaiz/api/storage/buckets/${CONTRACTS_BUCKET_ID}/uploads/start`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-oaiz-request": "1" },
+        body: JSON.stringify({ path: "late.bin", size: 5 }),
+      });
+      expect(started.status).toBe(201);
+      const { uploadToken, expiresAt } = (await started.json()) as { uploadToken: string; expiresAt: string };
+      expect(expiresAt).toBe("2026-12-05T12:00:00Z");
+      const status = () =>
+        fetch(`/__oaiz/api/storage/buckets/${CONTRACTS_BUCKET_ID}/uploads/part`, {
+          method: "PUT",
+          headers: { "content-range": "bytes */5", "oaiz-upload-token": uploadToken, "x-oaiz-request": "1" },
+        });
+      vi.setSystemTime(new Date("2026-12-05T11:59:59Z"));
+      expect((await status()).status).toBe(200);
+      vi.setSystemTime(new Date("2026-12-05T12:00:00Z"));
+      const expired = await status();
+      expect(expired.status).toBe(410);
+      expect(((await expired.json()) as { slug: string }).slug).toBe("storage-bucket-upload-expired");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a test upload idempotently and refuses subsequent status and completion", async () => {
+    const base = `/__oaiz/api/storage/buckets/${CONTRACTS_BUCKET_ID}/uploads`;
+    const post = (route: string, body: unknown) => fetch(`${base}/${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-oaiz-request": "1" },
+      body: JSON.stringify(body),
+    });
+    const started = await post("start", { path: "cancel.txt", size: 5 });
+    expect(started.status).toBe(201);
+    const { uploadToken } = (await started.json()) as { uploadToken: string };
+    const bucket = createClient({ app: APP_ID, database: DB_ID }).bucket("contracts");
+    expect((await bucket.abortUpload(uploadToken)).status).toBe(204);
+    expect((await bucket.abortUpload(uploadToken)).status).toBe(204);
+    const status = await fetch(`${base}/part`, {
+      method: "PUT",
+      headers: { "content-range": "bytes */5", "oaiz-upload-token": uploadToken, "x-oaiz-request": "1" },
+    });
+    expect(status.status).toBe(410);
+    expect((await post("complete", { uploadToken, path: "cancel.txt" })).status).toBe(410);
   });
 
   it("matches Core for upload, NFC normalization, versioning, UTF-8 listing, get, download, and remove", async () => {
@@ -346,7 +424,10 @@ describe("testmode file buckets answer Core's request contract", () => {
       join(dir, "members.json"),
       JSON.stringify({
         teams: [],
-        members: [{ id: ALICE_ID, name: "Alice", email: "alice@example.test" }],
+        members: [
+          { id: ALICE_ID, name: "Alice", email: "alice@example.test" },
+          { id: BOB_ID, name: "Bob", email: "bob@example.test" },
+        ],
         grants: {},
         buckets: [
           { id: CONTRACTS_BUCKET_ID, name: "contracts", grant: "edit" },
@@ -423,15 +504,48 @@ describe("testmode file buckets answer Core's request contract", () => {
     servers.off = await startServer(false);
     const placeholders: Record<string, string> = { $edit: CONTRACTS_BUCKET_ID, $view: VIEW_BUCKET_ID };
     const captured: Record<string, string> = {};
+    const tokens: Record<string, string> = {};
+    const tokenFor = (name: string, value: string | undefined): string => {
+      if (value === undefined) return "";
+      const match = /^(\$token|changed|truncated):([a-z0-9]+)$/.exec(value);
+      if (match === null) return value;
+      const token = tokens[match[2]];
+      if (token === undefined) throw new Error(`${name}: no token captured as ${match[2]}`);
+      if (match[1] === "changed") {
+        const middle = Math.floor(token.length / 2);
+        return token.slice(0, middle) + (token[middle] === "A" ? "B" : "A") + token.slice(middle + 1);
+      }
+      return match[1] === "truncated" ? token.slice(0, token.length - 8) : token;
+    };
+    const routes: Record<RequestCase["op"], string> = {
+      lookup: "",
+      upload: "objects/upload",
+      list: "objects/list",
+      get: "objects/get",
+      content: "objects/content",
+      delete: "objects/delete",
+      uploadStart: "uploads/start",
+      uploadPart: "uploads/part",
+      uploadComplete: "uploads/complete",
+    };
     for (const tc of contentCases.requests) {
       const server = tc.flagOff === true ? servers.off : servers.on;
-      const path = tc.op === "lookup" ? "/storage/buckets/lookup" : `/storage/buckets/${bucketSegment(tc.bucket)}/objects/${tc.op}`;
+      const path = tc.op === "lookup" ? "/storage/buckets/lookup" : `/storage/buckets/${bucketSegment(tc.bucket)}/${routes[tc.op]}`;
       let body: Buffer;
       let contentType = "application/json";
+      const headers: Record<string, string> = {};
       if (tc.upload !== undefined) {
         ({ body, contentType } = uploadBody(tc.upload));
+      } else if (tc.op === "uploadPart") {
+        body = tc.partRepeat === undefined ? Buffer.alloc(0) : Buffer.from(tc.partRepeat[0].repeat(tc.partRepeat[1]), "latin1");
+        contentType = "application/octet-stream";
+        if (tc.contentRange !== undefined) headers["content-range"] = tc.contentRange;
+        const token = tokenFor(tc.name, tc.token);
+        if (token !== "") headers["oaiz-upload-token"] = token;
       } else if (tc.bodyBase64 !== undefined) {
         body = Buffer.from(tc.bodyBase64, "base64");
+      } else if (tc.op === "uploadComplete" && tc.body === undefined) {
+        body = Buffer.from(JSON.stringify({ uploadToken: tokenFor(tc.name, tc.token), path: "large/a.bin" }), "utf8");
       } else {
         const text = (tc.body ?? "").replace(/\$obj:([a-z0-9]+):([a-z]+)/g, (_, name: string, form: string) => {
           const id = captured[name];
@@ -441,15 +555,17 @@ describe("testmode file buckets answer Core's request contract", () => {
         body = Buffer.from(text.replaceAll("$nil", NIL_UUID), "utf8");
       }
       if (tc.padTo !== undefined && tc.padTo > body.length) body = Buffer.concat([body, Buffer.alloc(tc.padTo - body.length, " ")]);
+      if (tc.range !== undefined) headers.range = tc.range;
 
       const response = await server!.handle(
         new Request(`${ORIGIN}/__oaiz/api${path}`, {
-          method: "POST",
+          method: tc.op === "uploadPart" ? "PUT" : "POST",
           headers: {
             "content-type": contentType,
             "x-oaiz-request": "1",
             "sec-fetch-site": "same-origin",
-            cookie: server!.sessionCookie(ALICE_ID, APP_ID),
+            cookie: server!.sessionCookie(tc.as === "other" ? BOB_ID : ALICE_ID, APP_ID),
+            ...headers,
           },
           body: new Uint8Array(body),
         }),
@@ -470,12 +586,13 @@ describe("testmode file buckets answer Core's request contract", () => {
         expect(answer.isTruncated, tc.name).toBe(tc.expect.list.isTruncated);
       }
       for (const [name, value] of Object.entries(tc.expect.headers ?? {})) {
-        expect(response.headers.get(name), `${tc.name}: ${name}`).toBe(value);
+        expect(response.headers.get(name) ?? "", `${tc.name}: ${name}`).toBe(value);
       }
       if (tc.expect.contentBase64 !== undefined) {
         expect(raw.equals(Buffer.from(tc.expect.contentBase64, "base64")), `${tc.name}: content`).toBe(true);
       }
       if (tc.capture !== undefined) captured[tc.capture] = answer.objectId as string;
+      if (tc.captureToken !== undefined) tokens[tc.captureToken] = answer.uploadToken as string;
     }
     expect(contentCases.requests.length).toBeGreaterThan(100);
   }, 60_000);

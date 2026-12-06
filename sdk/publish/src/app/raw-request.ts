@@ -2,8 +2,8 @@ import { isRenewableAuthSlug } from "./auth";
 
 /**
  * The operations the app client sends directly instead of through the generated client: streams,
- * whose body the generated client buffers, a keepalive request, file uploads that report progress
- * through XHR, and file content that stays a Blob.
+ * whose body the generated client buffers, a keepalive request, file uploads and upload parts that
+ * report progress through XHR, and file content that stays a Blob.
  */
 export const rawOperations = {
   createWorkflowRunStream: { method: "POST", path: "/ingest/workflows/{workflowUuid}/runs/stream" },
@@ -21,6 +21,10 @@ export const rawOperations = {
   getStorageDatabaseFileContent: { method: "GET", path: "/storage/databases/{id}/files/{fileId}/content" },
   uploadStorageBucketObject: { method: "POST", path: "/storage/buckets/{bucketId}/objects/upload" },
   getStorageBucketObjectContent: { method: "POST", path: "/storage/buckets/{bucketId}/objects/content" },
+  startStorageBucketUpload: { method: "POST", path: "/storage/buckets/{bucketId}/uploads/start" },
+  putStorageBucketUploadPart: { method: "PUT", path: "/storage/buckets/{bucketId}/uploads/part" },
+  completeStorageBucketUpload: { method: "POST", path: "/storage/buckets/{bucketId}/uploads/complete" },
+  abortStorageBucketUpload: { method: "POST", path: "/storage/buckets/{bucketId}/uploads/abort" },
 } as const;
 
 type RawOperations = typeof rawOperations;
@@ -48,7 +52,8 @@ export interface RawRequestInit {
 
 export interface RawUploadInit {
   headers: Record<string, string>;
-  body: FormData;
+  /** A multipart form, or the raw bytes of one upload part. */
+  body: FormData | Blob;
   signal?: AbortSignal;
   onProgress?: (progress: { loaded: number; total: number }) => void;
   /** Sends host session cookies and omits any Authorization header (app client). */
@@ -77,8 +82,8 @@ function rawRequestUrl(url: string, request: RawRequest): string {
 }
 
 /**
- * Sends one raw request to the API at `url` with `send`. Encodes non-FormData bodies as JSON;
- * passes `FormData` through without setting a JSON Content-Type header.
+ * Sends one raw request to the API at `url` with `send`. Encodes other bodies as JSON; passes
+ * `FormData` and `Blob` bodies through without setting a JSON Content-Type header.
  */
 export function sendRaw(
   url: string,
@@ -89,11 +94,19 @@ export function sendRaw(
   const { method } = rawOperations[request.operation];
   const headers = { ...init.headers };
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
-  if (init.body !== undefined && !isFormData) headers["Content-Type"] = "application/json";
+  const isBlob = typeof Blob !== "undefined" && init.body instanceof Blob;
+  if (init.body !== undefined && !isFormData && !isBlob) headers["Content-Type"] = "application/json";
   return send(rawRequestUrl(url, request), {
     method,
     headers,
-    body: init.body === undefined ? undefined : isFormData ? (init.body as FormData) : JSON.stringify(init.body),
+    body:
+      init.body === undefined
+        ? undefined
+        : isFormData
+          ? (init.body as FormData)
+          : isBlob
+            ? (init.body as Blob)
+            : JSON.stringify(init.body),
     signal: init.signal,
     keepalive: init.keepalive,
     credentials: init.credentials,
@@ -101,7 +114,7 @@ export function sendRaw(
 }
 
 /**
- * Sends a multipart upload for a raw operation. Uses XMLHttpRequest in a browser so upload
+ * Sends a multipart upload or one upload part for a raw operation. Uses XMLHttpRequest in a browser so upload
  * progress is reported, and falls back to `sendRaw` elsewhere. On an app client, a 401 with a
  * renewable session slug renews once via `init.renew` and resends once.
  */
