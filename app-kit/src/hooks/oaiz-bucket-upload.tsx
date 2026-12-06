@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 
 /** Largest file one bucket upload accepts; the client sends a file over its single-request limit in parts. */
 export const BUCKET_UPLOAD_MAX_FILE_BYTES = 2048 * 1024 * 1024;
 export const BUCKET_UPLOAD_CONCURRENCY = 3;
+export const BUCKET_STATUS_CONCURRENCY = 4;
+const STATUS_PAGE_SIZE = 1000;
 /** Text statuses that OAIZ still changes on its own; every other status is final until a re-index. */
 export const UNSETTLED_TEXT_STATUSES: readonly string[] = [
   'pending',
@@ -18,6 +20,7 @@ export type BucketObject = {
   etag: string;
   contentType: string;
   textStatus: string;
+  textReason?: string;
   unitCount: number | null;
 };
 
@@ -46,6 +49,15 @@ export interface BucketUploadClient {
     file: Blob,
     options?: BucketUploadRequestOptions,
   ): Promise<BucketUploadResponse>;
+  list?(options: {
+    prefix: string;
+    limit: number;
+    continuationToken?: string;
+    signal?: AbortSignal;
+  }): Promise<
+    | { data: { items: BucketObject[]; nextContinuationToken?: string }; error: null }
+    | { data: null; error: { code: string; message: string } }
+  >;
   get(
     selector: { objectId: string },
     options?: { signal?: AbortSignal },
@@ -78,6 +90,11 @@ export type BucketUploadItem = {
   percent?: number;
   object?: BucketObject;
   textStatus?: string;
+  textReason?: string;
+  /** Text can be searched while OCR continues. */
+  searchable?: boolean;
+  /** Text extraction and any OCR work have reached a final outcome. */
+  ocrSettled?: boolean;
   error?: string;
 };
 
@@ -94,12 +111,13 @@ export type UseBucketUploadOptions = {
 };
 
 export type UseBucketUploadResult = {
+  /** Ordered snapshot. Changed entries are replaced and unchanged entries retain their identity. */
   items: BucketUploadItem[];
   /** Bytes sent and bytes to send over every file that is not refused. */
   progress: BucketUploadProgress;
   /** No file is queued or uploading. */
   settled: boolean;
-  /** Every file is uploaded and no uploaded file's text status is pending or extracting. */
+  /** Every file is uploaded and its text and OCR work are final. */
   textSettled: boolean;
   /**
    * Queues the files and resolves, once each has its first outcome, with one result per file in
@@ -111,7 +129,7 @@ export type UseBucketUploadResult = {
   retry: (id: string) => void;
   cancel: (id: string) => void;
   remove: (id: string) => void;
-  /** Reads the current text status of every uploaded file whose status is not final. */
+  /** Refreshes text and OCR metadata for uploaded files still being processed. */
   refresh: () => Promise<void>;
 };
 
@@ -188,10 +206,83 @@ type Settle = {
 type UploadEntry = {
   readonly bucket: BucketUploadClient;
   item: BucketUploadItem;
-  file: File;
+  file?: File;
+  readonly folder: string;
+  index: number;
   resumable?: boolean;
   settle?: Settle;
 };
+
+type UploadQueue = {
+  items: BucketUploadItem[];
+  itemsSnapshot?: BucketUploadItem[];
+  entries: Map<string, UploadEntry>;
+  queued: Set<UploadEntry>;
+  nextQueued?: Iterator<UploadEntry>;
+  unsettled: Set<UploadEntry>;
+  loaded: number;
+  total: number;
+  textSettled: number;
+};
+
+function account(queue: UploadQueue, item: BucketUploadItem, direction: 1 | -1) {
+  if (item.status !== 'refused') {
+    queue.loaded += direction * item.progress.loaded;
+    queue.total += direction * item.progress.total;
+  }
+  if (item.ocrSettled) queue.textSettled += direction;
+}
+
+function sameObject(previous: BucketObject | undefined, next: BucketObject | undefined): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  // The client can expose additional object metadata beyond the fields the hook reads.
+  const fields: Record<string, unknown> = next;
+  const previousFields = Object.entries(previous);
+  return previousFields.length === Object.keys(next).length &&
+    previousFields.every(([key, value]) => Object.prototype.hasOwnProperty.call(fields, key) && Object.is(value, fields[key]));
+}
+
+function sameItem(previous: BucketUploadItem, next: BucketUploadItem): boolean {
+  return previous.id === next.id &&
+    previous.bucketId === next.bucketId &&
+    previous.path === next.path &&
+    previous.name === next.name &&
+    previous.size === next.size &&
+    previous.mimeType === next.mimeType &&
+    previous.status === next.status &&
+    previous.progress.loaded === next.progress.loaded &&
+    previous.progress.total === next.progress.total &&
+    previous.percent === next.percent &&
+    previous.textStatus === next.textStatus &&
+    previous.textReason === next.textReason &&
+    previous.searchable === next.searchable &&
+    previous.ocrSettled === next.ocrSettled &&
+    previous.error === next.error &&
+    sameObject(previous.object, next.object);
+}
+
+function updateItem(queue: UploadQueue, entry: UploadEntry, item: BucketUploadItem) {
+  if (sameItem(entry.item, item)) return;
+  account(queue, entry.item, -1);
+  entry.item = item;
+  queue.items[entry.index] = item;
+  queue.itemsSnapshot = undefined;
+  account(queue, item, 1);
+  if (item.status === 'uploaded' && !item.ocrSettled) queue.unsettled.add(entry);
+  else queue.unsettled.delete(entry);
+}
+
+function textState(object: BucketObject) {
+  return {
+    object,
+    textStatus: object.textStatus,
+    textReason: object.textReason,
+    searchable: object.textStatus === 'indexed' || object.textStatus === 'ocr_skipped_budget',
+    ocrSettled: !UNSETTLED_TEXT_STATUSES.includes(object.textStatus) &&
+      object.textReason !== 'ocr_pending',
+  };
+}
 
 /**
  * Maps one progress report onto the file's bytes. A resent request reports from zero again and a
@@ -226,8 +317,17 @@ export function useBucketUpload({
   maxSize = BUCKET_UPLOAD_MAX_FILE_BYTES,
   concurrency = BUCKET_UPLOAD_CONCURRENCY,
 }: UseBucketUploadOptions): UseBucketUploadResult {
-  const [items, setItems] = useState<BucketUploadItem[]>([]);
-  const entriesRef = useRef<UploadEntry[]>([]);
+  const [, publish] = useReducer((version: number) => version + 1, 0);
+  const queueRef = useRef<UploadQueue>({
+    items: [],
+    entries: new Map(),
+    queued: new Set(),
+    unsettled: new Set(),
+    loaded: 0,
+    total: 0,
+    textSettled: 0,
+  });
+  const refreshRef = useRef<{ controller: AbortController; work: Promise<void> } | undefined>(undefined);
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const nextIdRef = useRef(0);
   const unmountedRef = useRef(false);
@@ -236,7 +336,7 @@ export function useBucketUpload({
 
   const sync = useCallback(() => {
     if (unmountedRef.current) return;
-    setItems(entriesRef.current.map((entry) => entry.item));
+    publish();
   }, []);
 
   const pumpRef = useRef<() => void>(() => {});
@@ -254,27 +354,39 @@ export function useBucketUpload({
 
   const removeEntry = useCallback((entry: UploadEntry) => {
     finish(entry, new Error(MSG_CANCELLED));
-    entriesRef.current = entriesRef.current.filter((item) => item !== entry);
+    const queue = queueRef.current;
+    queue.entries.delete(entry.item.id);
+    queue.queued.delete(entry);
+    if (queue.queued.size === 0) queue.nextQueued = undefined;
+    queue.unsettled.delete(entry);
+    account(queue, entry.item, -1);
+    queue.items.splice(entry.index, 1);
+    queue.itemsSnapshot = undefined;
+    for (let index = entry.index; index < queue.items.length; index++) {
+      queue.entries.get(queue.items[index]!.id)!.index = index;
+    }
   }, [finish]);
 
   const startUpload = useCallback(
     (entry: UploadEntry) => {
+      if (!entry.file) return;
+      const queue = queueRef.current;
       const id = entry.item.id;
       const controller = new AbortController();
       entry.resumable = false;
       controllersRef.current.set(id, controller);
-      entry.item = {
+      updateItem(queue, entry, {
         ...entry.item,
         status: 'uploading',
-        progress: { loaded: 0, total: entry.file.size },
+        progress: { loaded: 0, total: entry.item.size },
         percent: 0,
         error: undefined,
-      };
+      });
       const current = () => controllersRef.current.get(id) === controller;
 
       void Promise.resolve()
         .then(() =>
-          entry.bucket.upload(entry.item.path, entry.file, {
+          entry.bucket.upload(entry.item.path, entry.file!, {
             name: entry.item.name,
             signal: controller.signal,
             onResumableUpload: () => {
@@ -283,8 +395,9 @@ export function useBucketUpload({
             onProgress: (report) => {
               if (unmountedRef.current || !current()) return;
               if (entry.item.status !== 'uploading') return;
-              const progress = fileProgress(entry.item.progress, entry.file.size, report);
-              entry.item = { ...entry.item, progress, percent: percentOf(progress) };
+              const progress = fileProgress(entry.item.progress, entry.item.size, report);
+              if (progress.loaded === entry.item.progress.loaded) return;
+              updateItem(queue, entry, { ...entry.item, progress, percent: percentOf(progress) });
               sync();
             },
           }),
@@ -296,34 +409,35 @@ export function useBucketUpload({
             if (unmountedRef.current) return;
             if (response.error === null) {
               const object = response.data;
-              entry.item = {
+              entry.file = undefined;
+              updateItem(queue, entry, {
                 ...entry.item,
+                ...textState(object),
                 bucketId: object.bucketId,
                 status: 'uploaded',
                 size: object.size,
                 mimeType: object.contentType || entry.item.mimeType,
                 progress: { loaded: object.size, total: object.size },
                 percent: 100,
-                object,
-                textStatus: object.textStatus,
                 error: undefined,
-              };
+              });
               finish(entry, object);
             } else {
               const check = COMPLETION_TO_CHECK.get(response.error.code);
               if (check) {
-                entry.item = { ...entry.item, status: 'check', percent: undefined, error: check };
+                updateItem(queue, entry, { ...entry.item, status: 'check', percent: undefined, error: check });
                 finish(entry, new Error(check));
               } else if (controller.signal.aborted) {
                 removeEntry(entry);
               } else {
                 const refusal = refusalFor(response.status, response.error.code);
-                entry.item = {
+                if (refusal) entry.file = undefined;
+                updateItem(queue, entry, {
                   ...entry.item,
                   status: refusal ? 'refused' : 'error',
                   percent: undefined,
                   error: refusal ?? MSG_UPLOAD_FAILED,
-                };
+                });
                 finish(entry, new Error(refusal ?? MSG_UPLOAD_FAILED));
               }
             }
@@ -337,12 +451,12 @@ export function useBucketUpload({
             if (controller.signal.aborted) {
               removeEntry(entry);
             } else {
-              entry.item = {
+              updateItem(queue, entry, {
                 ...entry.item,
                 status: 'error',
                 percent: undefined,
                 error: MSG_UPLOAD_FAILED,
-              };
+              });
               finish(entry, new Error(MSG_UPLOAD_FAILED));
             }
             pumpRef.current();
@@ -360,11 +474,15 @@ export function useBucketUpload({
       ? Math.min(BUCKET_UPLOAD_CONCURRENCY, Math.max(1, Math.floor(raw)))
       : BUCKET_UPLOAD_CONCURRENCY;
     while (controllersRef.current.size < limit) {
-      const next = entriesRef.current.find(
-        (entry) => entry.item.status === 'queued',
-      );
-      if (!next) break;
-      startUpload(next);
+      const queue = queueRef.current;
+      const next = (queue.nextQueued ??= queue.queued.values()).next();
+      if (next.done) {
+        queue.nextQueued = undefined;
+        break;
+      }
+      queue.queued.delete(next.value);
+      startUpload(next.value);
+      if (queue.queued.size === 0) queue.nextQueued = undefined;
     }
   };
 
@@ -376,7 +494,8 @@ export function useBucketUpload({
         controller.abort();
       }
       controllersRef.current.clear();
-      for (const entry of entriesRef.current) {
+      refreshRef.current?.controller.abort();
+      for (const entry of queueRef.current.entries.values()) {
         finish(entry, new Error(MSG_CANCELLED));
       }
     };
@@ -384,6 +503,7 @@ export function useBucketUpload({
 
   const add = useCallback(
     (entries: Iterable<BucketUploadEntry> | FileList) => {
+      const queue = queueRef.current;
       const options = optionsRef.current;
       const folder = folderOf(options.prefix);
       const raw = options.maxSize;
@@ -397,6 +517,8 @@ export function useBucketUpload({
         const entry: UploadEntry = {
           bucket: options.bucket,
           file,
+          folder,
+          index: queue.items.length,
           item: {
             id: `bucket-upload-${++nextIdRef.current}`,
             bucketId: options.bucketId,
@@ -416,16 +538,22 @@ export function useBucketUpload({
         const destination = entry.item.path.normalize('NFC');
         if (file.size > limit) {
           const message = formatSizeLimit(limit);
+          entry.file = undefined;
           entry.item = { ...entry.item, status: 'refused', error: message };
           finish(entry, new Error(message));
         } else if (taken.has(destination)) {
           const message = REFUSALS[PATH_DUPLICATE]!;
+          entry.file = undefined;
           entry.item = { ...entry.item, status: 'refused', error: message };
           finish(entry, new Error(message));
         } else {
           taken.add(destination);
+          queue.queued.add(entry);
         }
-        entriesRef.current.push(entry);
+        queue.entries.set(entry.item.id, entry);
+        queue.items.push(entry.item);
+        queue.itemsSnapshot = undefined;
+        account(queue, entry.item, 1);
       }
       pumpRef.current();
       sync();
@@ -436,7 +564,7 @@ export function useBucketUpload({
 
   const drop = useCallback(
     (id: string) => {
-      const target = entriesRef.current.find((entry) => entry.item.id === id);
+      const target = queueRef.current.entries.get(id);
       if (!target) return;
       const controller = controllersRef.current.get(id);
       if (controller) {
@@ -454,72 +582,111 @@ export function useBucketUpload({
 
   const retry = useCallback(
     (id: string) => {
-      const target = entriesRef.current.find((entry) => entry.item.id === id);
+      const target = queueRef.current.entries.get(id);
       if (!target || target.item.status !== 'error') return;
-      target.item = {
+      const queue = queueRef.current;
+      updateItem(queue, target, {
         ...target.item,
         status: 'queued',
-        progress: { loaded: 0, total: target.file.size },
+        progress: { loaded: 0, total: target.item.size },
         percent: undefined,
         error: undefined,
-      };
+      });
+      queue.queued.add(target);
       pumpRef.current();
       sync();
     },
     [sync],
   );
 
-  const refresh = useCallback(async () => {
-    const unsettled = entriesRef.current.filter(
-      (entry) =>
-        entry.item.status === 'uploaded' &&
-        entry.item.object !== undefined &&
-        UNSETTLED_TEXT_STATUSES.includes(entry.item.textStatus ?? ''),
-    );
-    await Promise.all(
-      unsettled.map(async (entry) => {
-        const objectId = entry.item.object!.objectId;
-        const answer = await entry.bucket.get({ objectId });
-        if (answer.error !== null || unmountedRef.current) return;
-        if (!entriesRef.current.includes(entry)) return;
-        entry.item = {
-          ...entry.item,
-          object: answer.data,
-          textStatus: answer.data.textStatus,
-        };
-      }),
-    );
-    sync();
+  const refresh = useCallback(() => {
+    if (refreshRef.current) return refreshRef.current.work;
+    const queue = queueRef.current;
+    if (unmountedRef.current || queue.unsettled.size === 0) return Promise.resolve();
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const apply = (entry: UploadEntry, object: BucketObject) => {
+      if (!signal.aborted && queue.unsettled.has(entry) && entry.item.object?.objectId === object.objectId) {
+        updateItem(queue, entry, { ...entry.item, ...textState(object) });
+      }
+    };
+    const work = Promise.resolve().then(async () => {
+      const entries = Array.from(queue.unsettled).sort((a, b) => a.index - b.index);
+      const groups = new Map<BucketUploadClient, Map<string, UploadEntry[]>>();
+      for (const entry of entries) {
+        if (!entry.bucket.list) continue;
+        let folders = groups.get(entry.bucket);
+        if (!folders) groups.set(entry.bucket, folders = new Map());
+        let group = folders.get(entry.folder);
+        if (!group) folders.set(entry.folder, group = []);
+        group.push(entry);
+      }
+
+      const listed = new Set<UploadEntry>();
+      for (const [client, folders] of groups) {
+        for (const [prefix, group] of folders) {
+          if (group.length < 2) continue;
+          const missing = new Map<string, UploadEntry[]>();
+          for (const entry of group) {
+            if (!queue.unsettled.has(entry)) continue;
+            const id = entry.item.object!.objectId;
+            let matches = missing.get(id);
+            if (!matches) missing.set(id, matches = []);
+            matches.push(entry);
+          }
+          let continuationToken: string | undefined;
+          // Bound the pages spent on unrelated live objects in a shared prefix.
+          const pages = Math.ceil(group.length / STATUS_PAGE_SIZE);
+          for (let page = 0; page < pages && missing.size && !signal.aborted; page++) {
+            const answer = await client.list!({ prefix, limit: STATUS_PAGE_SIZE, continuationToken, signal });
+            if (answer.error !== null) break;
+            for (const object of answer.data.items) {
+              const matches = missing.get(object.objectId);
+              if (!matches) continue;
+              for (const entry of matches) {
+                apply(entry, object);
+                listed.add(entry);
+              }
+              missing.delete(object.objectId);
+            }
+            continuationToken = answer.data.nextContinuationToken;
+            if (!continuationToken) break;
+          }
+        }
+      }
+
+      const remaining = entries.values();
+      const worker = async () => {
+        for (const entry of remaining) {
+          if (signal.aborted) break;
+          if (listed.has(entry) || !queue.unsettled.has(entry)) continue;
+          const answer = await entry.bucket.get({ objectId: entry.item.object!.objectId }, { signal });
+          if (answer.error === null) apply(entry, answer.data);
+        }
+      };
+      const outcomes = await Promise.allSettled(
+        Array.from({ length: Math.min(entries.length, BUCKET_STATUS_CONCURRENCY) }, worker),
+      );
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') throw outcome.reason;
+      }
+    }).finally(() => {
+      refreshRef.current = undefined;
+      sync();
+    });
+    refreshRef.current = { controller, work };
+    return work;
   }, [sync]);
 
-  const progress = useMemo<BucketUploadProgress>(
-    () =>
-      items
-        .filter((item) => item.status !== 'refused')
-        .reduce(
-          (sum, item) => ({
-            loaded: sum.loaded + item.progress.loaded,
-            total: sum.total + item.progress.total,
-          }),
-          { loaded: 0, total: 0 },
-        ),
-    [items],
-  );
-
-  const settled = items.every(
-    (item) => item.status !== 'queued' && item.status !== 'uploading',
-  );
-  const textSettled = items.every(
-    (item) =>
-      item.status === 'uploaded' &&
-      !UNSETTLED_TEXT_STATUSES.includes(item.textStatus ?? ''),
-  );
-
+  const queue = queueRef.current;
+  const { loaded, total } = queue;
+  const progress = useMemo(() => ({ loaded, total }), [loaded, total]);
   return {
-    items,
+    items: (queue.itemsSnapshot ??= queue.items.slice()),
     progress,
-    settled,
-    textSettled,
+    settled: queue.queued.size === 0 && controllersRef.current.size === 0,
+    textSettled: queue.textSettled === queue.items.length,
     add,
     retry,
     cancel: drop,
