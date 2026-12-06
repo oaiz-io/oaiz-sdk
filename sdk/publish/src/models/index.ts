@@ -206,6 +206,7 @@ export * from "./dto-search-storage-bucket-input";
 export * from "./dto-search-storage-bucket-output";
 export * from "./dto-select-storage-database-rows-input";
 export * from "./dto-status";
+export * from "./dto-storage-bucket-binding-dto";
 export * from "./dto-storage-bucket-object";
 export * from "./dto-storage-bucket-object-text";
 export * from "./dto-storage-bucket-object-text-unit";

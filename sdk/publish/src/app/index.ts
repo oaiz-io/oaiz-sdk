@@ -294,6 +294,7 @@ export type {
   DtoSavedJobAccountAccess,
   DtoSelectStorageDatabaseRowsInput,
   DtoStatus,
+  DtoStorageBucketBindingDTO,
   DtoStorageDatabaseFunctionResult,
   DtoStorageDatabaseRows,
   DtoStorageRowCount,
