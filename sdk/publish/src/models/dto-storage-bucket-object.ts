@@ -1,3 +1,5 @@
+import type * as models from "./index";
+
 export interface DtoStorageBucketObject {
   bucketId: string;
   contentType: string;
@@ -10,6 +12,7 @@ export interface DtoStorageBucketObject {
   path: string;
   sha256: string;
   size: number;
+  textReason?: models.DtoStorageBucketTextProgress;
   textStatus: string;
   unitCount: number | null;
 }
