@@ -46,6 +46,8 @@ export type FileUploadProps = {
   accept?: string;
   maxSize?: number;
   multiple?: boolean;
+  /** The picker chooses a folder; each file keeps its path inside it as `webkitRelativePath`. */
+  directory?: boolean;
   disabled?: boolean;
   dropZone?: boolean;
   onFiles: (files: File[]) => void;
@@ -74,6 +76,7 @@ export function FileUpload({
   accept,
   maxSize,
   multiple = true,
+  directory = false,
   disabled = false,
   dropZone = true,
   onFiles,
@@ -100,7 +103,7 @@ export function FileUpload({
     const accepted: File[] = [];
     for (const file of files) {
       const message =
-        !multiple && files.length > 1
+        !multiple && !directory && files.length > 1
           ? labels.countError
           : accept && !accepts(file, accept)
             ? labels.typeError(file.name)
@@ -155,7 +158,8 @@ export function FileUpload({
           className="sr-only h-px w-px border-0 p-0"
           tabIndex={-1}
           accept={accept}
-          multiple={multiple}
+          multiple={multiple || directory}
+          {...(directory ? { webkitdirectory: '' } : {})}
           disabled={disabled}
           aria-labelledby={`${id}-label`}
           aria-describedby={guidance ? `${id}-hint` : undefined}

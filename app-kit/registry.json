@@ -907,7 +907,7 @@
       "type": "registry:hook",
       "title": "OAIZ run hook",
       "description": "Start a workflow and read its progress, job logs and event references.",
-      "dependencies": ["@oaiz/sdk@^0.1.4283"],
+      "dependencies": ["@oaiz/sdk@^0.1.4550"],
       "files": [
         {
           "path": "src/hooks/oaiz-run.tsx",
@@ -921,7 +921,7 @@
       "type": "registry:hook",
       "title": "OAIZ files hooks",
       "description": "useFileUploads and useFileUrl, which upload files for database rows or runs, return database file readUrls with one-shot refresh on expiry, and read run files through the signed-in session as blob URLs.",
-      "dependencies": ["@oaiz/sdk@^0.1.4283"],
+      "dependencies": ["@oaiz/sdk@^0.1.4550"],
       "files": [
         {
           "path": "src/hooks/oaiz-files.tsx",
@@ -929,6 +929,20 @@
         }
       ],
       "docs": "For database files, pass oaiz.files (or oaiz.database(id).files) to useFileUploads and save the upload on a row; <img src={row.photo.readUrl}> (or useFileUrl for expiry refresh). For run files, pass oaiz.eventFiles; run files are kept for 90 days; never save a run file ID on a row."
+    },
+    {
+      "name": "oaiz-bucket-upload",
+      "type": "registry:hook",
+      "title": "OAIZ bucket upload hook",
+      "description": "useBucketUpload, which uploads a folder of files to a bucket under a prefix, three at a time, with byte progress, an upload status and a text status per file.",
+      "dependencies": ["@oaiz/sdk@^0.1.4550"],
+      "files": [
+        {
+          "path": "src/hooks/oaiz-bucket-upload.tsx",
+          "type": "registry:hook"
+        }
+      ],
+      "docs": "Pass bucket: oaiz.bucket('<bucket name or ID>'), created once, and prefix, the folder such as rooms/<id>/. Pair with <FileUpload directory onFiles={uploads.add}>; each file goes to prefix + its path in the chosen folder, and a dropped folder's files upload by name only. add resolves like Promise.allSettled. Call refresh to read text statuses again; textSettled is true when no file is pending or extracting. The app's oaiz.app.json must list the bucket: oaiz help buckets."
     },
     {
       "name": "sign-in",
