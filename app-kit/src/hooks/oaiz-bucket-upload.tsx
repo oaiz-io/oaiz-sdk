@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-/** Largest file one bucket upload accepts. */
-export const BUCKET_UPLOAD_MAX_FILE_BYTES = 30 * 1024 * 1024;
+/** Largest file one bucket upload accepts; the client sends a file over its single-request limit in parts. */
+export const BUCKET_UPLOAD_MAX_FILE_BYTES = 2048 * 1024 * 1024;
 export const BUCKET_UPLOAD_CONCURRENCY = 3;
 /** Text statuses that OAIZ still changes on its own; every other status is final until a re-index. */
 export const UNSETTLED_TEXT_STATUSES: readonly string[] = [
@@ -31,6 +31,7 @@ export type BucketUploadRequestOptions = {
   name?: string;
   onProgress?: (progress: BucketUploadProgress) => void;
   signal?: AbortSignal;
+  onResumableUpload?: () => void;
 };
 
 /** The answer of one bucket request: the object, or why OAIZ refused it (`code` is a stable slug). */
@@ -58,6 +59,7 @@ export type BucketUploadStatus =
   | 'queued'
   | 'uploading'
   | 'uploaded'
+  | 'check'
   | 'error'
   | 'refused';
 
@@ -113,7 +115,7 @@ export type UseBucketUploadResult = {
   refresh: () => Promise<void>;
 };
 
-const MSG_MAX_SIZE = 'Max 30 MB';
+const MSG_MAX_SIZE = formatSizeLimit(BUCKET_UPLOAD_MAX_FILE_BYTES);
 const MSG_TYPE_NOT_SUPPORTED = 'This file type is not supported';
 const MSG_BUCKET_FULL = 'Bucket storage limit reached';
 const MSG_EDIT_REQUIRED = 'Edit access is required to upload files';
@@ -122,6 +124,10 @@ const MSG_EMPTY_FILE = 'Empty files cannot be uploaded';
 const MSG_BUCKET_UNAVAILABLE = 'The bucket is not available';
 const MSG_UPLOAD_FAILED = 'Upload failed';
 const MSG_CANCELLED = 'Upload cancelled';
+const COMPLETION_TO_CHECK = new Map([
+  ['storage-bucket-upload-completion-unconfirmed', 'The upload may have been committed. Check the destination object before retrying.'],
+  ['storage-bucket-upload-already-committed', 'The upload was committed. Check the destination object.'],
+]);
 const MSG_PATH_DUPLICATE = 'Another file in this upload has the same path';
 
 /** The refusal of a later file in one `add` whose path an earlier file in it already takes. */
@@ -153,6 +159,8 @@ function refusalFor(status: number, code: string): string | undefined {
 
 function formatSizeLimit(bytes: number): string {
   const mb = 1024 * 1024;
+  const gb = 1024 * mb;
+  if (bytes >= gb) return `Max ${Number((bytes / gb).toFixed(1))} GB`;
   const value = bytes / mb;
   return bytes >= mb
     ? `Max ${Number.isInteger(value) ? value : Number(value.toFixed(1))} MB`
@@ -181,6 +189,7 @@ type UploadEntry = {
   readonly bucket: BucketUploadClient;
   item: BucketUploadItem;
   file: File;
+  resumable?: boolean;
   settle?: Settle;
 };
 
@@ -243,10 +252,16 @@ export function useBucketUpload({
     [],
   );
 
+  const removeEntry = useCallback((entry: UploadEntry) => {
+    finish(entry, new Error(MSG_CANCELLED));
+    entriesRef.current = entriesRef.current.filter((item) => item !== entry);
+  }, [finish]);
+
   const startUpload = useCallback(
     (entry: UploadEntry) => {
       const id = entry.item.id;
       const controller = new AbortController();
+      entry.resumable = false;
       controllersRef.current.set(id, controller);
       entry.item = {
         ...entry.item,
@@ -262,6 +277,9 @@ export function useBucketUpload({
           entry.bucket.upload(entry.item.path, entry.file, {
             name: entry.item.name,
             signal: controller.signal,
+            onResumableUpload: () => {
+              if (current()) entry.resumable = true;
+            },
             onProgress: (report) => {
               if (unmountedRef.current || !current()) return;
               if (entry.item.status !== 'uploading') return;
@@ -292,14 +310,22 @@ export function useBucketUpload({
               };
               finish(entry, object);
             } else {
-              const refusal = refusalFor(response.status, response.error.code);
-              entry.item = {
-                ...entry.item,
-                status: refusal ? 'refused' : 'error',
-                percent: undefined,
-                error: refusal ?? MSG_UPLOAD_FAILED,
-              };
-              finish(entry, new Error(refusal ?? MSG_UPLOAD_FAILED));
+              const check = COMPLETION_TO_CHECK.get(response.error.code);
+              if (check) {
+                entry.item = { ...entry.item, status: 'check', percent: undefined, error: check };
+                finish(entry, new Error(check));
+              } else if (controller.signal.aborted) {
+                removeEntry(entry);
+              } else {
+                const refusal = refusalFor(response.status, response.error.code);
+                entry.item = {
+                  ...entry.item,
+                  status: refusal ? 'refused' : 'error',
+                  percent: undefined,
+                  error: refusal ?? MSG_UPLOAD_FAILED,
+                };
+                finish(entry, new Error(refusal ?? MSG_UPLOAD_FAILED));
+              }
             }
             pumpRef.current();
             sync();
@@ -308,19 +334,23 @@ export function useBucketUpload({
             if (!current()) return;
             controllersRef.current.delete(id);
             if (unmountedRef.current) return;
-            entry.item = {
-              ...entry.item,
-              status: 'error',
-              percent: undefined,
-              error: MSG_UPLOAD_FAILED,
-            };
-            finish(entry, new Error(MSG_UPLOAD_FAILED));
+            if (controller.signal.aborted) {
+              removeEntry(entry);
+            } else {
+              entry.item = {
+                ...entry.item,
+                status: 'error',
+                percent: undefined,
+                error: MSG_UPLOAD_FAILED,
+              };
+              finish(entry, new Error(MSG_UPLOAD_FAILED));
+            }
             pumpRef.current();
             sync();
           },
         );
     },
-    [finish, sync],
+    [finish, removeEntry, sync],
   );
 
   pumpRef.current = () => {
@@ -406,19 +436,20 @@ export function useBucketUpload({
 
   const drop = useCallback(
     (id: string) => {
-      const controller = controllersRef.current.get(id);
-      if (controller) {
-        controllersRef.current.delete(id);
-        controller.abort();
-      }
       const target = entriesRef.current.find((entry) => entry.item.id === id);
       if (!target) return;
-      finish(target, new Error(MSG_CANCELLED));
-      entriesRef.current = entriesRef.current.filter((entry) => entry !== target);
+      const controller = controllersRef.current.get(id);
+      if (controller) {
+        controller.abort();
+        // The resumable client can still return a committed or unconfirmed completion.
+        if (target.resumable) return;
+        controllersRef.current.delete(id);
+      }
+      removeEntry(target);
       pumpRef.current();
       sync();
     },
-    [finish, sync],
+    [removeEntry, sync],
   );
 
   const retry = useCallback(
