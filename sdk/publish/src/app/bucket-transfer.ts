@@ -84,6 +84,7 @@ function preCommitRefusal(status: number, slug: string): boolean {
   switch (status) {
     case 400: return slug === "storage-bucket-upload-token-invalid" || slug === "storage-bucket-upload-size-mismatch" || slug === "empty-file-content";
     case 403: return slug === "file-store-feature-not-enabled" || slug === "storage-bucket-edit-required";
+    case 404: return slug === "storage-bucket-access-denied";
     case 409: return slug === "storage-bucket-upload-incomplete";
     case 413:
       switch (slug) {

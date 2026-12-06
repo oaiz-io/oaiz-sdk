@@ -541,6 +541,7 @@ export class OaizVoice {
         "chat_event",
         // `voice.delegationResult` follows `generation.finished`.
         (event) => event.type === "voice.delegationResult",
+        { requireFrame: true },
       );
       for await (const frame of frames) {
         // Closing the stream answers with a failure the member asked for.

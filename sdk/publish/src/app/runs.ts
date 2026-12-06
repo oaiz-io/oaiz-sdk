@@ -137,6 +137,7 @@ export class OaizRuns {
       signal,
       "execute_progress",
       isLastFrame,
+      { requireFrame: request.operation === "createWorkflowRunStream" },
     );
 
     let runId: string | undefined;

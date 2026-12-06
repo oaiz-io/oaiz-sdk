@@ -66,6 +66,13 @@ afterEach(() => {
 });
 
 describe("chat.send", () => {
+  it("reports an accepted turn that closes before sending a chat event", async () => {
+    fetchMock.mockResolvedValueOnce(sse(": ping\n\n"));
+    const events = await collect(appClient().chat.send(message));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ status: 0, error: { code: "empty-sse-stream" } });
+  });
+
   it("posts the message same-origin with the OAIZ header and yields each chat event until generation.finished", async () => {
     fetchMock.mockResolvedValueOnce(sse(
       frame({ type: "session.created", sessionId: SESSION, chatType: "app" }),

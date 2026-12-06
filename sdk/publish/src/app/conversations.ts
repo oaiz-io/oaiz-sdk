@@ -105,7 +105,7 @@ export class OaizConversations {
         signal,
         ["message", "state", "draft", "draftRemoved"],
         undefined,
-        { closeOnReadError: this.getToken !== undefined },
+        { closeOnReadError: this.getToken !== undefined, requireFrame: this.getToken === undefined },
       );
       // The first draft frame of each connection carries the whole text so far.
       let draftId = "";

@@ -7,6 +7,7 @@ import type {
   DtoSearchStorageBucketInput,
   DtoStorageBucketObject,
   DtoStorageBucketObjectText,
+  DtoStorageBucketTextProgress,
   DtoStorageBucketSearchHit,
 } from "../models";
 import type {
@@ -39,6 +40,7 @@ export interface OaizBucketObject {
   etag: string;
   contentType: string;
   textStatus: string;
+  textReason?: DtoStorageBucketTextProgress;
   unitCount: number | null;
   createdAt: string;
   createdBy: string;
@@ -457,6 +459,7 @@ function mapBucketObject(raw: Partial<DtoStorageBucketObject>): OaizBucketObject
     etag: raw.etag ?? "",
     contentType: raw.contentType ?? "",
     textStatus: raw.textStatus ?? "",
+    ...(raw.textReason === undefined ? {} : { textReason: raw.textReason }),
     unitCount: raw.unitCount ?? null,
     createdAt: raw.createdAt ?? "",
     createdBy: raw.createdBy ?? "",

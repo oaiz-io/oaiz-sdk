@@ -65,6 +65,25 @@ afterEach(() => {
 });
 
 describe("runs", () => {
+  it.each([null, ": heartbeat\n\n", "event: execute_progress\ndata: {}\n"])(
+    "reports a start without a complete progress frame (%s)",
+    async (body) => {
+      fetchMock.mockResolvedValueOnce(new Response(body));
+      const client = createClient({ url: URL, key: KEY });
+      const run = client.runs.start({ workflow: "workflow-1", ...input });
+      const frames = await collect(run);
+      expect(frames).toHaveLength(1);
+      expect(frames[0]).toMatchObject({ status: 0, error: { code: "empty-sse-stream" } });
+      await expect(run.result()).resolves.toMatchObject({ status: 0, error: { code: "empty-sse-stream" } });
+    },
+  );
+
+  it("allows an empty follow at an ended cursor", async () => {
+    fetchMock.mockResolvedValueOnce(sse());
+    const client = createClient({ url: URL, key: KEY });
+    expect(await collect(client.runs.follow(RUN, { after: "c3" }))).toEqual([]);
+  });
+
   it("starts a workflow run and yields unchanged frames and the final result", async () => {
     const actionLog = { type: "action_log", sequence: 2, rootJobUuid: "job-1" };
     fetchMock.mockResolvedValueOnce(sse(

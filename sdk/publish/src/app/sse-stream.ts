@@ -1,5 +1,5 @@
 import type { RawRequest } from "./raw-request";
-import { failureFrom, failureFromBody, type OaizResponse } from "./response";
+import { failure, failureFrom, failureFromBody, type OaizResponse } from "./response";
 
 /** Opens one SSE request with this client's credential. */
 export type OpenStream = (request: RawRequest, body?: unknown, signal?: AbortSignal) => Promise<Response>;
@@ -61,18 +61,23 @@ export async function* readSseStream<T>(
   signal: AbortSignal | undefined,
   eventName: string | readonly string[],
   isLast?: (data: T) => boolean,
-  options?: { closeOnReadError?: boolean },
+  options?: { closeOnReadError?: boolean; requireFrame?: boolean },
 ): AsyncGenerator<OaizResponse<SseFrame<T>>> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     signal?.throwIfAborted();
     const response = await open(request, body, signal);
-    if (!response.ok || response.body === null) {
+    if (!response.ok) {
       const refusal = await response.json().catch(() => ({}));
       yield failureFromBody(response.status, response.statusText, refusal);
       return;
     }
+    if (response.body === null) {
+      if (options?.requireFrame) yield emptyStreamFailure();
+      return;
+    }
     reader = response.body.getReader();
+    let receivedFrame = false;
     const frames = new SseFrames<T>(eventName);
     while (true) {
       const chunk = await reader.read().catch((error: unknown) => {
@@ -82,10 +87,14 @@ export async function* readSseStream<T>(
       if (chunk === undefined) return;
       const { done, value } = chunk;
       for (const frame of frames.push(done ? undefined : value)) {
+        receivedFrame = true;
         yield { data: frame, error: null, count: null, status: 200 };
         if (isLast?.(frame.data)) return;
       }
-      if (done) return;
+      if (done) {
+        if (options?.requireFrame && !receivedFrame && !signal?.aborted) yield emptyStreamFailure();
+        return;
+      }
     }
   } catch (error) {
     yield failureFrom(error);
@@ -95,4 +104,8 @@ export async function* readSseStream<T>(
       reader.releaseLock();
     }
   }
+}
+
+function emptyStreamFailure(): OaizResponse<never> {
+  return failure(0, { code: "empty-sse-stream", message: "The server closed the event stream before sending a frame.", hints: [] });
 }

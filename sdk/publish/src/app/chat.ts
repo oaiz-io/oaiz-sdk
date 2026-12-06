@@ -197,6 +197,7 @@ export class OaizChat {
       signal,
       "chat_event",
       (event) => event.type === "generation.finished",
+      { requireFrame: true },
     );
     for await (const frame of frames) {
       yield frame.error === null ? { ...frame, data: frame.data.data } : frame;

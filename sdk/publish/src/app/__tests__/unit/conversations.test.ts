@@ -114,6 +114,14 @@ describe("conversations", () => {
     }
   });
 
+  it("reports a direct follow that closes before sending the initial state", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(": heartbeat\n\n"));
+    const { conversations } = createClient({ url, key });
+    await expect(conversations.follow("connection", "shop-thread").next()).resolves.toMatchObject({
+      value: { status: 0, error: { code: "empty-sse-stream" } },
+    });
+  });
+
   it("returns API errors and handles an already canceled follow", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ message: "Connection not found", slug: "integration-not-found" }, { status: 404 }));
     const { conversations } = createClient({ url, key });

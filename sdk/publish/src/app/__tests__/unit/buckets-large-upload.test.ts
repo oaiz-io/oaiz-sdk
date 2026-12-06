@@ -340,6 +340,8 @@ describe("OaizBucket large upload", () => {
   });
 
   it.each([
+    [403, "storage-bucket-edit-required"],
+    [404, "storage-bucket-access-denied"],
     [415, "file-type-not-allowed"],
     [413, "storage-bucket-quota-exceeded"],
     [413, "storage-organisation-file-quota-exceeded"],
