@@ -14,6 +14,8 @@ interface SegmentedControlProps {
   }[];
   disabled?: boolean;
   variant?: 'default' | 'pill';
+  /** Shows each option's label next to its icon. */
+  showLabels?: boolean;
   className?: string;
 }
 
@@ -24,6 +26,7 @@ export function SegmentedControl({
   options,
   disabled = false,
   variant = 'default',
+  showLabels = false,
   className,
 }: SegmentedControlProps) {
   const name = useId();
@@ -83,11 +86,12 @@ export function SegmentedControl({
               <span aria-hidden className="flex [&_svg]:size-4">
                 {option.icon}
               </span>
-            ) : (
+            ) : null}
+            {!option.icon || showLabels ? (
               <Text as="span" size="sm" weight="medium" variant="inherit">
                 {option.label}
               </Text>
-            )}
+            ) : null}
           </span>
         </label>
       ))}
