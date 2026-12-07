@@ -35,6 +35,8 @@ export const DtoTools = {
   GoogleMapsPlaceDetails: "google_maps_place_details",
   GoogleMapsPlacesCollect: "google_maps_places_collect",
   GoogleMapsSearch: "google_maps_search",
+  ImgflipCreateMeme: "imgflip_create_meme",
+  ImgflipListTemplates: "imgflip_list_templates",
   InitiateIntegration: "initiate_integration",
   KnowledgeCreate: "knowledge_create",
   KnowledgeGet: "knowledge_get",
