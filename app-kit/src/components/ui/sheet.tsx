@@ -138,9 +138,17 @@ SheetFooter.displayName = 'SheetFooter';
 
 const SheetTitle = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof SheetPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <Heading asChild level={3} size="lg" weight="semibold" className={className}>
+  React.ComponentPropsWithoutRef<typeof SheetPrimitive.Title> & {
+    level?: 1 | 2 | 3 | 4 | 5 | 6;
+  }
+>(({ className, level = 3, ...props }, ref) => (
+  <Heading
+    asChild
+    level={level}
+    size="lg"
+    weight="semibold"
+    className={className}
+  >
     <SheetPrimitive.Title ref={ref} {...props} />
   </Heading>
 ));

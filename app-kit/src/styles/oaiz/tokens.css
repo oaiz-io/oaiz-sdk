@@ -681,11 +681,15 @@
   --role-ring: var(--palette-blue-3);
   --role-canvas-edge: var(--palette-zinc-3);
   --role-text-shimmer-highlight: var(--palette-white);
-  --role-muted: var(--palette-zinc-6);
+  --role-muted: color-mix(
+    in oklab,
+    var(--palette-zinc-6) 65%,
+    var(--palette-zinc-5)
+  );
   --role-muted-foreground: var(--palette-zinc-2);
   --role-border: var(--palette-zinc-5);
   --role-input-fill-hover: var(--palette-zinc-5);
-  --role-surface-hover: var(--palette-zinc-6);
+  --role-surface-hover: var(--role-muted);
   --role-sidebar: var(--role-background);
   --role-sidebar-foreground: var(--role-muted-foreground);
   --role-sidebar-primary: var(--role-primary);

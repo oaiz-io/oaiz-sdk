@@ -64,7 +64,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      'flex cursor-default gap-inline select-none items-center rounded-sm px-inline py-1.5 text-sm outline-none focus:bg-accent data-[state=open]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+      'flex cursor-default gap-inline select-none items-center rounded-sm px-inline py-1.5 text-sm outline-none focus:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[state=open]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
       inset && 'pl-section',
       className,
     )}
@@ -156,7 +156,7 @@ const DropdownMenuItem = React.forwardRef<
     className={cn(
       unstyled
         ? 'data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
-        : 'relative flex cursor-default select-none items-center gap-inline rounded-sm px-inline py-1.5 text-sm text-sidebar-foreground outline-none transition-colors duration-fast ease-move focus:bg-accent focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+        : 'relative flex cursor-default select-none items-center gap-inline rounded-sm px-inline py-1.5 text-sm text-sidebar-foreground outline-none transition-colors duration-fast ease-move focus:bg-accent focus:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
       !unstyled && inset && 'pl-section',
       className,
     )}
