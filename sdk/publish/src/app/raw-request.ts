@@ -58,6 +58,11 @@ export interface RawUploadInit {
   onProgress?: (progress: { loaded: number; total: number }) => void;
   /** Sends host session cookies and omits any Authorization header (app client). */
   withCredentials?: boolean;
+  /**
+   * Keeps an Authorization header next to the cookies. A first-party page sets it, because its
+   * session headers carry a support credential the cookies do not.
+   */
+  keepAuthorization?: boolean;
   /** Shared app-session renewal, invoked once on a renewable 401 before resending once. */
   renew?: () => Promise<boolean>;
   /** Transport used outside a browser where XMLHttpRequest is unavailable. */
@@ -161,7 +166,7 @@ function sendXhr(method: string, targetUrl: string, init: RawUploadInit): Promis
       xhr.open(method, targetUrl, true);
       if (init.withCredentials) xhr.withCredentials = true;
       for (const [name, value] of Object.entries(init.headers)) {
-        if (init.withCredentials && name.toLowerCase() === "authorization") continue;
+        if (init.withCredentials && !init.keepAuthorization && name.toLowerCase() === "authorization") continue;
         xhr.setRequestHeader(name, value);
       }
       if (init.onProgress && xhr.upload) {

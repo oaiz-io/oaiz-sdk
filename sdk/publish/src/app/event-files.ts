@@ -49,6 +49,7 @@ export interface OaizFilesTransportOptions {
   send?: RawTransport;
   withCredentials?: boolean;
   renew?: () => Promise<boolean>;
+  keepAuthorization?: boolean;
 }
 
 // Types a new tab may render. The tab shows a blob: URL, which runs in the app

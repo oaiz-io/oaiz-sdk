@@ -164,6 +164,7 @@ export class OaizBucket {
       send: transport.send,
       withCredentials: transport.withCredentials ?? false,
       renew: transport.renew,
+      keepAuthorization: transport.keepAuthorization,
     };
   }
 
@@ -197,6 +198,7 @@ export class OaizBucket {
           signal: options?.signal,
           onProgress: options?.onProgress,
           withCredentials: this.transport.withCredentials,
+          keepAuthorization: this.transport.keepAuthorization,
           renew: this.transport.renew,
           send: this.transport.send,
         },

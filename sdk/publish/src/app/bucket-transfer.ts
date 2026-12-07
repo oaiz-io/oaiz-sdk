@@ -399,6 +399,7 @@ async function sendParts(
           signal,
           onProgress: (progress) => report(first + progress.loaded),
           withCredentials: ctx.transport.withCredentials,
+          keepAuthorization: ctx.transport.keepAuthorization,
           renew: ctx.transport.renew,
           send: ctx.transport.send,
         },
