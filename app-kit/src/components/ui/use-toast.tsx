@@ -137,6 +137,18 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, 'id'>;
 
+/**
+ * An error, or a toast that offers an action, stays until the person closes
+ * it, so nobody loses the message or the action to a timer. Other toasts use
+ * the provider's duration. A caller's own `duration` wins.
+ */
+function durationFor({ variant, action, duration }: Toast) {
+  if (duration !== undefined) return duration;
+  return variant === 'destructive' || action !== undefined
+    ? Infinity
+    : undefined;
+}
+
 function toast(props: Toast) {
   const id = genId();
 
@@ -152,6 +164,7 @@ function toast(props: Toast) {
     type: actionTypes.ADD_TOAST,
     toast: {
       ...props,
+      duration: durationFor(props),
       id,
       open: true,
       onOpenChange: (open: boolean) => {

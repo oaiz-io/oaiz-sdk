@@ -28,7 +28,8 @@ const Alert = React.forwardRef<
 >(({ className, variant, ...props }, ref) => (
   <div
     ref={ref}
-    role="alert"
+    // Only an error interrupts; other alerts are announced politely.
+    role={variant === 'destructive' ? 'alert' : 'status'}
     className={cn(alertVariants({ variant }), className)}
     {...props}
   />

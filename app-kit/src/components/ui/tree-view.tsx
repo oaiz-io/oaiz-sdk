@@ -180,14 +180,15 @@ function TreeView({
               paddingInlineStart: `calc(var(--spacing-inline) + ${row.level - 1} * var(--spacing-stack))`,
             }}
             className={cn(
-              'flex cursor-pointer select-none items-center gap-1.5 rounded-sm py-1.5 pr-inline outline-none transition-colors duration-fast ease-move hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-mobile:py-inset [&_svg]:size-4 [&_svg]:shrink-0',
+              'flex cursor-pointer select-none items-center gap-1.5 rounded-sm py-1.5 pr-inline outline-none transition-colors duration-fast ease-move hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-selected:forced-selected max-mobile:py-inset [&_svg]:size-4 [&_svg]:shrink-0',
               isSelected && 'bg-accent text-foreground',
             )}
           >
             <span
               aria-hidden="true"
               className={cn(
-                'flex size-4 items-center justify-center text-muted-foreground',
+                // A 24px target; the negative margin keeps the 16px layout.
+                '-mx-1 flex size-6 shrink-0 items-center justify-center text-muted-foreground',
                 !hasChildren && 'invisible',
               )}
               onClick={(event) => {

@@ -29,8 +29,10 @@ const Slider = React.forwardRef<
       )}
       {...props}
     >
-      <SliderPrimitive.Track className="relative h-2 w-full grow overflow-hidden rounded-full bg-muted">
-        <SliderPrimitive.Range className="absolute h-full bg-primary" />
+      {/* The inset ring shows the track's extent at 3:1; forced colours
+          replace it with an outline and fill the range with Highlight. */}
+      <SliderPrimitive.Track className="relative h-2 w-full grow overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-input forced-colors:outline-1 forced-colors:outline-solid forced-colors:-outline-offset-1">
+        <SliderPrimitive.Range className="absolute h-full bg-primary forced-colors:bg-[Highlight]" />
       </SliderPrimitive.Track>
       {(props.value ?? props.defaultValue ?? [0]).map((_, index) => (
         <SliderPrimitive.Thumb

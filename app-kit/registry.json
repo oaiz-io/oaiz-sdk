@@ -20,6 +20,18 @@
       ]
     },
     {
+      "name": "ui-labels",
+      "type": "registry:lib",
+      "title": "UI labels",
+      "description": "The text the primitives render themselves, such as the dialog close label, which UiLabelsProvider replaces with translations",
+      "files": [
+        {
+          "path": "src/lib/ui-labels-context.ts",
+          "type": "registry:lib"
+        }
+      ]
+    },
+    {
       "name": "theme",
       "type": "registry:theme",
       "title": "OAIZ theme",
@@ -355,6 +367,7 @@
       ],
       "registryDependencies": [
         "utils",
+        "ui-labels",
         "heading",
         "text"
       ],
@@ -377,6 +390,7 @@
       ],
       "registryDependencies": [
         "utils",
+        "ui-labels",
         "heading",
         "text"
       ],
@@ -1800,7 +1814,9 @@
         }
       ],
       "registryDependencies": [
-        "utils"
+        "utils",
+        "ui-labels",
+        "dropdown-menu"
       ],
       "dependencies": [
         "react-resizable-panels@^4.14.2"

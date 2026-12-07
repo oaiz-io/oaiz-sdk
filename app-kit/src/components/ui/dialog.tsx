@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Heading } from './heading';
 import { Text } from './text';
+import { useUiLabels } from '../../lib/ui-labels-context';
 
 const Dialog = DialogPrimitive.Root;
 
@@ -33,6 +34,7 @@ type DialogContentProps = React.ComponentPropsWithoutRef<
   typeof DialogPrimitive.Content
 > & {
   motion?: 'default' | 'fade';
+  /** Name of the close button. Defaults to the `UiLabelsProvider` label. */
   closeLabel?: string;
   showCloseButton?: boolean;
   /** Replaces parts of the overlay's look, such as a lighter backdrop. */
@@ -48,13 +50,14 @@ const DialogContent = React.forwardRef<
       className,
       children,
       motion = 'default',
-      closeLabel = 'Close',
+      closeLabel,
       showCloseButton = true,
       overlayClassName,
       ...props
     },
     ref,
   ) => {
+    const labels = useUiLabels();
     const motionClasses =
       motion === 'fade'
         ? 'duration-normal ease-enter data-[state=closed]:ease-exit data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-98 data-[state=open]:zoom-in-98'
@@ -79,7 +82,7 @@ const DialogContent = React.forwardRef<
               data-testid="dialog-close-button"
             >
               <X className="h-4 w-4" />
-              <span className="sr-only">{closeLabel}</span>
+              <span className="sr-only">{closeLabel ?? labels.close}</span>
             </DialogPrimitive.Close>
           ) : null}
         </DialogPrimitive.Content>

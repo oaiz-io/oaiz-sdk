@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/app-kit",
-  "version": "0.1.4582",
+  "version": "0.1.4592",
   "description": "Source components, hooks and theme for apps built on OAIZ, to copy and change",
   "keywords": [
     "oaiz",
@@ -138,6 +138,7 @@
     "src/lib/csp-nonce.ts",
     "src/lib/format.ts",
     "src/lib/speech-level.ts",
+    "src/lib/ui-labels-context.ts",
     "src/lib/utils.ts",
     "src/styles/oaiz/app.css",
     "src/styles/oaiz/scrollbars.css",

@@ -53,8 +53,10 @@ const TabsTrigger = React.forwardRef<
         ? 'h-6 min-h-6 min-w-6 px-2 text-2xs'
         : 'px-3 py-1.5 text-sm',
       variant === 'underline'
-        ? 'h-full rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary'
-        : 'rounded-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm',
+        ? 'h-full rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary forced-colors:data-[state=inactive]:border-[Canvas]'
+        : // The card fill barely differs from the list, so the input ring is
+          // what marks the active tab.
+          'rounded-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:not-focus-visible:ring-1 data-[state=active]:not-focus-visible:ring-input data-[state=active]:forced-selected',
       className,
     )}
     {...props}

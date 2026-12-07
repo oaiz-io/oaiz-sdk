@@ -167,6 +167,8 @@
   --role-primary-foreground: var(--palette-zinc-1);
   --role-muted: var(--palette-zinc-1);
   --role-muted-foreground: var(--palette-zinc-4);
+  /* Highlighted rows and hovered controls; differs from card and popover. */
+  --role-accent: var(--role-muted);
   --role-ring: var(--palette-blue-4);
   --role-warning-foreground: oklch(
     from var(--palette-zinc-5) calc(l * 0.78) c h
@@ -175,6 +177,9 @@
   --role-text-shimmer-base: var(--palette-zinc-6);
   --role-text-shimmer-highlight: var(--palette-zinc-4);
   --role-border: var(--palette-zinc-2);
+  /* The boundary or off-state fill of a control: at least 3:1 against the
+     page, card, popover and muted surfaces. */
+  --role-input: oklch(from var(--palette-zinc-4) 0.63 c h);
   --role-input-fill: var(--role-muted);
   --role-input-fill-hover: var(--palette-zinc-2);
   --role-surface-hover: var(--palette-zinc-1);
@@ -190,7 +195,7 @@
   --role-sidebar-selected-pressed: var(--palette-zinc-2);
   --role-nav-rail: var(--palette-zinc-1);
   --role-library-preview: var(--role-nav-rail);
-  /* A selected segment is the darkest part of its control in both themes. */
+  /* A selected segment takes the primary fill, at least 3:1 against the track. */
   --role-segmented-track: var(--role-background);
   --role-segmented-hover: var(--role-muted);
   --role-segmented-selected: var(--role-primary);
@@ -411,15 +416,16 @@
   --color-popover: var(--role-popover);
   --color-primary: var(--role-primary);
   --color-primary-foreground: var(--role-primary-foreground);
-  --color-accent: var(--role-muted);
+  --color-accent: var(--role-accent);
   --color-muted: var(--role-muted);
   --color-muted-foreground: var(--role-muted-foreground);
   --color-text-shimmer-base: var(--role-text-shimmer-base);
   --color-text-shimmer-highlight: var(--role-text-shimmer-highlight);
 
-  /* Decorative dividers use a softer mix than meaningful focus and graph ink. */
+  /* Decorative dividers use a softer mix than control boundaries, focus and
+     graph ink. */
   --color-border: var(--role-border);
-  --color-input: var(--role-border);
+  --color-input: var(--role-input);
   --color-input-fill: var(--role-input-fill);
   --color-input-fill-hover: var(--role-input-fill-hover);
   --color-ring: var(--role-ring);
@@ -687,7 +693,9 @@
     var(--palette-zinc-5)
   );
   --role-muted-foreground: var(--palette-zinc-2);
+  --role-accent: var(--palette-zinc-5);
   --role-border: var(--palette-zinc-5);
+  --role-input: oklch(from var(--palette-zinc-4) 0.61 c h);
   --role-input-fill-hover: var(--palette-zinc-5);
   --role-surface-hover: var(--role-muted);
   --role-sidebar: var(--role-background);
@@ -704,8 +712,8 @@
   --role-library-preview: var(--palette-zinc-6);
   --role-segmented-track: var(--palette-zinc-5);
   --role-segmented-hover: var(--palette-zinc-4);
-  --role-segmented-selected: var(--palette-zinc-7);
-  --role-segmented-selected-foreground: var(--role-foreground);
+  --role-segmented-selected: var(--role-primary);
+  --role-segmented-selected-foreground: var(--role-primary-foreground);
 
   --role-info-bg: var(--palette-blue-5);
   --role-badge-success: var(--palette-green-5);
@@ -797,6 +805,15 @@
     outline: none !important;
   }
 
+  /* Forced colours remove the box-shadow focus rings, and `outline-none`
+     removes the outline, so every focused element gets a system outline. */
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid CanvasText !important;
+      outline-offset: 2px;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     ::before,
@@ -806,6 +823,16 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/* Marks a selected, current or highlighted item in forced colours, which
+   replace the background fills that show that state otherwise. Pair it with
+   the state variant, for example `data-[state=active]:forced-selected`. */
+@utility forced-selected {
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 

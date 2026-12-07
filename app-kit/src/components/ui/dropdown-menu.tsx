@@ -7,6 +7,35 @@ import { Text } from './text';
 
 const ModalMenuOpenContext = React.createContext(false);
 
+/**
+ * Makes the page outside `target` inert and returns the undo. A modal menu
+ * already hides that page from assistive technology (Radix `hideOthers`) and
+ * keeps focus inside itself; inert makes the hidden controls unfocusable too.
+ * Live regions stay as they are, as they do under `hideOthers`.
+ */
+function inertOutside(target: Element) {
+  const changed: Element[] = [];
+  for (
+    let node = target;
+    node.parentElement && node !== node.ownerDocument.body;
+    node = node.parentElement
+  ) {
+    for (const sibling of Array.from(node.parentElement.children)) {
+      if (
+        sibling === node ||
+        sibling.hasAttribute('inert') ||
+        sibling.matches('[aria-live], script')
+      )
+        continue;
+      sibling.setAttribute('inert', '');
+      changed.push(sibling);
+    }
+  }
+  return () => {
+    for (const element of changed) element.removeAttribute('inert');
+  };
+}
+
 const DropdownMenu = ({
   open: controlledOpen,
   defaultOpen = false,
@@ -64,7 +93,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      'flex cursor-default gap-inline select-none items-center rounded-sm px-inline py-1.5 text-sm outline-none focus:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[state=open]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+      'flex cursor-default gap-inline select-none items-center rounded-sm px-inline py-1.5 text-sm outline-none focus:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus:forced-selected data-[state=open]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
       inset && 'pl-section',
       className,
     )}
@@ -124,11 +153,25 @@ const DropdownMenuContent = React.forwardRef<
       onPointerDownOutside,
       onCloseAutoFocus,
     });
+    const modalOpen = React.useContext(ModalMenuOpenContext);
+    const [content, setContent] = React.useState<HTMLDivElement | null>(null);
+    const setRefs = React.useCallback(
+      (node: HTMLDivElement | null) => {
+        setContent(node);
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
+    React.useEffect(
+      () => (modalOpen && content ? inertOutside(content) : undefined),
+      [modalOpen, content],
+    );
 
     return (
       <DropdownMenuPrimitive.Portal>
         <DropdownMenuPrimitive.Content
-          ref={ref}
+          ref={setRefs}
           sideOffset={sideOffset}
           className={cn(
             'z-50 min-w-[8rem] overflow-hidden rounded-md border bg-popover p-1 text-foreground shadow-md outline-none duration-fast ease-enter data-[state=closed]:ease-exit data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2',
@@ -156,7 +199,7 @@ const DropdownMenuItem = React.forwardRef<
     className={cn(
       unstyled
         ? 'data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
-        : 'relative flex cursor-default select-none items-center gap-inline rounded-sm px-inline py-1.5 text-sm text-sidebar-foreground outline-none transition-colors duration-fast ease-move focus:bg-accent focus:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+        : 'relative flex cursor-default select-none items-center gap-inline rounded-sm px-inline py-1.5 text-sm text-sidebar-foreground outline-none transition-colors duration-fast ease-move focus:bg-accent focus:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus:forced-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
       !unstyled && inset && 'pl-section',
       className,
     )}
@@ -172,7 +215,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-section pr-inline text-sm outline-none transition-colors focus:bg-accent focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-section pr-inline text-sm outline-none transition-colors focus:bg-accent focus:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus:forced-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}
     checked={checked}
@@ -196,7 +239,7 @@ const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-section pr-inline text-sm outline-none transition-colors focus:bg-accent focus:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-section pr-inline text-sm outline-none transition-colors focus:bg-accent focus:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus:forced-selected data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}
     {...props}

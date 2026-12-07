@@ -14,8 +14,10 @@ const ToastViewport = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Viewport
     ref={ref}
+    // A page with controls in the bottom-right corner sets
+    // `--toast-viewport-bottom` so the stack sits above them.
     className={cn(
-      'pointer-events-none fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-inset mobile:bottom-0 mobile:right-0 mobile:top-auto mobile:flex-col half:max-w-[26.25rem]',
+      'pointer-events-none fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-inset mobile:bottom-[var(--toast-viewport-bottom,0px)] mobile:right-0 mobile:top-auto mobile:flex-col half:max-w-[26.25rem]',
       className,
     )}
     {...props}
@@ -76,7 +78,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      'absolute right-2 top-2 rounded-md p-1 text-foreground/50 opacity-0 transition-opacity hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring group-hover:opacity-100 group-[.destructive]:text-destructive-foreground group-[.destructive]:hover:text-destructive-foreground group-[.destructive]:focus:ring-destructive-foreground group-[.destructive]:focus:ring-offset-destructive',
+      'absolute right-2 top-2 flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring group-[.destructive]:text-destructive-foreground group-[.destructive]:hover:text-destructive-foreground group-[.destructive]:focus:ring-destructive-foreground group-[.destructive]:focus:ring-offset-destructive',
       className,
     )}
     toast-close=""

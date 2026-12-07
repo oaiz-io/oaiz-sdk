@@ -6,6 +6,7 @@ import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Heading } from './heading';
 import { Text } from './text';
+import { useUiLabels } from '../../lib/ui-labels-context';
 
 const Sheet = SheetPrimitive.Root;
 
@@ -72,6 +73,7 @@ interface SheetContentProps
   extends
     React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
     VariantProps<typeof sheetVariants> {
+  /** Name of the close button. Defaults to the `UiLabelsProvider` label. */
   closeLabel?: string;
 }
 
@@ -85,26 +87,29 @@ const SheetContent = React.forwardRef<
       size = 'default',
       className,
       children,
-      closeLabel = 'Close',
+      closeLabel,
       ...props
     },
     ref,
-  ) => (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content
-        ref={ref}
-        className={cn(sheetVariants({ side, size }), className)}
-        {...props}
-      >
-        {children}
-        <SheetPrimitive.Close className="absolute right-stack top-stack flex h-6 w-6 items-center justify-center rounded-sm opacity-70 outline-none ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-muted">
-          <X className="h-4 w-4" />
-          <span className="sr-only">{closeLabel}</span>
-        </SheetPrimitive.Close>
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  ),
+  ) => {
+    const labels = useUiLabels();
+    return (
+      <SheetPortal>
+        <SheetOverlay />
+        <SheetPrimitive.Content
+          ref={ref}
+          className={cn(sheetVariants({ side, size }), className)}
+          {...props}
+        >
+          {children}
+          <SheetPrimitive.Close className="absolute right-stack top-stack flex h-6 w-6 items-center justify-center rounded-sm opacity-70 outline-none ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-muted">
+            <X className="h-4 w-4" />
+            <span className="sr-only">{closeLabel ?? labels.close}</span>
+          </SheetPrimitive.Close>
+        </SheetPrimitive.Content>
+      </SheetPortal>
+    );
+  },
 );
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 

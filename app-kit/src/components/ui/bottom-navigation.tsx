@@ -80,7 +80,7 @@ const BottomNavigationItem = React.forwardRef<
         type={asChild ? undefined : type}
         data-selected={selected ? 'true' : 'false'}
         className={cn(
-          'flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] flex-1 basis-0 cursor-pointer flex-col items-center justify-start gap-1 px-0 py-2 text-center transition-colors duration-fast ease-move hover:bg-sidebar-selected active:bg-sidebar-selected-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+          'flex min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)] flex-1 basis-0 cursor-pointer flex-col items-center justify-start gap-1 px-0 py-2 text-center transition-colors duration-fast ease-move hover:bg-sidebar-selected active:bg-sidebar-selected-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[selected=true]:forced-selected',
           selected
             ? 'bg-sidebar-selected text-foreground'
             : 'text-muted-foreground',
