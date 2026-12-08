@@ -877,6 +877,16 @@ const HEIC_SEQUENCE_BRANDS = ["hevc", "hevx", "hevm", "hevs"];
 const AVIF_BRANDS = ["avif", "avis"];
 const ISO_MP4_MAJOR_BRANDS = ["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso7", "iso8", "iso9", "avc1"];
 const MAX_FTYP_BOX_SIZE = 1024;
+const TIFF_HEADERS: readonly (readonly number[])[] = [
+  [0x49, 0x49, 0x2a, 0x00],
+  [0x4d, 0x4d, 0x00, 0x2a],
+  [0x49, 0x49, 0x2b, 0x00, 0x08, 0x00, 0x00, 0x00],
+  [0x4d, 0x4d, 0x00, 0x2b, 0x00, 0x08, 0x00, 0x00],
+];
+
+function isTiffHeader(content: Uint8Array): boolean {
+  return TIFF_HEADERS.some((header) => hasPrefix(content, header));
+}
 
 function latin1(bytes: Uint8Array, start: number, end: number): string {
   return Buffer.from(bytes.subarray(start, end)).toString("latin1");
@@ -1060,6 +1070,7 @@ function activeMarkupContentType(content: Uint8Array): string {
 
 /** The content type Core stores for a bucket upload, derived from its bytes alone. */
 export function sniffBucketContentType(content: Uint8Array): string {
+  if (isTiffHeader(content)) return "image/tiff";
   const sniffed = signatureContentType(content) || detectContentType(content);
   if (sniffed === "text/plain" || sniffed === "text/xml" || sniffed === "application/xml") {
     return activeMarkupContentType(content) || sniffed;

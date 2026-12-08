@@ -66,6 +66,34 @@
       "disposition": "attachment"
     },
     {
+      "name": "tiff_little_endian",
+      "base64": "SUkqAAgAAAA=",
+      "stored": "image/tiff",
+      "served": "image/tiff",
+      "disposition": "attachment"
+    },
+    {
+      "name": "tiff_big_endian",
+      "base64": "TU0AKgAAAAg=",
+      "stored": "image/tiff",
+      "served": "image/tiff",
+      "disposition": "attachment"
+    },
+    {
+      "name": "bigtiff_little_endian",
+      "base64": "SUkrAAgAAAAQAAAAAAAAAA==",
+      "stored": "image/tiff",
+      "served": "image/tiff",
+      "disposition": "attachment"
+    },
+    {
+      "name": "bigtiff_big_endian",
+      "base64": "TU0AKwAIAAAAAAAAAAAAEA==",
+      "stored": "image/tiff",
+      "served": "image/tiff",
+      "disposition": "attachment"
+    },
+    {
       "name": "heic",
       "base64": "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAAACGZyZWU=",
       "stored": "image/heic",
