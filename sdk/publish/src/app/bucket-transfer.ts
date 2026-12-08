@@ -8,8 +8,8 @@ import { failure, failureFrom, failureFromBody, type OaizResponse } from "./resp
 export const BUCKET_SINGLE_UPLOAD_MAX_BYTES = 30 * 1024 * 1024;
 /** The largest file a bucket accepts. */
 export const BUCKET_UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
-/** Objects download in ranges of this many bytes. */
-export const BUCKET_DOWNLOAD_RANGE_BYTES = 32 * 1024 * 1024;
+/** Objects download in ranges of this size, staying below the 32 MiB HTTP/1.1 response limit including headers. */
+export const BUCKET_DOWNLOAD_RANGE_BYTES = 16 * 1024 * 1024;
 
 const MAX_ATTEMPTS_PER_OFFSET = 5;
 const MAX_COMPLETE_ATTEMPTS = 4;

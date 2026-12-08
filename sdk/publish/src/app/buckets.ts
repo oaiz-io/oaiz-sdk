@@ -276,7 +276,7 @@ export class OaizBucket {
 
   /**
    * Downloads the raw bytes of one object selected by live `path` or specific version `objectId`
-   * as a `Blob`, in 32 MiB ranges of one version. Never throws.
+   * as a `Blob`, in 16 MiB ranges of one version. Never throws.
    */
   async download(
     pathOrObjectId: OaizBucketObjectSelector,

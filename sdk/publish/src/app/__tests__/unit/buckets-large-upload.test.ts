@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BUCKET_DOWNLOAD_RANGE_BYTES } from "../../bucket-transfer";
 import { createClient } from "../../index";
 
 const API_URL = "https://api.oaiz.test";
@@ -536,6 +537,33 @@ describe("OaizBucket ranged download", () => {
     };
   }
 
+  function patternedBytes(size: number): Uint8Array {
+    const content = new Uint8Array(size);
+    for (let i = 0; i < size; i += 4093) content[i] = (i % 251) + 1;
+    content[0] = 0x11;
+    content[size - 1] = 0x22;
+    if (size > BUCKET_DOWNLOAD_RANGE_BYTES) {
+      content[BUCKET_DOWNLOAD_RANGE_BYTES - 1] = 0x33;
+      content[BUCKET_DOWNLOAD_RANGE_BYTES] = 0x44;
+    }
+    return content;
+  }
+
+  function expectRangeBelowCap(range: string): void {
+    const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+    expect(match).not.toBeNull();
+    const first = Number(match![1]);
+    const last = Number(match![2]);
+    expect(last - first + 1).toBeGreaterThan(0);
+    expect(last - first + 1).toBeLessThan(32 * MiB);
+  }
+
+  it("keeps the download range size strictly below 32 MiB", () => {
+    expect(BUCKET_DOWNLOAD_RANGE_BYTES).toBeGreaterThan(0);
+    expect(BUCKET_DOWNLOAD_RANGE_BYTES).toBeLessThan(32 * MiB);
+    expect(BUCKET_DOWNLOAD_RANGE_BYTES).toBe(16 * MiB);
+  });
+
   it("downloads an object over 32 MiB in ranges pinned to its version and returns identical bytes", async () => {
     const content = new Uint8Array(40 * MiB);
     for (let i = 0; i < content.length; i += 4096) content[i] = i % 251;
@@ -545,10 +573,103 @@ describe("OaizBucket ranged download", () => {
     const downloaded = Buffer.from(await result.data!.arrayBuffer());
     expect(downloaded.length).toBe(content.length);
     expect(Buffer.compare(downloaded, Buffer.from(content))).toBe(0);
-    const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)));
-    expect(bodies[0]).toEqual({ path: "rooms/scan.pdf" });
-    expect(bodies.at(-1)).toEqual({ objectId: OBJECT_ID });
-    expect(headersOf(fetchMock.mock.calls.at(-1)?.[1]).Range).toBe(`bytes=${32 * MiB}-${64 * MiB - 1}`);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)).toEqual([
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/get`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+    ]);
+    const contentCalls = fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/objects/content"));
+    expect(contentCalls).toHaveLength(3);
+    expect(contentCalls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { path: "rooms/scan.pdf" },
+      { objectId: OBJECT_ID },
+      { objectId: OBJECT_ID },
+    ]);
+    const ranges = contentCalls.map(([, init]) => headersOf(init).Range);
+    expect(ranges).toEqual([
+      `bytes=0-${16 * MiB - 1}`,
+      `bytes=${16 * MiB}-${32 * MiB - 1}`,
+      `bytes=${32 * MiB}-${48 * MiB - 1}`,
+    ]);
+    for (const range of ranges) expectRangeBelowCap(range);
+  });
+
+  it("downloads an exact 16 MiB object by path with one content request and no metadata lookup", async () => {
+    const content = patternedBytes(16 * MiB);
+    fetchMock.mockImplementation(rangeServer(content));
+    const result = await createClient({ url: API_URL, key: KEY }).bucket(BUCKET_ID).download("rooms/scan.pdf");
+    expect(result.error).toBeNull();
+    expect(result.status).toBe(200);
+    const downloaded = Buffer.from(await result.data!.arrayBuffer());
+    expect(downloaded.length).toBe(content.length);
+    expect(Buffer.compare(downloaded, Buffer.from(content))).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)).toEqual([
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+    ]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ path: "rooms/scan.pdf" });
+    const range = headersOf(fetchMock.mock.calls[0]?.[1]).Range;
+    expect(range).toBe(`bytes=0-${16 * MiB - 1}`);
+    expectRangeBelowCap(range);
+  });
+
+  it("downloads an exact 32 MiB object by path in two pinned 16 MiB ranges", async () => {
+    const content = patternedBytes(32 * MiB);
+    fetchMock.mockImplementation(rangeServer(content));
+    const result = await createClient({ url: API_URL, key: KEY }).bucket(BUCKET_ID).download("rooms/scan.pdf");
+    expect(result.error).toBeNull();
+    expect(result.status).toBe(200);
+    const downloaded = Buffer.from(await result.data!.arrayBuffer());
+    expect(downloaded.length).toBe(content.length);
+    expect(Buffer.compare(downloaded, Buffer.from(content))).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)).toEqual([
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/get`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+    ]);
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { path: "rooms/scan.pdf" },
+      { path: "rooms/scan.pdf" },
+      { objectId: OBJECT_ID },
+    ]);
+    const ranges = [
+      headersOf(fetchMock.mock.calls[0]?.[1]).Range,
+      headersOf(fetchMock.mock.calls[2]?.[1]).Range,
+    ];
+    expect(ranges).toEqual([
+      `bytes=0-${16 * MiB - 1}`,
+      `bytes=${16 * MiB}-${32 * MiB - 1}`,
+    ]);
+    for (const range of ranges) expectRangeBelowCap(range);
+  });
+
+  it("downloads a 32 MiB object by objectId in 16 MiB ranges without a metadata lookup", async () => {
+    const content = patternedBytes(32 * MiB);
+    fetchMock.mockImplementation(rangeServer(content));
+    const result = await createClient({ url: API_URL, key: KEY }).bucket(BUCKET_ID).download({ objectId: OBJECT_ID });
+    expect(result.error).toBeNull();
+    expect(result.status).toBe(200);
+    const downloaded = Buffer.from(await result.data!.arrayBuffer());
+    expect(downloaded.length).toBe(content.length);
+    expect(Buffer.compare(downloaded, Buffer.from(content))).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)).toEqual([
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+    ]);
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { objectId: OBJECT_ID },
+      { objectId: OBJECT_ID },
+    ]);
+    const ranges = fetchMock.mock.calls.map(([, init]) => headersOf(init).Range);
+    expect(ranges).toEqual([
+      `bytes=0-${16 * MiB - 1}`,
+      `bytes=${16 * MiB}-${32 * MiB - 1}`,
+    ]);
+    for (const range of ranges) expectRangeBelowCap(range);
   });
 
   it("downloads a small object with one request", async () => {
@@ -557,10 +678,11 @@ describe("OaizBucket ranged download", () => {
     const result = await createClient({ url: API_URL, key: KEY }).bucket(BUCKET_ID).download(OBJECT_ID);
     expect(new Uint8Array(await result.data!.arrayBuffer())).toEqual(content);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(headersOf(fetchMock.mock.calls[0]?.[1]).Range).toBe(`bytes=0-${16 * MiB - 1}`);
   });
 
   it("refuses when the path names another version between ranges", async () => {
-    const content = new Uint8Array(40 * MiB);
+    const content = new Uint8Array(BUCKET_DOWNLOAD_RANGE_BYTES + 1);
     const serve = rangeServer(content);
     fetchMock.mockImplementation(async (input, init) => {
       if (String(input).endsWith("/objects/get")) return json(200, { ...object(content.length), etag: '"other"' });
@@ -569,5 +691,10 @@ describe("OaizBucket ranged download", () => {
     const result = await createClient({ url: API_URL, key: KEY }).bucket(BUCKET_ID).download("rooms/scan.pdf");
     expect(result.status).toBe(409);
     expect(result.error?.code).toBe("storage-bucket-object-changed");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`)).toEqual([
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/content`,
+      `POST ${API_URL}/storage/buckets/${BUCKET_ID}/objects/get`,
+    ]);
   });
 });
