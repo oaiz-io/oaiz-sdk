@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import { createTestAuth } from "./auth";
 import { createTestBucketStore, fileStoreNotEnabled, refuseCrossSiteBucketRequest } from "./buckets";
@@ -47,6 +48,7 @@ const rowsRoute =
 const functionCallRoute = /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/functions\/call$/;
 
 const appUsersRoute = /^\/__oaiz\/api\/user\/apps\/([^/]+)\/users$/;
+const userAvatarRoute = /^\/__oaiz\/api\/user\/([^/]+)\/avatar$/;
 const databaseFilesUploadRoute = /^\/storage\/databases\/([^/]+)\/files$/;
 const databaseFileContentRoute = /^\/storage\/databases\/([^/]+)\/files\/([^/]+)\/content$/;
 const databaseFileMetadataRoute = /^\/storage\/databases\/([^/]+)\/files\/([^/]+)$/;
@@ -96,9 +98,18 @@ interface DatabaseFiles {
   seedSQL: string;
 }
 
-/** What the folder holds: the members file and every database's files, by lower-case id. */
+/** One test member's avatar file loaded from the tests folder. */
+interface TestAvatar {
+  bytes: Buffer;
+  contentType: string;
+  sha256: string;
+  url: string;
+}
+
+/** What the folder holds: the members file, loaded avatars, and every database's files, by lower-case id. */
 interface TestFiles {
   members: OaizTestMembers;
+  avatars: Map<string, TestAvatar>;
   databases: Map<string, DatabaseFiles>;
 }
 
@@ -142,7 +153,10 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
     return (open.get(id) ?? build(id, database)).database;
   };
 
-  const auth = createTestAuth(() => files.members.members);
+  const auth = createTestAuth(
+    () => files.members.members,
+    (memberId) => files.avatars.get(memberId.toLowerCase())?.url,
+  );
   const fileStore = createTestFileStore();
   const databaseFileStore = createTestDatabaseFileStore();
   const bucketStore = createTestBucketStore(() => files.members.buckets ?? [], () => files.members.grants);
@@ -223,12 +237,59 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
       .filter((member) => userId === undefined || member.id.toLowerCase() === userId)
       .filter((member) => member.name.toLowerCase().includes(search))
       .sort((a, b) => (a.id.toLowerCase() < b.id.toLowerCase() ? 1 : -1));
-    const items = audience.slice(0, pageSize).map(({ id, name }) => ({ id, name }));
+    const items = audience.slice(0, pageSize).map(({ id, name }) => {
+      const avatar = files.avatars.get(id.toLowerCase());
+      return avatar === undefined ? { id, name } : { id, name, avatarUrl: avatar.url };
+    });
     const hasMore = audience.length > pageSize;
     return new Response(
       JSON.stringify({ items, nextCursor: hasMore ? items[items.length - 1].id : null, hasMore }),
       { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } },
     );
+  }
+
+  /** Serves a test member's profile picture under the same safe-read rules as Core's `/user/{userUUID}/avatar`. */
+  function getUserAvatar(request: Request, userId: string): Response {
+    const signedIn = auth.authenticateSafeRead(request);
+    if (signedIn instanceof Response) return signedIn;
+    const params = new URL(request.url).searchParams;
+    const rawFormat = params.get("format");
+    if (rawFormat !== null && !["png", "jpeg", "webp", "avif"].includes(rawFormat)) {
+      return json(400, { message: "Image format must be png, jpeg, webp or avif", slug: "identity-image-format-invalid" });
+    }
+    const rawSize = params.get("size");
+    if (rawSize !== null && !["64", "128", "256"].includes(rawSize)) {
+      return json(400, { message: "Image size must be 64, 128 or 256", slug: "identity-image-size-invalid" });
+    }
+    const target = files.members.members.find((member) => member.id.toLowerCase() === userId.toLowerCase());
+    if (target === undefined) {
+      return json(404, { message: "user not found", slug: "user-not-found" });
+    }
+    const baseHeaders = {
+      "cross-origin-resource-policy": "same-origin",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    };
+    const avatar = files.avatars.get(target.id.toLowerCase());
+    if (avatar === undefined) {
+      return new Response(null, {
+        status: 204,
+        headers: { ...baseHeaders, "cache-control": "private, no-store" },
+      });
+    }
+    const etag = `"${avatar.sha256}"`;
+    const revalidatedHeaders = { ...baseHeaders, "cache-control": "private, no-cache", etag };
+    if (matchesIfNoneMatch(request.headers.get("if-none-match"), avatar.sha256)) {
+      return new Response(null, { status: 304, headers: revalidatedHeaders });
+    }
+    return new Response(request.method === "HEAD" ? null : new Uint8Array(avatar.bytes), {
+      status: 200,
+      headers: {
+        ...revalidatedHeaders,
+        "content-type": avatar.contentType,
+        "content-disposition": "inline",
+      },
+    });
   }
 
   const callFunction = (request: Request, id: string) =>
@@ -293,6 +354,16 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
           });
         }
         return listAppUsers(request, decodeURIComponent(usersRoute[1]));
+      }
+      const avatarRoute = userAvatarRoute.exec(path);
+      if (avatarRoute) {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return new Response("404 page not found", {
+            status: 404,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        return getUserAvatar(request, decodeSegment(avatarRoute[1]));
       }
       const apiPath = path.startsWith(`${apiPrefix}/`) ? path.slice(apiPrefix.length) : null;
       if (apiPath !== null && bucketLookupRoute.test(apiPath)) {
@@ -559,7 +630,42 @@ async function readTestFiles(directory: string): Promise<TestFiles> {
       throw new Error(`${databaseFile(id, ".seed.sql")} has no schema file ${databaseFile(id, ".sql")}`);
     }
   }
-  return { members, databases };
+  const avatars = new Map<string, TestAvatar>();
+  const rootDir = resolve(directory);
+  for (const member of members.members) {
+    if (member.avatar === undefined) continue;
+    const resolved = resolve(rootDir, member.avatar);
+    if (!resolved.startsWith(rootDir + sep)) {
+      throw new Error(`tests/members.json avatar ${member.avatar} must stay inside tests/`);
+    }
+    const bytes = await readFile(resolved);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    avatars.set(member.id.toLowerCase(), {
+      bytes,
+      contentType: avatarContentType(member.avatar),
+      sha256,
+      url: `/__oaiz/api/user/${encodeURIComponent(member.id)}/avatar?v=${sha256.slice(0, 12)}`,
+    });
+  }
+
+  return { members, avatars, databases };
+}
+
+function avatarContentType(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".avif")) return "image/avif";
+  return "image/png";
+}
+
+function matchesIfNoneMatch(header: string | null, sha256: string): boolean {
+  if (!header) return false;
+  for (const candidate of header.split(",")) {
+    const trimmed = candidate.trim().replace(/^W\//, "");
+    if (trimmed === `"${sha256}"`) return true;
+  }
+  return false;
 }
 
 async function readOptional(path: string): Promise<string | undefined> {

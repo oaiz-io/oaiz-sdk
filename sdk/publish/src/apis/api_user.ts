@@ -5,13 +5,14 @@ import * as models from "../models";
 /**
  * List the people who can use an app.
  *
- * Returns the user IDs and display names of verified people with access through
- * a direct, Team or organisation grant or their Administrator role. An app
- * session can read its own app, and a first-party caller needs access to the
- * named app. A missing or inaccessible app returns 404 `app-not-found`.
- * Search matches display names case-insensitively. `userId` limits results to
- * that person if they are in the audience. Pages are ordered by descending user
- * ID. Pass the opaque `nextCursor` to continue with the same filters.
+ * Returns the user IDs, display names and optional profile picture URLs of
+ * verified people with access through a direct, Team or organisation grant or
+ * their Administrator role. An app session can read its own app, and a
+ * first-party caller needs access to the named app. A missing or inaccessible
+ * app returns 404 `app-not-found`. Search matches display names
+ * case-insensitively. `userId` limits results to that person if they are in the
+ * audience. Pages are ordered by descending user ID. Pass the opaque
+ * `nextCursor` to continue with the same filters.
  */
 export const listAppUsers = async function (
   this: Client,

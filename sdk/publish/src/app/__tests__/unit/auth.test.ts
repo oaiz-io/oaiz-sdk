@@ -211,6 +211,42 @@ describe("getUser", () => {
     });
   });
 
+  it("parses avatarUrl when OAIZ includes one and ignores empty values", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        status: 200,
+        body: {
+          sub: "member-1",
+          email: "ada@acme.test",
+          emailVerified: true,
+          name: "Ada",
+          avatarUrl: "/__oaiz/api/user/member-1/avatar?v=0123456789ab",
+          expiresAt: EXPIRES_AT,
+        },
+      }),
+    );
+    const withAvatar = await app().auth.getUser();
+    expect(withAvatar).toEqual({
+      data: {
+        id: "member-1",
+        email: "ada@acme.test",
+        emailVerified: true,
+        name: "Ada",
+        avatarUrl: "/__oaiz/api/user/member-1/avatar?v=0123456789ab",
+      },
+      error: null,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        status: 200,
+        body: { sub: "member-1", name: "Ada", avatarUrl: "", expiresAt: EXPIRES_AT },
+      }),
+    );
+    const emptyAvatar = await app().auth.getUser();
+    expect(emptyAvatar.data).toEqual({ id: "member-1", name: "Ada" });
+  });
+
   it("answers signed out without a session", async () => {
     signedIn = false;
     expect((await app().auth.getUser()).error?.code).toBe("auth-signed-out");

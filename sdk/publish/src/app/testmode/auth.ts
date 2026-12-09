@@ -36,7 +36,10 @@ const pageTitle = "Sign in as a test member";
 const clearCookie = `${sessionCookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 
 /** The test sessions of the members `members` returns, read on every sign-in so a reset members file applies. */
-export function createTestAuth(members: () => readonly OaizTestMember[]): TestAuth {
+export function createTestAuth(
+  members: () => readonly OaizTestMember[],
+  avatarUrlFor?: (memberId: string) => string | undefined,
+): TestAuth {
   const sessions = new Map<string, SignInSession>();
 
   function open(member: OaizTestMember, clientId: string): string {
@@ -133,11 +136,13 @@ ${forms}
     const signedIn = authenticate(request);
     if (signedIn instanceof Response) return signedIn;
     const { member } = signedIn;
+    const avatarUrl = avatarUrlFor?.(member.id);
     return json(200, {
       sub: member.id,
       email: member.email,
       emailVerified: true,
       name: member.name,
+      ...(avatarUrl !== undefined ? { avatarUrl } : {}),
       expiresAt: new Date(Date.now() + accessLifetimeMs).toISOString(),
     }, noStore);
   }

@@ -233,6 +233,121 @@ describe("test server", () => {
     }
   });
 
+  it("serves member profile pictures in session, listUsers and safe-read avatar route", async () => {
+    const pngHeader = "\x89PNG\r\n\x1a\nfake-png-bytes";
+    const avatarFolder = await testFolder({
+      "members.json": JSON.stringify({
+        members: [
+          { id: ADA, name: "Ada Lovelace", email: "ada@example.test", avatar: "avatars/ada.png" },
+          { id: GRACE, name: "Grace Hopper", email: "grace@example.test" },
+        ],
+      }),
+      "avatars/ada.png": pngHeader,
+    });
+    const avatarServer = await createTestServer({ directory: avatarFolder.directory });
+    try {
+      const adaCookie = avatarServer.sessionCookie(ADA, APP);
+      const graceCookie = avatarServer.sessionCookie(GRACE, APP);
+
+      const adaSession = await avatarServer.handle(
+        new Request("http://app.example.test:4381/__oaiz/auth/session", {
+          headers: { cookie: adaCookie, "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
+        }),
+      );
+      expect(adaSession.status).toBe(200);
+      const adaBody = (await adaSession.json()) as Record<string, unknown>;
+      expect(adaBody.avatarUrl).toMatch(new RegExp(`^/__oaiz/api/user/${ADA}/avatar\\?v=[0-9a-f]{12}$`));
+
+      const graceSession = await avatarServer.handle(
+        new Request("http://app.example.test:4381/__oaiz/auth/session", {
+          headers: { cookie: graceCookie, "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
+        }),
+      );
+      expect((await graceSession.json()) as Record<string, unknown>).not.toHaveProperty("avatarUrl");
+
+      const listResp = await avatarServer.handle(
+        new Request(`http://app.example.test:4381/__oaiz/api/user/apps/${APP}/users`, {
+          headers: { cookie: graceCookie, "sec-fetch-site": "same-origin", "x-oaiz-request": "1" },
+        }),
+      );
+      expect(listResp.status).toBe(200);
+      expect((await listResp.json()).items).toEqual([
+        { id: GRACE, name: "Grace Hopper" },
+        { id: ADA, name: "Ada Lovelace", avatarUrl: adaBody.avatarUrl },
+      ]);
+
+      // Plain <img> safe-read (Sec-Fetch-Site: same-origin, NO X-OAIZ-Request).
+      const imgResp = await avatarServer.handle(
+        new Request(`http://app.example.test:4381${adaBody.avatarUrl as string}&size=128&format=webp`, {
+          headers: { cookie: graceCookie, "sec-fetch-site": "same-origin" },
+        }),
+      );
+      expect(imgResp.status).toBe(200);
+      expect(imgResp.headers.get("content-type")).toBe("image/png");
+      expect(imgResp.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+      expect(imgResp.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+      expect(imgResp.headers.get("content-disposition")).toBe("inline");
+      expect(imgResp.headers.get("cache-control")).toBe("private, no-cache");
+      const etag = imgResp.headers.get("etag");
+      expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
+
+      const notModified = await avatarServer.handle(
+        new Request(`http://app.example.test:4381${adaBody.avatarUrl as string}`, {
+          headers: { cookie: graceCookie, "sec-fetch-site": "same-origin", "if-none-match": etag! },
+        }),
+      );
+      expect(notModified.status).toBe(304);
+
+      const absentResp = await avatarServer.handle(
+        new Request(`http://app.example.test:4381/__oaiz/api/user/${GRACE}/avatar`, {
+          headers: { cookie: adaCookie, "sec-fetch-site": "same-origin" },
+        }),
+      );
+      expect(absentResp.status).toBe(204);
+      expect(absentResp.headers.get("cache-control")).toBe("private, no-store");
+
+      const unknownResp = await avatarServer.handle(
+        new Request(`http://app.example.test:4381/__oaiz/api/user/${ALAN}/avatar`, {
+          headers: { cookie: adaCookie, "sec-fetch-site": "same-origin" },
+        }),
+      );
+      expect(unknownResp.status).toBe(404);
+
+      const badSize = await avatarServer.handle(
+        new Request(`http://app.example.test:4381/__oaiz/api/user/${ADA}/avatar?size=999`, {
+          headers: { cookie: adaCookie, "sec-fetch-site": "same-origin" },
+        }),
+      );
+      expect(badSize.status).toBe(400);
+
+      const crossSite = await avatarServer.handle(
+        new Request(`http://app.example.test:4381/__oaiz/api/user/${ADA}/avatar`, {
+          headers: { cookie: adaCookie, "sec-fetch-site": "cross-site" },
+        }),
+      );
+      expect(crossSite.status).toBe(403);
+    } finally {
+      await avatarServer.close();
+      await avatarFolder.dispose();
+    }
+  });
+
+  it.each(["../escape.png", "/absolute.png", "avatars/photo.svg", ""])(
+    "refuses invalid member avatar path %j in tests/members.json",
+    async (badAvatar) => {
+      const folder = await testFolder({
+        "members.json": JSON.stringify({
+          members: [{ id: ADA, name: "Ada", email: "ada@example.test", avatar: badAvatar }],
+        }),
+      });
+      try {
+        await expect(createTestServer({ directory: folder.directory })).rejects.toThrow(/avatar/);
+      } finally {
+        await folder.dispose();
+      }
+    },
+  );
+
   it.each(["rows/select", "functions/call"])(
     "answers %s called with another method than POST as Core's router does",
     async (route) => {

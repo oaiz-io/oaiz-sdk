@@ -49,7 +49,15 @@ export async function whoIsSignedIn() {
   const { data: session } = await oaiz.auth.getSession();
   if (session === null) return null;
   const { data: user } = await oaiz.auth.getUser();
-  return user?.name ?? user?.email ?? null;
+  // user carries { id, name, email, emailVerified, avatarUrl } when present in OAIZ.
+  return user;
+}
+
+export async function listAppPeople() {
+  // Returns { items: [{ id, name, avatarUrl }], hasMore, nextCursor } for verified people who can use the app.
+  const { data, error } = await oaiz.listUsers();
+  if (error) throw new Error(error.message);
+  return data.items;
 }
 
 export async function signOut() {
@@ -510,8 +518,11 @@ In any other mode the same plugin sends `/__oaiz/` to the OAIZ API, as described
   ```
 
   Only `members` is required. Member and team IDs are UUIDs, as in OAIZ. A member's `role` is
-  `member` (the default) or `administrator`, and its `teams` lists IDs from the top-level `teams`.
-  `grants` sets the app's access per database; a database left out gets `edit`.
+  `member` (the default) or `administrator`, its `teams` lists IDs from the top-level `teams`, and
+  its optional `avatar` names a relative image file under `tests/` (`.png`, `.jpg`, `.jpeg`,
+  `.webp`, or `.avif`) served at `/__oaiz/api/user/{id}/avatar` and exposed as `avatarUrl` on
+  `auth.getSession()`, `auth.getUser()`, and `listUsers()`. `grants` sets the app's access per
+  database; a database left out gets `edit`.
 
 The plugin reads the folder on the first request, so after you change a file in `tests/`, restart
 the dev server.

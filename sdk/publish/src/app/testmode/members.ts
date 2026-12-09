@@ -14,6 +14,8 @@ export interface OaizTestMember {
   teams?: string[];
   /** The member's organisation role; `member` when omitted. */
   role?: "member" | "administrator";
+  /** Optional relative path to a profile picture file under `tests/` (`.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`). */
+  avatar?: string;
 }
 
 /** The grant the app has on one database or bucket. */
@@ -60,7 +62,7 @@ export function parseMembers(text: string, what: string): OaizTestMembers {
   });
   const members = array(root.members ?? [], `${what} members`).map((member, index): OaizTestMember => {
     const where = `${what} members[${index}]`;
-    const fields = object(member, where, memberShape, ["id", "name", "email", "teams", "role"]);
+    const fields = object(member, where, memberShape, ["id", "name", "email", "teams", "role", "avatar"]);
     const read: OaizTestMember = {
       id: nonEmpty(fields.id, `${where}.id`),
       name: nonEmpty(fields.name, `${where}.name`),
@@ -74,6 +76,9 @@ export function parseMembers(text: string, what: string): OaizTestMembers {
         throw new Error(`${where}.role is "member" or "administrator"`);
       }
       read.role = fields.role;
+    }
+    if (fields.avatar !== undefined) {
+      read.avatar = relativeAvatarPath(fields.avatar, `${where}.avatar`);
     }
     return read;
   });
@@ -130,4 +135,22 @@ function array(value: unknown, what: string): unknown[] {
 function nonEmpty(value: unknown, what: string): string {
   if (typeof value !== "string" || value === "") throw new Error(`${what} is not a text`);
   return value;
+}
+
+const avatarExtensions = [".png", ".jpg", ".jpeg", ".webp", ".avif"];
+
+function relativeAvatarPath(value: unknown, what: string): string {
+  const path = nonEmpty(value, what);
+  if (path.startsWith("/") || path.startsWith("\\") || path.includes("\0") || /^[a-zA-Z]:/.test(path)) {
+    throw new Error(`${what} must be a relative path inside tests/`);
+  }
+  const segments = path.split(/[\\/]/);
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new Error(`${what} must be a relative path inside tests/`);
+  }
+  const lower = path.toLowerCase();
+  if (!avatarExtensions.some((ext) => lower.endsWith(ext))) {
+    throw new Error(`${what} must end in .png, .jpg, .jpeg, .webp or .avif`);
+  }
+  return path;
 }

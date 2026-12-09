@@ -18,6 +18,8 @@ export interface OaizUser {
   emailVerified?: boolean;
   /** The member's full name. */
   name?: string;
+  /** A same-origin URL for the member's profile picture when set in OAIZ. Supports optional `size` (`64`, `128`, `256`) and `format` (`png`, `jpeg`, `webp`, `avif`) query parameters. */
+  avatarUrl?: string;
 }
 
 /** Every auth method resolves to this or to `{ error }`; none throws. */
@@ -253,6 +255,7 @@ function parseSession(body: unknown): OaizSession | undefined {
   if (typeof body.email === "string") user.email = body.email;
   if (typeof body.emailVerified === "boolean") user.emailVerified = body.emailVerified;
   if (typeof body.name === "string") user.name = body.name;
+  if (typeof body.avatarUrl === "string" && body.avatarUrl !== "") user.avatarUrl = body.avatarUrl;
   return { expiresAt, user };
 }
 
