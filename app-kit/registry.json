@@ -1006,7 +1006,7 @@
           "type": "registry:component"
         }
       ],
-      "docs": "Prefer sidebarAppearance=\"inverted\" for contrasting navigation; customise --role-sidebar-primary and --role-sidebar-primary-foreground independently of the page primary pair. Mark the current page with active: true on its nav item; pass user and onSignOut from SessionGate; pass the app's actions and records as commands, and read matching records in onCommandSearch."
+      "docs": "Prefer sidebarAppearance=\"inverted\" for contrasting navigation; customise --role-sidebar-primary and --role-sidebar-primary-foreground independently of the page primary pair. Mark the current page with active: true on its nav item; pass user (including avatarUrl when set) and onSignOut from SessionGate; pass the app's actions and records as commands, and read matching records in onCommandSearch."
     },
     {
       "name": "page-header",
@@ -1112,7 +1112,7 @@
           "type": "registry:component"
         }
       ],
-      "docs": "Use it in the first column of a list of people or customers; round for a person."
+      "docs": "Use it in the first column of a list of people or customers; round for a person, and pass image={person.avatarUrl} to show an OAIZ profile picture with initials fallback."
     },
     {
       "name": "empty-state",
@@ -1456,7 +1456,7 @@
         "property-picker",
         "record-name"
       ],
-      "docs": "Pass your signed-in app client with listUsers as client. Set value to the record's user ID and save the user ID or null from onChange."
+      "docs": "Pass your signed-in app client with listUsers as client. Displays each person's OAIZ profile picture when avatarUrl is present. Set value to the record's user ID and save the user ID or null from onChange."
     },
     {
       "name": "list-view",

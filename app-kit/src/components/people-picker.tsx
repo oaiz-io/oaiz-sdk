@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PropertyPicker, type PropertyPickerProps } from './property-picker';
 import { RecordMark } from './record-name';
 
-type Person = { id: string; name: string };
+type Person = { id: string; name: string; avatarUrl?: string };
 type ListError = { message: string };
 type ListParams = { query?: string; cursor?: string; userId?: string };
 type PeopleClient = {
@@ -35,8 +35,8 @@ type Page = {
   error: ListError | null;
 };
 
-function optionFor({ id, name }: Person) {
-  return { value: id, label: name, icon: <RecordMark name={name} round /> };
+function optionFor({ id, name, avatarUrl }: Person) {
+  return { value: id, label: name, icon: <RecordMark name={name} image={avatarUrl} round /> };
 }
 
 async function listPeople(client: PeopleClient, params: ListParams, signal: AbortSignal) {

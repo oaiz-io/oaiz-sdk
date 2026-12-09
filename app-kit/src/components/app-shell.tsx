@@ -15,7 +15,7 @@ import {
   useHotkey,
   type CommandPaletteGroup,
 } from './command-palette';
-import { Avatar, AvatarFallback } from './ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { BottomNavigation, BottomNavigationItem } from './ui/bottom-navigation';
 import { Button } from './ui/button';
 import {
@@ -57,7 +57,7 @@ export type AppShellNavSection = {
   items: AppShellNavItem[];
 };
 
-export type AppShellUser = { name?: string; email?: string };
+export type AppShellUser = { name?: string; email?: string; avatarUrl?: string };
 
 export type AppShellMessages = {
   skipToContent: string;
@@ -594,6 +594,13 @@ export function AppShell({
                   aria-label={messages.account}
                 >
                   <Avatar className="size-7">
+                    {user.avatarUrl && (
+                      <AvatarImage
+                        src={user.avatarUrl}
+                        alt=""
+                        className="object-cover"
+                      />
+                    )}
                     <AvatarFallback className="text-xs">
                       {initials(user)}
                     </AvatarFallback>
