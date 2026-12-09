@@ -799,10 +799,14 @@
     min-height: 100%;
   }
 
-  /* Suppresses false-positive :focus-visible outlines when an overlay closes
-     via pointer selection and programmatically restores focus onto its trigger. */
+  /* Suppresses false-positive :focus-visible outlines and Tailwind focus rings
+     when an overlay closes via pointer selection and programmatically restores
+     focus onto its trigger. */
   [data-pointer-close-focus]:focus-visible {
     outline: none !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+    --tw-inset-ring-shadow: 0 0 #0000 !important;
   }
 
   /* Forced colours remove the box-shadow focus rings, and `outline-none`

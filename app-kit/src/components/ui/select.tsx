@@ -243,7 +243,11 @@ const SelectItem = React.forwardRef<
       className={cn(
         'relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         selectionIndicator === 'check'
-          ? 'pl-section pr-inline focus:bg-accent focus:text-foreground focus:ring-1 focus:ring-inset focus:ring-ring focus:forced-selected'
+          ? [
+              'pl-section pr-inline focus:bg-accent focus:text-foreground focus:forced-selected',
+              !input.pointerInput &&
+                'focus:ring-1 focus:ring-inset focus:ring-ring',
+            ]
           : [
               'px-inset data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
               input.pointerInput

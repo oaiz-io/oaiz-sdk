@@ -139,8 +139,9 @@ interface PointerCloseFocusHandlers<
 /**
  * Wraps an overlay content's handlers so that closing by pointer hides the
  * focus ring on the trigger Radix refocuses. Spread the result onto the Radix
- * content after the caller's remaining props; the caller's own handlers still
- * run first.
+ * content after the caller's remaining props. The caller's own handlers run
+ * first, except `onCloseAutoFocus`, which runs after the suppression is armed
+ * so focus it moves elsewhere is covered too.
  */
 export function usePointerCloseFocus<
   TEscape extends Event,
@@ -198,10 +199,10 @@ export function usePointerCloseFocus<
     onCloseAutoFocus: (event: TCloseAutoFocus) => {
       const closedByPointer = closedByPointerRef.current;
       closedByPointerRef.current = false;
-      onCloseAutoFocus?.(event);
-      if (!event.defaultPrevented && closedByPointer) {
+      if (closedByPointer) {
         suppressPointerAutoFocusRing();
       }
+      onCloseAutoFocus?.(event);
     },
   };
 }

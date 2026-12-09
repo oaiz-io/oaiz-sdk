@@ -3,7 +3,7 @@ import * as SheetPrimitive from '@radix-ui/react-dialog';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 
-import { cn } from '../../lib/utils';
+import { cn, usePointerCloseFocus } from '../../lib/utils';
 import { Heading } from './heading';
 import { Text } from './text';
 import { useUiLabels } from '../../lib/ui-labels-context';
@@ -88,17 +88,34 @@ const SheetContent = React.forwardRef<
       className,
       children,
       closeLabel,
+      onPointerDownCapture,
+      onPointerUpCapture,
+      onClickCapture,
+      onKeyDownCapture,
+      onEscapeKeyDown,
+      onPointerDownOutside,
+      onCloseAutoFocus,
       ...props
     },
     ref,
   ) => {
     const labels = useUiLabels();
+    const pointerCloseFocus = usePointerCloseFocus({
+      onPointerDownCapture,
+      onPointerUpCapture,
+      onClickCapture,
+      onKeyDownCapture,
+      onEscapeKeyDown,
+      onPointerDownOutside,
+      onCloseAutoFocus,
+    });
     return (
       <SheetPortal>
         <SheetOverlay />
         <SheetPrimitive.Content
           ref={ref}
           className={cn(sheetVariants({ side, size }), className)}
+          {...pointerCloseFocus}
           {...props}
         >
           {children}

@@ -126,7 +126,7 @@ export function ErrorSummary({
       tabIndex={-1}
       aria-labelledby={titleId}
       className={cn(
-        'rounded-md border border-destructive-text p-inset focus:outline-none focus:ring-2 focus:ring-ring',
+        'rounded-md border border-destructive-text p-inset outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
       {...props}

@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
-import { cn } from '../../lib/utils';
+import { cn, usePointerCloseFocus } from '../../lib/utils';
 import { Heading } from './heading';
 import { Text } from './text';
 import { useUiLabels } from '../../lib/ui-labels-context';
@@ -53,11 +53,27 @@ const DialogContent = React.forwardRef<
       closeLabel,
       showCloseButton = true,
       overlayClassName,
+      onPointerDownCapture,
+      onPointerUpCapture,
+      onClickCapture,
+      onKeyDownCapture,
+      onEscapeKeyDown,
+      onPointerDownOutside,
+      onCloseAutoFocus,
       ...props
     },
     ref,
   ) => {
     const labels = useUiLabels();
+    const pointerCloseFocus = usePointerCloseFocus({
+      onPointerDownCapture,
+      onPointerUpCapture,
+      onClickCapture,
+      onKeyDownCapture,
+      onEscapeKeyDown,
+      onPointerDownOutside,
+      onCloseAutoFocus,
+    });
     const motionClasses =
       motion === 'fade'
         ? 'duration-normal ease-enter data-[state=closed]:ease-exit data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-98 data-[state=open]:zoom-in-98'
@@ -73,6 +89,7 @@ const DialogContent = React.forwardRef<
             motionClasses,
             className,
           )}
+          {...pointerCloseFocus}
           {...props}
         >
           {children}
