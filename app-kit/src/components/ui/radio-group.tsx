@@ -8,6 +8,7 @@ export interface RadioOption {
   label: ReactNode;
   description?: ReactNode;
   disabled?: boolean;
+  testId?: string;
 }
 export interface RadioGroupProps {
   label: ReactNode;
@@ -71,6 +72,7 @@ export function RadioGroup({
               checked={value === option.value}
               disabled={disabled === true || option.disabled === true}
               required={required}
+              data-testid={option.testId}
               aria-labelledby={`${id}-${index}-label`}
               // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- ARIA 1.2 makes aria-invalid global, and screen readers announce it on native radios.
               aria-invalid={error ? true : undefined}

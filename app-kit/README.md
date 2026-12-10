@@ -37,9 +37,9 @@ The [OAIZ CLI](https://oaiz.io/docs/cli#install) adds items for you, and needs n
 In your app's folder:
 
 ```sh
-oaiz view kit init               # components.json, the utils and theme items, and Tailwind's import
-oaiz view kit add button dialog  # these items and every item they need
-oaiz view kit list               # every item, the items it needs and its npm packages
+oaiz app kit init               # components.json, the utils and theme items, and Tailwind's import
+oaiz app kit add button dialog  # these items and every item they need
+oaiz app kit list               # every item, the items it needs and its npm packages
 ```
 
 `kit add` writes each file where your `components.json` puts its type and installs the npm

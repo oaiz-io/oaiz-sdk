@@ -1255,7 +1255,7 @@
       ],
       "docs": "The value is the member's day as YYYY-MM-DD, as a date column holds it; format it on screen with formatDate().",
       "dependencies": [
-        "temporal-polyfill@1.0.8"
+        "temporal-polyfill@1.0.9"
       ]
     },
     {
@@ -1265,7 +1265,7 @@
       "description": "CalendarView and CalendarLegend, which show a month grid from Monday and a week by the hour, with events coloured by chart colour, \"+N more\", arrow-key days and an agenda list on a phone, and the local-day maths they use",
       "dependencies": [
         "lucide-react@^1.51.0",
-        "temporal-polyfill@1.0.8"
+        "temporal-polyfill@1.0.9"
       ],
       "registryDependencies": [
         "utils",
@@ -1801,6 +1801,24 @@
           "type": "registry:component"
         }
       ]
+    },
+    {
+      "name": "error-boundary",
+      "type": "registry:component",
+      "title": "Error boundary",
+      "description": "AppErrorBoundary catches render errors around a screen or section, stays calm during live preview edits, and resets on HMR updates",
+      "registryDependencies": [
+        "error-state",
+        "skeleton",
+        "shimmer-text"
+      ],
+      "files": [
+        {
+          "path": "src/components/error-boundary.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "docs": "Wrap the active screen inside AppShell with <AppErrorBoundary resetKey={screen}> so render errors stay isolated and recover on edits."
     },
     {
       "name": "resizable",

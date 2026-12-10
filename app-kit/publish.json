@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/app-kit",
-  "version": "0.1.4606",
+  "version": "0.1.4615",
   "description": "Source components, hooks and theme for apps built on OAIZ, to copy and change",
   "keywords": [
     "oaiz",
@@ -51,6 +51,7 @@
     "src/components/data-table.tsx",
     "src/components/date-input.tsx",
     "src/components/empty-state.tsx",
+    "src/components/error-boundary.tsx",
     "src/components/error-state.tsx",
     "src/components/file-upload.tsx",
     "src/components/filter-bar.tsx",
