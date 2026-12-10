@@ -550,9 +550,9 @@ Each ID comes from the `oaiz` command-line tool or the OAIZ web app.
    with `oaiz login` ([authentication](https://oaiz.io/docs/cli#authentication)).
 2. **A database ID.** `oaiz db create --name todos` creates a database and prints its ID. See
    [databases](https://oaiz.io/docs/databases) for tables and migrations.
-3. **An app ID**, for code that runs in the browser. `oaiz view create "Todos"` creates the app
-   and prints its ID; the CLI calls an app a *view* and saves the ID as `viewId` in
-   `.oaiz/view.json`. Give the app access to the database with
+3. **An app ID**, for code that runs in the browser. `oaiz app create "Todos"` creates the app
+   and prints its ID; the CLI saves the ID as `viewId` in `.oaiz/view.json`. Give the app access
+   to the database with
    `oaiz db access grant <database id> --subject-kind app --subject-id <app id> --capability edit`
    (or `view` for read only).
 4. **An API key**, for code that runs on your server only. Create one in the OAIZ web app under

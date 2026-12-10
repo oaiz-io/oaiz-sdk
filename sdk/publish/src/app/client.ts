@@ -34,7 +34,7 @@ export interface OaizKeyClientOptions {
  * the page's own origin, with the session cookies OAIZ set on that host.
  */
 export interface OaizAppClientOptions {
-  /** The app's ID, which `oaiz view create` prints when it creates the app. */
+  /** The app's ID, which `oaiz app create` prints when it creates the app. */
   app: string;
   /** The id of the database `from`, `rpc` and `files` use. */
   database: string;
@@ -45,7 +45,7 @@ export interface OaizAppClientOptions {
 
 /** A client of an app that uses no database; `database(id)` selects one later. */
 export interface OaizAppBucketClientOptions {
-  /** The app's ID, which `oaiz view create` prints when it creates the app. */
+  /** The app's ID, which `oaiz app create` prints when it creates the app. */
   app: string;
   database?: never;
   key?: never;
