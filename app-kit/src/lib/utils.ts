@@ -84,7 +84,8 @@ export function usePointerFocus<T extends HTMLElement>({
  * Suppresses the false-positive `:focus-visible` ring browsers paint when an
  * overlay unmounts after a pointer selection and programmatically restores DOM
  * focus onto its trigger. Focus stays on the trigger for WAI-ARIA continuity
- * and scoped shortcuts; the marker clears on the next keydown or blur.
+ * and scoped shortcuts; the marker clears on the next non-modifier keydown or
+ * when focus moves to another element.
  */
 export function suppressPointerAutoFocusRing(): void {
   if (typeof document === 'undefined') return;
@@ -103,15 +104,25 @@ export function suppressPointerAutoFocusRing(): void {
     active.dataset.pointerCloseFocus = '';
     const clear = () => {
       delete active.dataset.pointerCloseFocus;
-      active.removeEventListener('blur', clear);
-      window.removeEventListener('keydown', clear, true);
+      active.removeEventListener('blur', onBlur);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
-    active.addEventListener('blur', clear, { once: true });
-    window.addEventListener('keydown', clear, { capture: true, once: true });
+    // The window losing focus (a screenshot, an app switch) blurs the active
+    // element without moving focus, so the ring stays hidden on return.
+    const onBlur = () => {
+      if (document.activeElement !== active) clear();
+    };
+    // A modifier held alone (the start of a system shortcut) is not keyboard
+    // navigation.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!MODIFIER_KEYS.has(event.key)) clear();
+    };
+    active.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKeyDown, true);
   };
   // Radix restores focus synchronously after `onCloseAutoFocus`, so every
   // element focused before the microtask runs is marked; each marker clears on
-  // that element's blur.
+  // that element's focus leaving.
   document.addEventListener('focusin', markRestoredFocus, true);
   // Outside dismissal can finish without moving focus.
   queueMicrotask(() =>
