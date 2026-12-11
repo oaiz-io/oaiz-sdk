@@ -50,6 +50,12 @@ export function DetailDisclosureSection({
   chevronTestId,
 }: DetailDisclosureSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
+  const toggleLabel = getToggleLabel(open, ariaLabel);
+  const labelIndex = ariaLabel ? toggleLabel.indexOf(ariaLabel) : -1;
+  const togglePrefix =
+    labelIndex !== -1 ? toggleLabel.slice(0, labelIndex) : `${toggleLabel} `;
+  const toggleSuffix =
+    labelIndex !== -1 ? toggleLabel.slice(labelIndex + ariaLabel.length) : '';
 
   return (
     <Collapsible
@@ -63,7 +69,6 @@ export function DetailDisclosureSection({
           <Button
             type="button"
             variant="plain"
-            aria-label={getToggleLabel(open, ariaLabel)}
             className={cn(
               'flex h-auto min-w-0 flex-1 flex-wrap justify-start gap-inline whitespace-normal px-inline text-left hover:bg-muted/50',
               density === 'compact' ? 'py-inline' : 'py-inset',
@@ -71,12 +76,16 @@ export function DetailDisclosureSection({
             data-testid={triggerTestId}
           >
             <ChevronRight
+              aria-hidden="true"
               className={cn(
                 'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-fast ease-move',
                 open && 'rotate-90',
               )}
               data-testid={chevronTestId}
             />
+            {togglePrefix ? (
+              <span className="sr-only">{togglePrefix}</span>
+            ) : null}
             <Heading
               level={headingLevel}
               size={density === 'compact' ? 'xs' : undefined}
@@ -85,6 +94,9 @@ export function DetailDisclosureSection({
             >
               {title}
             </Heading>
+            {toggleSuffix ? (
+              <span className="sr-only">{toggleSuffix}</span>
+            ) : null}
             {secondary ? (
               <Text
                 as="span"

@@ -320,15 +320,54 @@ export function CardGrid<Row>({
                       : 'mobile:p-inset',
                   )}
                 >
-                  <Text
-                    as="span"
-                    id={titleId}
-                    size="sm"
-                    weight="medium"
-                    className="line-clamp-2 break-words"
-                  >
-                    {name}
-                  </Text>
+                  {link !== undefined ? (
+                    <a
+                      id={titleId}
+                      href={link}
+                      aria-describedby={detailsId}
+                      aria-current={isSelected ? 'true' : undefined}
+                      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                        if (
+                          !onOpen ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey ||
+                          event.button !== 0
+                        )
+                          return;
+                        event.preventDefault();
+                        onOpen(row);
+                      }}
+                      className="line-clamp-2 break-words text-sm font-medium text-foreground outline-none after:absolute after:inset-0"
+                    >
+                      {name}
+                    </a>
+                  ) : onOpen ? (
+                    <Button
+                      id={titleId}
+                      variant="plain"
+                      size={null}
+                      shape={null}
+                      type="button"
+                      aria-describedby={detailsId}
+                      aria-current={isSelected ? 'true' : undefined}
+                      onClick={() => onOpen(row)}
+                      className="h-auto w-full justify-start whitespace-normal p-0 text-left text-sm font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:ring-0"
+                    >
+                      <span className="line-clamp-2 break-words">{name}</span>
+                    </Button>
+                  ) : (
+                    <Text
+                      as="span"
+                      id={titleId}
+                      size="sm"
+                      weight="medium"
+                      className="line-clamp-2 break-words"
+                    >
+                      {name}
+                    </Text>
+                  )}
                   <span
                     id={detailsId}
                     className="flex min-w-0 flex-1 flex-col gap-1"
@@ -382,12 +421,11 @@ export function CardGrid<Row>({
             const cardClass = cn(
               'group/card relative flex h-full w-full justify-start gap-inset whitespace-normal p-0 text-left text-foreground max-mobile:p-inset mobile:flex-col mobile:gap-0',
               interactive &&
-                'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring hover:bg-muted/50',
+                'cursor-pointer outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring hover:bg-muted/50',
             );
             const shared = {
               'aria-labelledby': titleId,
               'aria-describedby': detailsId,
-              'aria-current': isSelected ? ('true' as const) : undefined,
               'data-testid': 'card-grid-card',
               'data-state': isSelected ? 'selected' : undefined,
               className: cardClass,
@@ -417,40 +455,7 @@ export function CardGrid<Row>({
                     )}
                   </div>
                 )}
-                {link !== undefined ? (
-                  <a
-                    {...shared}
-                    href={link}
-                    onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                      if (
-                        !onOpen ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey ||
-                        event.button !== 0
-                      )
-                        return;
-                      event.preventDefault();
-                      onOpen(row);
-                    }}
-                  >
-                    {content}
-                  </a>
-                ) : onOpen ? (
-                  <Button
-                    {...shared}
-                    variant="plain"
-                    size={null}
-                    shape={null}
-                    type="button"
-                    onClick={() => onOpen(row)}
-                  >
-                    {content}
-                  </Button>
-                ) : (
-                  <article {...shared}>{content}</article>
-                )}
+                <article {...shared}>{content}</article>
                 {cardPreview && (
                   <div className="min-w-0 border-t p-inline">{cardPreview}</div>
                 )}

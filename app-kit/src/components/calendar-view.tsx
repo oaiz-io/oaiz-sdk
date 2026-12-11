@@ -976,14 +976,16 @@ function WeekGrid({
             <Button variant="plain" size={null}
               key={day}
               type="button"
-              aria-label={
-                selectDayLabel?.(day) ?? messages.selectDay(dayLabel(day))
-              }
               aria-current={isToday ? 'date' : undefined}
               onClick={() => onSelectDay(day, '09:00')}
               className="flex min-h-8 items-center justify-center gap-1.5 border-l py-1 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              {content}
+              <span aria-hidden="true" className="contents">
+                {content}
+              </span>
+              <span className="sr-only">
+                {selectDayLabel?.(day) ?? messages.selectDay(dayLabel(day))}
+              </span>
             </Button>
           ) : (
             <div

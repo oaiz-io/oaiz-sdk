@@ -167,7 +167,7 @@ function TreeView({
             aria-level={row.level}
             aria-expanded={hasChildren ? row.open : undefined}
             aria-selected={choosable(row.node) ? isSelected : undefined}
-            aria-label={textOf(row.node)}
+            aria-label={row.node.textValue}
             tabIndex={row.node.id === current ? 0 : -1}
             onFocus={() => setFocused(row.node.id)}
             onKeyDown={(event) => onKeyDown(event, row, index)}

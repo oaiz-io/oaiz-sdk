@@ -139,7 +139,6 @@ export function PropertyPicker({
     <Button variant="plain" size={null}
       type="button"
       disabled={disabled}
-      aria-label={`${label}: ${shownLabel ?? labels?.none ?? 'none'}`}
       title={shownLabel ?? undefined}
       className={cn(triggerStyles[variant], TRIGGER_STATES, className)}
     >
@@ -148,8 +147,12 @@ export function PropertyPicker({
           {shownIcon}
         </span>
       )}
+      <span className="sr-only">{`${label}: ${shownLabel ?? labels?.none ?? 'none'}`}</span>
       {variant !== 'icon' && (
-        <span className={cn('truncate', !current && 'text-muted-foreground')}>
+        <span
+          aria-hidden="true"
+          className={cn('truncate', !current && 'text-muted-foreground')}
+        >
           {shownLabel ?? placeholder ?? label}
         </span>
       )}
@@ -385,7 +388,6 @@ export function MultiPropertyPicker({
     <Button variant="plain" size={null}
       type="button"
       disabled={disabled}
-      aria-label={`${label}: ${summary ?? labels?.none ?? 'none'}`}
       title={chosen.map((option) => option.label).join(', ')}
       className={cn(triggerStyles[variant], TRIGGER_STATES, className)}
     >
@@ -394,7 +396,11 @@ export function MultiPropertyPicker({
           {icon}
         </span>
       )}
-      <span className={cn('truncate', !summary && 'text-muted-foreground')}>
+      <span className="sr-only">{`${label}: ${summary ?? labels?.none ?? 'none'}`}</span>
+      <span
+        aria-hidden="true"
+        className={cn('truncate', !summary && 'text-muted-foreground')}
+      >
         {summary ?? placeholder ?? label}
       </span>
     </Button>

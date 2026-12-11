@@ -591,9 +591,8 @@ export function AppShell({
                   variant="ghost"
                   size="icon"
                   shape="pill"
-                  aria-label={messages.account}
                 >
-                  <Avatar className="size-7">
+                  <Avatar className="size-7" aria-hidden="true">
                     {user.avatarUrl && (
                       <AvatarImage
                         src={user.avatarUrl}
@@ -605,6 +604,7 @@ export function AppShell({
                       {initials(user)}
                     </AvatarFallback>
                   </Avatar>
+                  <span className="sr-only">{messages.account}</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-48">
