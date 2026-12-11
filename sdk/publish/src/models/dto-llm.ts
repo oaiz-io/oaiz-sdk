@@ -50,6 +50,7 @@ export const DtoLLM = {
   OpenaiGpt61Terra: "openai/gpt-6.1-terra",
   OpenaiGpt62Astra: "openai/gpt-6.2-astra",
   OpenaiGpt62Sol: "openai/gpt-6.2-sol",
+  OpenaiGpt63Astra: "openai/gpt-6.3-astra",
   OpenrouterDeepseekV32: "openrouter/deepseek-v3.2",
   OpenrouterDeepseekV4Flash: "openrouter/deepseek-v4-flash",
   OpenrouterDeepseekV4Pro: "openrouter/deepseek-v4-pro",
