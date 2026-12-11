@@ -2,7 +2,7 @@ import type * as models from "./index";
 
 export interface DtoStorageBucketObjectText {
   object: models.DtoStorageBucketObject;
-  textReason?: string;
+  textReason?: models.DtoStorageBucketTextReason;
   unitKind?: string;
   units: models.DtoStorageBucketObjectTextUnit[] | null;
 }

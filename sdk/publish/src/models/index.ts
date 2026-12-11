@@ -217,7 +217,7 @@ export * from "./dto-storage-bucket-object-text-unit";
 export * from "./dto-storage-bucket-search-highlight";
 export * from "./dto-storage-bucket-search-hit";
 export * from "./dto-storage-bucket-summary";
-export * from "./dto-storage-bucket-text-progress";
+export * from "./dto-storage-bucket-text-reason";
 export * from "./dto-storage-bucket-upload-part-output";
 export * from "./dto-storage-database-file";
 export * from "./dto-storage-database-function-result";

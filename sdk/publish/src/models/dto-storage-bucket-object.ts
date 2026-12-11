@@ -12,7 +12,7 @@ export interface DtoStorageBucketObject {
   path: string;
   sha256: string;
   size: number;
-  textReason?: models.DtoStorageBucketTextProgress;
+  textReason?: models.DtoStorageBucketTextReason;
   textStatus: string;
   unitCount: number | null;
 }

@@ -296,7 +296,7 @@ export type {
   DtoSelectStorageDatabaseRowsInput,
   DtoStatus,
   DtoStorageBucketBindingDTO,
-  DtoStorageBucketTextProgress,
+  DtoStorageBucketTextReason,
   DtoStorageDatabaseFunctionResult,
   DtoStorageDatabaseRows,
   DtoStorageRowCount,

@@ -119,20 +119,24 @@ describe("OaizBucket", () => {
     expect(body).toEqual({ objectId: OBJECT_ID });
   });
 
-  it("keeps the wire OCR reason on uploaded, retrieved and listed versions", async () => {
+  it("keeps the wire text reason on uploaded, retrieved and listed versions", async () => {
     const pending = { ...sampleObject, textStatus: "indexed", textReason: "ocr_pending" };
     const partial = { ...pending, textReason: "ocr_partial" };
+    const malformed = { ...sampleObject, path: "rooms/bad.pdf", textStatus: "failed", textReason: "malformed" };
+    const encrypted = { ...sampleObject, path: "rooms/locked.pdf", textStatus: "failed", textReason: "encrypted" };
     const response = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     fetchMock
       .mockResolvedValueOnce(response(pending, 201))
       .mockResolvedValueOnce(response(partial))
-      .mockResolvedValueOnce(response({ items: [pending, sampleObject] }));
+      .mockResolvedValueOnce(response(encrypted))
+      .mockResolvedValueOnce(response({ items: [pending, malformed, encrypted, sampleObject] }));
 
     const bucket = createClient({ url: API_URL, key: KEY }).bucket(BUCKET_ID);
     expect((await bucket.upload(sampleObject.path, new Blob(["pdf"]))).data).toEqual(pending);
     expect((await bucket.get(OBJECT_ID)).data).toEqual(partial);
-    expect((await bucket.list()).data?.items).toEqual([pending, sampleObject]);
+    expect((await bucket.get("rooms/locked.pdf")).data).toEqual(encrypted);
+    expect((await bucket.list()).data?.items).toEqual([pending, malformed, encrypted, sampleObject]);
   });
 
   it("uploads multipart path + file and downloads raw Blob", async () => {

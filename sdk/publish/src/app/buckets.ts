@@ -7,7 +7,7 @@ import type {
   DtoSearchStorageBucketInput,
   DtoStorageBucketObject,
   DtoStorageBucketObjectText,
-  DtoStorageBucketTextProgress,
+  DtoStorageBucketTextReason,
   DtoStorageBucketSearchHit,
 } from "../models";
 import type {
@@ -40,7 +40,7 @@ export interface OaizBucketObject {
   etag: string;
   contentType: string;
   textStatus: string;
-  textReason?: DtoStorageBucketTextProgress;
+  textReason?: DtoStorageBucketTextReason;
   unitCount: number | null;
   createdAt: string;
   createdBy: string;
@@ -114,7 +114,7 @@ export interface OaizBucketTextUnit {
 /** One object version and the units of its text that `bucket.text()` read. */
 export interface OaizBucketObjectText {
   object: OaizBucketObject;
-  /** Why extraction failed when `object.textStatus` is `failed`; otherwise `""`. */
+  /** Fixed reason explaining why text extraction failed or why OCR is pending, partial, or stopped; otherwise `""`. */
   textReason: string;
   /** What one unit is (`page`, `slide`, `sheetRows` or `section`) once the text is indexed; otherwise `""`. */
   unitKind: string;
