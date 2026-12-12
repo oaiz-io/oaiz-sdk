@@ -22,14 +22,20 @@ const UNDO_KEYSHORTCUTS = 'Meta+Z Control+Z';
 function ToastText({
   title,
   description,
+  headerClassName,
 }: {
   title?: React.ReactNode;
   description?: React.ReactNode;
+  headerClassName?: string;
 }) {
   return (
-    <div className="grid gap-1">
-      {title && <ToastTitle>{title}</ToastTitle>}
-      {description && <ToastDescription>{description}</ToastDescription>}
+    <div className="grid min-w-0 flex-1 gap-1">
+      {title && <ToastTitle className={headerClassName}>{title}</ToastTitle>}
+      {description && (
+        <ToastDescription className={!title ? headerClassName : undefined}>
+          {description}
+        </ToastDescription>
+      )}
     </div>
   );
 }
@@ -90,12 +96,17 @@ export function Toaster({ labels }: { labels?: ToasterLabels } = {}) {
           return (
             <Toast
               key={id}
+              layout="stacked"
               data-testid={testId}
               aria-keyshortcuts={keyshortcuts}
               {...props}
             >
               <div className="flex min-w-0 flex-1 flex-col gap-stack">
-                <ToastText title={title} description={description} />
+                <ToastText
+                  title={title}
+                  description={description}
+                  headerClassName="pr-8"
+                />
                 {action ? (
                   <div
                     className="flex flex-wrap items-center justify-end gap-inline"
@@ -105,7 +116,7 @@ export function Toaster({ labels }: { labels?: ToasterLabels } = {}) {
                   </div>
                 ) : null}
               </div>
-              <ToastClose aria-label={closeLabel} />
+              <ToastClose aria-label={closeLabel} className="right-3 top-3" />
             </Toast>
           );
         }
