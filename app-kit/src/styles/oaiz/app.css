@@ -1,4 +1,4 @@
-/* ============================================================================
+/*
    OAIZ APP STYLES
 
    What apps built on the OAIZ app kit add to tokens.css. Import this file
@@ -10,7 +10,7 @@
      Reduced motion stops them with every other animation in tokens.css.
    - The timing of the cross-fade between screens (`useUrlState` with
      `history: 'push'`), which the hook skips under reduced motion.
-   ============================================================================ */
+   */
 
 @import 'tw-animate-css';
 

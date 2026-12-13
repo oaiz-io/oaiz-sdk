@@ -89,7 +89,6 @@ export type CalendarViewProps = {
   className?: string;
 };
 
-// ---------------------------------------------------------------------------------------------
 // Date maths on local calendar days. Each step goes through `new Date(year, month, day)`, so a day
 // is always a calendar day of the member's zone, also across a daylight saving change.
 
@@ -328,7 +327,6 @@ export function layoutDay(
   return placed;
 }
 
-// ---------------------------------------------------------------------------------------------
 // Colours
 
 // Whole class names, so Tailwind generates them: the chart tokens reach the page only through
@@ -420,7 +418,6 @@ export function CalendarLegend({
   );
 }
 
-// ---------------------------------------------------------------------------------------------
 // The view
 
 export type CalendarMessages = {

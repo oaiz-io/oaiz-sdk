@@ -1,4 +1,4 @@
-/* ============================================================================
+/*
    OAIZ DESIGN TOKENS — single source of truth
 
    Every colour, radius, font, motion, elevation and layout token, plus the
@@ -13,7 +13,7 @@
    commented inline with their reasoning. The design tokens story renders this
    file live with a measured ratio per token — change a colour and check that
    story before shipping it.
-   ============================================================================ */
+   */
 
 @import './scrollbars.css';
 @import './voice-orb.css';
@@ -22,8 +22,7 @@
    operating system color preference for `dark:` utilities. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Restore pre-4.3.3 font stack (Tailwind 4.3.3 PR #20318 replaced
-   system-ui with explicit platform fonts, changing rendering everywhere). */
+/* Pin the system-ui font stack so text rendering stays consistent across platforms. */
 @theme {
   --font-sans:
     ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
@@ -88,15 +87,15 @@
   --font-heading: var(--role-heading-font, var(--font-sans));
 }
 
-/* ============================================================================
+/*
    PRIMITIVE COLOR SCALE
 
    Fixed OKLCH shades shared by both themes
    Named for WHAT they are (color + shade)
-   ============================================================================ */
+   */
 
 :root {
-  /* ============================================================================
+  /*
      5-STEP OKLCH PRIMITIVE PALETTE
 
      Every family shares step lightness and sets chroma per family. Each
@@ -106,7 +105,7 @@
        Step 3: Border / Focus (L=0.80)
        Step 4: Solid / Action (L=0.54)
        Step 5: High-Contrast Text (L=0.41)
-     ============================================================================ */
+     */
   --palette-white: oklch(1 0 0);
 
   --palette-zinc-1: oklch(0.97 0.001 260);
@@ -316,7 +315,7 @@
   }
 }
 
-/* ============================================================================
+/*
    MOTION, ELEVATION AND LAYOUT SCALES
 
    Plain `@theme`, not `@theme inline`. These values are theme-independent, and
@@ -331,7 +330,7 @@
    Because that colour is a `var()` rather than a literal, Tailwind still wraps
    it as `var(--tw-shadow-color, var(--shadow-tint))`, so colour modifiers like
    `shadow-primary/20` keep tinting the shadow.
-   ============================================================================ */
+   */
 
 @theme {
   /* Durations — `duration-fast`, `duration-normal`, `duration-slow`,
@@ -400,13 +399,13 @@
   --spacing-chat-message-gap: 2rem;
 }
 
-/* ============================================================================
+/*
    SEMANTIC TOKENS (shadcn/ui compatibility)
 
    Define semantic tokens that reference @theme primitives
    Tailwind v4 auto-generates utilities: bg-background, text-foreground, etc.
    Using "inline" directive so utilities use var() references correctly
-   ============================================================================ */
+   */
 
 @theme inline {
   /* Neutral surfaces and their paired foregrounds. */
@@ -765,9 +764,9 @@
   background-color: var(--role-muted);
 }
 
-/* ============================================================================
+/*
    BASE LAYER STYLES
-   ============================================================================ */
+   */
 
 @layer base {
   * {
@@ -840,11 +839,11 @@
   }
 }
 
-/* ============================================================================
+/*
    CUSTOM UTILITIES
 
    ONLY utilities that are actually used in components
-   ============================================================================ */
+   */
 
 @layer utilities {
   /* Keep the moving light brighter than the base in both themes. */
