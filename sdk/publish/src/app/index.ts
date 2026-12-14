@@ -164,6 +164,7 @@ export type {
   DtoChatTimelineMessageDelta,
   DtoChatTimelineToolProgress,
   DtoChatTurnRecoveredContext,
+  DtoChatTurnSaveError,
   DtoChatTurnTarget,
   DtoChatTurnResourceAdmission,
   DtoChatTurnWorkflowJobs,

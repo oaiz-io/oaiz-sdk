@@ -11,5 +11,6 @@ export interface DtoAppChatSessionDetail {
   pendingApproval?: models.DtoAppChatPendingApproval;
   status: number;
   title: string;
+  turnSaveError?: models.DtoChatTurnSaveError;
   workflowUuid?: string;
 }

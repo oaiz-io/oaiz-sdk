@@ -60,6 +60,7 @@ export * from "./dto-chat-timeline-message-delta";
 export * from "./dto-chat-timeline-tool-progress";
 export * from "./dto-chat-turn-recovered-context";
 export * from "./dto-chat-turn-resource-admission";
+export * from "./dto-chat-turn-save-error";
 export * from "./dto-chat-turn-target";
 export * from "./dto-chat-turn-workflow-jobs";
 export * from "./dto-chat-type";
