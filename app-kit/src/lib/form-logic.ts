@@ -1,31 +1,94 @@
 /**
- * Structural form-definition types, text lookup, repeat-group helpers and
- * answer validation matching Core's `forms/domain/definition` contract.
+ * Structural form-definition types, text lookup, repeat-group helpers,
+ * expression-driven form resolution, draft checking and whole-form answer
+ * validation matching Core's `forms/domain/definition` contract.
  * Imports nothing from `@oaiz/sdk` so kit items compile against any released SDK.
  */
 
+import {
+  boolValue,
+  checkExpression,
+  checkFormat,
+  checkRegex,
+  choicesValue,
+  collectReferences,
+  compareDecimals,
+  decimalResult,
+  countExpressionNodes,
+  dateTimeValue,
+  dateValue,
+  decimalToSafeInteger,
+  decimalValue,
+  EMPTY_VALUE,
+  evaluate,
+  ExpressionBudget,
+  ExpressionError,
+  formatDecimal,
+  isValidDateString,
+  isValidTimeString,
+  matchRegexWithBudget,
+  MAX_DECIMAL_EXPONENT,
+  MAX_DECIMAL_SCALE,
+  MAX_DECIMAL_SIGNIFICANT_DIGITS,
+  MAX_EXPRESSION_WORK,
+  MAX_FIELD_KEY_BYTES,
+  MAX_MATCH_INPUT_RUNES,
+  MAX_NODES_PER_DEFINITION,
+  MAX_PATTERN_BYTES,
+  MAX_SAFE_INTEGER,
+  normalizeDecimal,
+  orderDependencies,
+  parseDateTimeNanos,
+  parseDecimal,
+  parseDecimalString,
+  parseExpression,
+  regexWork,
+  roundDecimal,
+  runeCount,
+  textValue,
+  timeValue,
+  utf8ByteLength,
+  type CheckSite,
+  type EvalEnv,
+  type EvalValue,
+  type ExactDecimal,
+  type Expr,
+  type ExprDataType,
+  type FieldInfo,
+  type FieldTable,
+  type FormTextFormat,
+} from './form-expression';
+
+export {
+  isValidDateString,
+  isValidTimeString,
+  MAX_DECIMAL_EXPONENT,
+  MAX_DECIMAL_SCALE,
+  MAX_DECIMAL_SIGNIFICANT_DIGITS,
+  parseDateTimeNanos,
+  type FormTextFormat,
+};
+
 export const FORM_SCHEMA_VERSION = 1;
 
-/** Most significant digits of a decimal; a JavaScript number holds each such decimal exactly. */
-export const MAX_DECIMAL_SIGNIFICANT_DIGITS = 15;
-/** Most fractional digits of a decimal. */
-export const MAX_DECIMAL_SCALE = 10;
 /** Largest integer magnitude a form holds, the largest exact JavaScript integer. */
-export const MAX_FORM_INTEGER = Number.MAX_SAFE_INTEGER;
-/** Most rendered controls and group instances one definition may need, as Core checks at save. */
+export const MAX_FORM_INTEGER = MAX_SAFE_INTEGER;
+/** Most rendered field and group instances one definition may need, as Core checks at save. */
 export const MAX_FIELD_INSTANCES = 20_000;
 /** Most items (questions and groups) one definition holds, as Core checks at save. */
 export const MAX_FORM_FIELDS = 500;
 /** Most pages one definition holds, as Core checks at save. */
 export const MAX_FORM_PAGES = 50;
+/** Most instances one repeat group allows, as Core checks at save. */
+export const MAX_REPEAT_MAX = 200;
 /** Most options one choice question holds, as Core checks at save. */
 export const MAX_OPTIONS_PER_ITEM = 200;
 /** Most characters of one text entry (label, help, title), as Core checks at save. */
 export const MAX_FORM_TEXT_LENGTH = 4_000;
 /** Most bytes of one option value, as Core checks at save. */
 export const MAX_OPTION_VALUE_BYTES = 128;
-export const MAX_DECIMAL_EXPONENT = 38;
-const MAX_DECIMAL_LITERAL_BYTES = 128;
+/** Most problems returned by checkDefinition. */
+export const MAX_DRAFT_PROBLEMS = 100;
 const INTEGER_LITERAL_PATTERN = /^-?\d+$/;
 
 export type FormText = Record<string, string>;
@@ -41,7 +104,17 @@ export type FormItemType =
   | 'choice'
   | 'choices'
   | 'scale'
-  | 'group';
+  | 'group'
+  | 'calculated';
+
+export type FormCalculatedDataType = 'integer' | 'decimal';
+
+export interface FormRule {
+  key: string;
+  when?: unknown;
+  validWhen: unknown;
+  message?: FormText;
+}
 
 export type FormDataType =
   | 'text'
@@ -85,11 +158,21 @@ export interface FormItem {
   scale?: FormItemScale;
   repeat?: FormRepeatGroup;
   items?: FormItem[];
+  visibleWhen?: unknown;
+  requiredWhen?: unknown;
+  format?: FormTextFormat;
+  pattern?: string;
+  rules?: FormRule[];
+  messages?: Record<string, FormText>;
+  dataType?: FormCalculatedDataType;
+  expression?: unknown;
+  decimals?: number;
 }
 
 export interface FormPage {
   key: string;
   title?: FormText;
+  visibleWhen?: unknown;
   items: FormItem[];
 }
 
@@ -131,6 +214,12 @@ export function setOwnEntry<T>(
   });
 }
 
+function deleteOwnEntry(record: Record<string, unknown>, key: string): void {
+  if (Object.prototype.hasOwnProperty.call(record, key)) {
+    delete record[key];
+  }
+}
+
 export type FormValidationCode =
   | 'required'
   | 'invalid_type'
@@ -140,9 +229,6 @@ export type FormValidationCode =
   | 'max_value'
   | 'invalid_integer'
   | 'invalid_decimal'
-  | 'decimal_precision'
-  | 'decimal_scale'
-  | 'decimal_exponent'
   | 'invalid_date'
   | 'invalid_time'
   | 'invalid_datetime'
@@ -154,13 +240,34 @@ export type FormValidationCode =
   | 'scale_step'
   | 'min_instances'
   | 'max_instances'
-  | 'invalid_instance';
+  | 'invalid_instance'
+  | 'invalid_format'
+  | 'pattern_mismatch'
+  | 'rule_failed';
+
+// The code selects the author's message. The reason refines the default hint.
+type NumberReason =
+  | 'min_value'
+  | 'max_value'
+  | Extract<ReturnType<typeof decimalResult>, string>;
 
 export interface FormValidationError {
   code: FormValidationCode;
+  numberReason?: NumberReason;
   limit?: string | number;
   limitMax?: number;
+  ruleKey?: string;
   instanceErrors?: Record<number, Record<string, FormValidationError>>;
+}
+
+export interface FormFieldError {
+  key: string;
+  instance?: number;
+  code: FormValidationCode;
+  numberReason?: NumberReason;
+  limit?: string | number;
+  limitMax?: number;
+  ruleKey?: string;
 }
 
 export interface FormValidationMessages {
@@ -187,6 +294,9 @@ export interface FormValidationMessages {
   minInstances: (min: number) => string;
   maxInstances: (max: number) => string;
   invalidInstance: string;
+  invalidFormat: (format?: string) => string;
+  patternMismatch: string;
+  ruleFailed: string;
 }
 
 export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
@@ -215,6 +325,22 @@ export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
   maxInstances: (max) =>
     max === 1 ? 'Add at most 1 entry.' : `Add at most ${max} entries.`,
   invalidInstance: 'Check the entries in this group.',
+  invalidFormat: (format) => {
+    switch (format) {
+      case 'email':
+        return 'Enter a valid email address.';
+      case 'phone':
+        return 'Enter a valid phone number.';
+      case 'postcode':
+        return 'Enter a valid postcode.';
+      case 'personnummer':
+        return 'Enter a valid personal identity number.';
+      default:
+        return 'Enter a value in the required format.';
+    }
+  },
+  patternMismatch: 'Enter a value that matches the required pattern.',
+  ruleFailed: 'This answer is not valid.',
 };
 
 /** Resolve localized text from a language map, falling back to the form's default language. */
@@ -225,13 +351,39 @@ export function textFor(
 ): string {
   if (!text) return '';
   if (language) {
-    const preferred = text[language];
+    const preferred = ownEntry(text, language);
     if (typeof preferred === 'string' && preferred.length > 0) {
       return preferred;
     }
   }
-  const fallback = text[defaultLanguage];
+  const fallback = ownEntry(text, defaultLanguage);
   return typeof fallback === 'string' ? fallback : '';
+}
+
+function lookupOwnMessageText(
+  text: FormText | undefined,
+  language: string | undefined,
+  defaultLanguage: string | undefined,
+): string | undefined {
+  if (!text) return undefined;
+  if (language) {
+    const preferred = ownEntry(text, language);
+    if (typeof preferred === 'string' && hasNonWhitespace(preferred)) {
+      return preferred;
+    }
+  }
+  if (defaultLanguage) {
+    const fallback = ownEntry(text, defaultLanguage);
+    if (typeof fallback === 'string' && hasNonWhitespace(fallback)) {
+      return fallback;
+    }
+  }
+  return undefined;
+}
+
+function hasNonWhitespace(text: string): boolean {
+  // Match Core's Unicode whitespace definition.
+  return /[^\p{White_Space}]/u.test(text);
 }
 
 /** Return the stored answer data type for a leaf item type, or undefined for groups. */
@@ -256,6 +408,7 @@ export function dataTypeFor(type: FormItemType): FormDataType | undefined {
     case 'choices':
       return 'choice';
     case 'group':
+    case 'calculated':
       return undefined;
   }
 }
@@ -304,7 +457,7 @@ function cloneDefaultValue(value: unknown): unknown {
   if (value !== null && typeof value === 'object') {
     const copy: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
-      copy[k] = cloneDefaultValue(v);
+      setOwnEntry(copy, k, cloneDefaultValue(v));
     }
     return copy;
   }
@@ -367,112 +520,22 @@ export function initialValuesForDefinition(
   return values;
 }
 
-/** Return the keys of required items on one page. */
-export function pageRequiredKeys(page: FormPage): string[] {
-  const keys: string[] = [];
-  for (const item of collectLeafItems(page.items)) {
-    if (item.type === 'group' && item.repeat) {
-      if (effectiveRepeatMin(item) > 0) {
-        keys.push(item.key);
-      }
-      continue;
-    }
-    if (item.required) {
-      keys.push(item.key);
-    }
-  }
-  return keys;
-}
-
-/** Return the keys of every required item across all pages in the definition. */
-export function requiredKeys(definition: FormDefinition): string[] {
-  const keys: string[] = [];
-  for (const page of definition.pages) {
-    keys.push(...pageRequiredKeys(page));
-  }
-  return keys;
-}
-
 interface ParsedDecimal {
   mantissa: bigint;
   scale: number;
 }
 
-const DECIMAL_LITERAL_PATTERN =
-  /^(-)?(\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
-
 /** Parse an exact decimal from a finite number or decimal string, applying Core's digit and scale bounds. */
 export function parseExactDecimal(raw: unknown): ParsedDecimal | null {
-  const result = decimalResult(raw);
-  return typeof result === 'string' ? null : result;
-}
-
-function decimalResult(
-  raw: unknown,
-): ParsedDecimal | 'decimal_precision' | 'decimal_scale' | 'decimal_exponent' | null {
-  let literal: string;
-  if (typeof raw === 'number') {
-    if (!Number.isFinite(raw)) return null;
-    literal = Object.is(raw, -0) ? '0' : String(raw);
-  } else if (typeof raw === 'string') {
-    literal = raw;
-  } else {
-    return null;
-  }
-
-  if (literal.length === 0 || literal.length > MAX_DECIMAL_LITERAL_BYTES) {
-    return null;
-  }
-
-  const match = DECIMAL_LITERAL_PATTERN.exec(literal);
-  if (!match || (!match[2] && !match[3])) return null;
-
-  const negative = match[1] === '-';
-  const intPart = match[2]!;
-  const fracPart = match[3] ?? '';
-  const expPart = match[4];
-
-  let expVal = 0;
-  if (expPart !== undefined) {
-    const parsedExp = Number(expPart);
-    if (
-      !Number.isSafeInteger(parsedExp) ||
-      Math.abs(parsedExp) > MAX_DECIMAL_EXPONENT
-    ) {
-      return 'decimal_exponent';
-    }
-    expVal = parsedExp;
-  }
-
-  const combined = intPart + fracPart;
-  const trimmedLead = combined.replace(/^0+/, '');
-  const trimmed = trimmedLead.replace(/0+$/, '');
-
-  if (trimmed.length > MAX_DECIMAL_SIGNIFICANT_DIGITS) {
-    return 'decimal_precision';
-  }
-  if (trimmed.length === 0) {
-    return { mantissa: 0n, scale: 0 };
-  }
-
-  const trailingZeros = trimmedLead.length - trimmed.length;
-  const scale = fracPart.length - trailingZeros - expVal;
-  if (scale > MAX_DECIMAL_SCALE) {
-    return 'decimal_scale';
-  }
-  if (trimmed.length - 1 - scale > MAX_DECIMAL_EXPONENT) {
-    return 'decimal_exponent';
-  }
-
-  const sign = negative ? -1n : 1n;
-  const digits = BigInt(trimmed);
-  if (scale < 0) {
+  const parsed = parseDecimal(raw);
+  if (!parsed) return null;
+  if (parsed.exp >= 0) {
     return {
-      mantissa: sign * digits * 10n ** BigInt(-scale),
+      mantissa: parsed.coeff * 10n ** BigInt(parsed.exp),
       scale: 0,
     };
   }
-  return { mantissa: sign * digits, scale };
+  return { mantissa: parsed.coeff, scale: -parsed.exp };
 }
 
 /**
@@ -490,7 +553,7 @@ export function numberLiteralHoldsExactly(
     const limit = BigInt(MAX_FORM_INTEGER);
     return value <= limit && value >= -limit;
   }
-  return parseExactDecimal(trimmed) !== null;
+  return parseDecimalString(trimmed) !== null;
 }
 
 function countOrZero(value: number): number {
@@ -506,14 +569,19 @@ export function definitionFieldInstances(definition: FormDefinition): number {
     let total = 0;
     for (const item of items) {
       if (item.type !== 'group') {
-        const controls = item.type === 'choice' || item.type === 'choices'
-          ? Math.max(1, item.options?.length ?? 0)
-          : 1;
+        const controls =
+          item.type === 'choice' || item.type === 'choices'
+            ? Math.max(1, item.options?.length ?? 0)
+            : 1;
         total += multiplier * controls;
         continue;
       }
       const instances = item.repeat
-        ? Math.max(countOrZero(item.repeat.min), countOrZero(item.repeat.max), 1)
+        ? Math.max(
+            countOrZero(item.repeat.min),
+            countOrZero(item.repeat.max),
+            1,
+          )
         : multiplier;
       total += instances + count(item.items ?? [], instances);
     }
@@ -525,95 +593,10 @@ export function definitionFieldInstances(definition: FormDefinition): number {
   );
 }
 
-function compareExactDecimals(a: ParsedDecimal, b: ParsedDecimal): -1 | 0 | 1 {
-  const maxScale = Math.max(a.scale, b.scale);
-  const aVal = a.mantissa * 10n ** BigInt(maxScale - a.scale);
-  const bVal = b.mantissa * 10n ** BigInt(maxScale - b.scale);
-  if (aVal < bVal) return -1;
-  if (aVal > bVal) return 1;
-  return 0;
-}
-
 function parseStrictInteger(raw: unknown): number | null {
   if (typeof raw !== 'number') return null;
   if (!Number.isFinite(raw) || !Number.isSafeInteger(raw)) return null;
   return raw;
-}
-
-const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function isValidCalendarDate(year: number, month: number, day: number): boolean {
-  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const check = new Date(0);
-  check.setUTCFullYear(year, month - 1, day);
-  return (
-    check.getUTCFullYear() === year &&
-    check.getUTCMonth() === month - 1 &&
-    check.getUTCDate() === day
-  );
-}
-
-/** Check whether a value is a valid calendar date in YYYY-MM-DD format. */
-export function isValidDateString(raw: unknown): raw is string {
-  if (typeof raw !== 'string') return false;
-  const match = DATE_PATTERN.exec(raw);
-  if (!match) return false;
-  return isValidCalendarDate(
-    Number(match[1]),
-    Number(match[2]),
-    Number(match[3]),
-  );
-}
-
-const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
-
-/** Check whether a value is a valid 24-hour clock time in HH:MM format. */
-export function isValidTimeString(raw: unknown): raw is string {
-  return typeof raw === 'string' && TIME_PATTERN.test(raw);
-}
-
-const DATETIME_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
-
-// Reserve a day at either end for the viewer's time zone.
-const MIN_DATETIME_MS = Date.parse('0001-01-02T00:00:00Z');
-const END_DATETIME_MS = Date.parse('9999-12-31T00:00:00Z');
-
-/** Parse a strict RFC 3339 timestamp to exact epoch nanoseconds, or null when invalid. */
-export function parseDateTimeNanos(raw: unknown): bigint | null {
-  if (typeof raw !== 'string' || raw.length === 0) return null;
-  const match = DATETIME_PATTERN.exec(raw);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  const fracStr = match[7] ?? '';
-  const tzPart = match[8]!;
-
-  if (!isValidCalendarDate(year, month, day)) return null;
-  if (hour > 23 || minute > 59 || second > 59) return null;
-
-  let offsetMinutes = 0;
-  if (tzPart !== 'Z') {
-    const sign = match[9] === '-' ? -1 : 1;
-    const offHour = Number(match[10]);
-    const offMin = Number(match[11]);
-    if (offHour > 23 || offMin > 59) return null;
-    offsetMinutes = sign * (offHour * 60 + offMin);
-  }
-
-  const instant = new Date(0);
-  instant.setUTCFullYear(year, month - 1, day);
-  instant.setUTCHours(hour, minute, second, 0);
-  const utcMs = instant.getTime() - offsetMinutes * 60_000;
-  if (utcMs < MIN_DATETIME_MS || utcMs >= END_DATETIME_MS) return null;
-
-  const fracNanos = BigInt(fracStr.padEnd(9, '0'));
-  return BigInt(utcMs) * 1_000_000n + fracNanos;
 }
 
 type IncompleteInput = (
@@ -631,7 +614,7 @@ export function validateRepeatGroup(
   const repeat = item.repeat;
   if (!repeat) return null;
 
-  const minRequired = effectiveRepeatMin(item);
+  const minRequired = Math.max(0, repeat.min);
   if (value === undefined || value === null) {
     if (minRequired > 0) {
       return { code: 'min_instances', limit: minRequired };
@@ -651,12 +634,19 @@ export function validateRepeatGroup(
   }
 
   const leaves = collectLeafItems(item.items ?? []);
-  const instanceErrors: Record<number, Record<string, FormValidationError>> = {};
+  const instanceErrors: Record<
+    number,
+    Record<string, FormValidationError>
+  > = {};
 
   for (let index = 0; index < value.length; index++) {
     const record = value[index];
-    if (record === null || typeof record !== 'object' || Array.isArray(record)) {
-      return { code: 'invalid_type' };
+    if (
+      record === null ||
+      typeof record !== 'object' ||
+      Array.isArray(record)
+    ) {
+      return { code: 'invalid_instance' };
     }
     const map = record as Record<string, unknown>;
     const rowErrors: Record<string, FormValidationError> = {};
@@ -682,7 +672,11 @@ export function validateRepeatGroup(
   return null;
 }
 
-/** Validate one item value according to Core's `ParseAnswerValue` rules. */
+/**
+ * Validate one item value for type, bounds, options, scale, and repeat-group
+ * structure (matching Core's `ParseAnswerValue`). Requiredness is
+ * visibility-dependent and is checked exclusively by `validateAnswers`.
+ */
 export function validateItem(
   item: FormItem,
   value: unknown,
@@ -702,9 +696,12 @@ export function validateItem(
         return { code: `invalid_${item.type}` };
     }
   }
+  if (item.type === 'calculated') {
+    return null;
+  }
 
   if (value === undefined || value === null) {
-    return item.required ? { code: 'required' } : null;
+    return null;
   }
 
   switch (item.type) {
@@ -713,8 +710,8 @@ export function validateItem(
       if (!item.multiline && item.default === value && /[\r\n]/.test(value)) {
         return { code: 'invalid_type' };
       }
-      if (item.required && value.trim() === '') return { code: 'required' };
-      const length = [...value].length;
+      if (item.required && !hasNonWhitespace(value)) return { code: 'required' };
+      const length = runeCount(value);
       if (item.min !== undefined && item.min !== null) {
         const minLen = parseStrictInteger(item.min);
         if (minLen !== null && length < minLen) {
@@ -728,18 +725,31 @@ export function validateItem(
           if (length > limit) return { code: 'max_length', limit };
         }
       }
+      if (length > MAX_FORM_TEXT_LENGTH)
+        return { code: 'max_length', limit: MAX_FORM_TEXT_LENGTH };
       return null;
     }
 
     case 'integer': {
       const num = parseStrictInteger(value);
       if (num === null) {
-        if (typeof value === 'number' || (typeof value === 'string' && INTEGER_LITERAL_PATTERN.test(value))) {
+        if (
+          typeof value === 'number' ||
+          (typeof value === 'string' && INTEGER_LITERAL_PATTERN.test(value))
+        ) {
           if (Number(value) > MAX_FORM_INTEGER) {
-            return { code: 'max_value', limit: parseStrictInteger(item.max) ?? MAX_FORM_INTEGER };
+            return {
+              code: 'invalid_integer',
+              numberReason: 'max_value',
+              limit: parseStrictInteger(item.max) ?? MAX_FORM_INTEGER,
+            };
           }
           if (Number(value) < -MAX_FORM_INTEGER) {
-            return { code: 'min_value', limit: parseStrictInteger(item.min) ?? -MAX_FORM_INTEGER };
+            return {
+              code: 'invalid_integer',
+              numberReason: 'min_value',
+              limit: parseStrictInteger(item.min) ?? -MAX_FORM_INTEGER,
+            };
           }
         }
         return { code: 'invalid_integer' };
@@ -761,17 +771,19 @@ export function validateItem(
 
     case 'decimal': {
       const parsed = decimalResult(value);
-      if (typeof parsed === 'string') return { code: parsed };
+      if (typeof parsed === 'string') {
+        return { code: 'invalid_decimal', numberReason: parsed };
+      }
       if (!parsed) return { code: 'invalid_decimal' };
       if (typeof item.min === 'number' || typeof item.min === 'string') {
-        const minDec = parseExactDecimal(item.min);
-        if (minDec && compareExactDecimals(parsed, minDec) < 0) {
+        const minDec = parseDecimal(item.min);
+        if (minDec && compareDecimals(parsed, minDec) < 0) {
           return { code: 'min_value', limit: item.min };
         }
       }
       if (typeof item.max === 'number' || typeof item.max === 'string') {
-        const maxDec = parseExactDecimal(item.max);
-        if (maxDec && compareExactDecimals(parsed, maxDec) > 0) {
+        const maxDec = parseDecimal(item.max);
+        if (maxDec && compareDecimals(parsed, maxDec) > 0) {
           return { code: 'max_value', limit: item.max };
         }
       }
@@ -848,7 +860,7 @@ export function validateItem(
         if (typeof elem !== 'string') return { code: 'invalid_type' };
       }
       const list = value as string[];
-      if (item.required && list.length === 0) return { code: 'required' };
+      if (item.required && !list.length) return { code: 'required' };
 
       const allowed = new Set((item.options ?? []).map((opt) => opt.value));
       const seen = new Set<string>();
@@ -892,31 +904,44 @@ export function validateItem(
   }
 }
 
-/** Validate every answer-bearing item on a page against `values`. */
-export function validatePage(
-  page: FormPage,
-  values: FormValues,
-  incomplete?: IncompleteInput,
-): Record<string, FormValidationError> {
-  const errors: Record<string, FormValidationError> = {};
-  for (const item of collectLeafItems(page.items)) {
-    const error = validateItem(item, ownEntry(values, item.key), incomplete);
-    if (error) {
-      setOwnEntry(errors, item.key, error);
-    }
-  }
-  return errors;
+export interface FormatValidationErrorContext {
+  item?: FormItem;
+  language?: string;
+  defaultLanguage?: string;
 }
 
-/** Format a structured validation error into localized user-facing text. */
+/**
+ * Format a structured validation error into localized user-facing text.
+ * Precedence: rule `message` → field `messages[code]` → overrides / English defaults.
+ */
 export function formatValidationError(
-  error: FormValidationError,
+  error: FormValidationError | FormFieldError,
   overrides?: Partial<FormValidationMessages>,
+  context?: FormatValidationErrorContext,
 ): string {
+  if (context?.item) {
+    const { item, language, defaultLanguage } = context;
+    if (error.code === 'rule_failed' && error.ruleKey && item.rules) {
+      const matchingRule = item.rules.find((r) => r.key === error.ruleKey);
+      const ruleText = lookupOwnMessageText(
+        matchingRule?.message,
+        language,
+        defaultLanguage,
+      );
+      if (ruleText !== undefined) return ruleText;
+    }
+    const fieldMessage = lookupOwnMessageText(
+      ownEntry(item.messages, error.code),
+      language,
+      defaultLanguage,
+    );
+    if (fieldMessage !== undefined) return fieldMessage;
+  }
+
   const m = overrides
     ? { ...DEFAULT_FORM_VALIDATION_MESSAGES, ...overrides }
     : DEFAULT_FORM_VALIDATION_MESSAGES;
-  switch (error.code) {
+  switch (error.numberReason ?? error.code) {
     case 'required':
       return m.required;
     case 'invalid_type':
@@ -954,7 +979,10 @@ export function formatValidationError(
     case 'max_selections':
       return m.maxSelections(Number(error.limit ?? 0));
     case 'scale_range':
-      return m.scaleRange(Number(error.limit ?? 0), Number(error.limitMax ?? 0));
+      return m.scaleRange(
+        Number(error.limit ?? 0),
+        Number(error.limitMax ?? 0),
+      );
     case 'scale_step':
       return m.scaleStep(Number(error.limit ?? 1));
     case 'min_instances':
@@ -963,5 +991,2178 @@ export function formatValidationError(
       return m.maxInstances(Number(error.limit ?? 0));
     case 'invalid_instance':
       return m.invalidInstance;
+    case 'invalid_format':
+      return m.invalidFormat(
+        typeof error.limit === 'string' ? error.limit : undefined,
+      );
+    case 'pattern_mismatch':
+      return m.patternMismatch;
+    case 'rule_failed':
+      return m.ruleFailed;
   }
+}
+
+// Form resolution (dependency graph compiled once per definition)
+
+export interface FormResolution {
+  visiblePages: Record<string, boolean>;
+  visible: Record<string, boolean>;
+  required: Record<string, boolean>;
+  visibleKeys: string[];
+  requiredKeys: string[];
+  calculated: Record<string, ExactDecimal>;
+  calculatedText: Record<string, string>;
+  stored: Record<string, unknown>;
+  fired: Record<string, boolean>;
+  instanceVisible: Record<string, Record<string, boolean>[]>;
+  instanceRequired: Record<string, Record<string, boolean>[]>;
+}
+
+export interface ResolveFormOptions {
+  changedKey?: string;
+  budget?: ExpressionBudget;
+  /** Instrumentation hook called once for each expression evaluated. */
+  onEvaluate?: (sourceId: string) => void;
+}
+
+interface CompiledRule {
+  key: string;
+  whenExpr: Expr | null;
+  validWhenExpr: Expr | null;
+}
+
+interface ResolveNode {
+  id: string;
+  kind: 'page' | 'item';
+  page?: FormPage;
+  item?: FormItem;
+  pageKey: string;
+  parentNode: string;
+  repeatGroup: string;
+  visibleExpr: Expr | null;
+  requiredExpr: Expr | null;
+  calcExpr: Expr | null;
+  compiledRules: CompiledRule[];
+}
+
+interface CachedResolveSnapshot {
+  inputValues: FormValues;
+  visiblePages: Record<string, boolean>;
+  visible: Record<string, boolean>;
+  required: Record<string, boolean>;
+  calculated: Record<string, ExactDecimal>;
+  calculatedText: Record<string, string>;
+  stored: Record<string, unknown>;
+  fired: Record<string, boolean>;
+  instanceVisible: Record<string, Record<string, boolean>[]>;
+  instanceRequired: Record<string, Record<string, boolean>[]>;
+  envAnswers: Record<string, EvalValue>;
+  envRepeats: Record<string, Record<string, EvalValue>[]>;
+  repeatRawRecords: Record<string, Record<string, unknown>[]>;
+  repeatStoredRecords: Record<string, Record<string, unknown>[]>;
+}
+
+interface CompiledFormGraph {
+  nodes: Map<string, ResolveNode>;
+  declOrder: string[];
+  evalOrder: string[];
+  dependents: Map<string, string[]>;
+  repeatGroupOfChild: Map<string, string>;
+  textMaxLengths: Record<string, number>;
+  lastSnapshot: CachedResolveSnapshot | null;
+}
+
+const compiledGraphCache = new WeakMap<FormDefinition, CompiledFormGraph>();
+
+function pageNodeId(pageKey: string): string {
+  return `page:${pageKey}`;
+}
+
+function pageVisibleSourceId(pageKey: string): string {
+  return `page:${pageKey}:visible`;
+}
+
+function itemVisibleSourceId(itemKey: string): string {
+  return `item:${itemKey}:visible`;
+}
+
+function itemRequiredSourceId(itemKey: string): string {
+  return `item:${itemKey}:required`;
+}
+
+function itemRuleSourceId(itemKey: string, ruleKey: string): string {
+  return `item:${itemKey}:rule:${ruleKey}`;
+}
+
+function itemPatternSourceId(itemKey: string): string {
+  return `item:${itemKey}:pattern`;
+}
+
+function itemCalculatedSourceId(itemKey: string): string {
+  return `item:${itemKey}:calculated`;
+}
+
+function tryParseOptionalExpr(raw: unknown): Expr | null {
+  if (raw === undefined || raw === null) return null;
+  try {
+    return parseExpression(raw);
+  } catch {
+    return null;
+  }
+}
+
+function appendExprRefDeps(dst: string[], selfNode: string, expr: Expr): void {
+  for (const ref of collectReferences(expr)) {
+    if (ref.field !== '' && ref.field !== selfNode) {
+      dst.push(ref.field);
+    }
+    if (ref.item !== '' && ref.item !== selfNode) {
+      dst.push(ref.item);
+    }
+  }
+}
+
+function compileFormGraph(definition: FormDefinition): CompiledFormGraph {
+  const cached = compiledGraphCache.get(definition);
+  if (cached) return cached;
+
+  const nodes = new Map<string, ResolveNode>();
+  const declOrder: string[] = [];
+  const deps = new Map<string, string[]>();
+  const repeatGroupOfChild = new Map<string, string>();
+  const textMaxLengths: Record<string, number> = {};
+
+  const collectItems = (
+    items: readonly FormItem[],
+    pageKey: string,
+    parentNode: string,
+    repeatGroup: string,
+  ): void => {
+    for (const item of items) {
+      const visibleExpr = tryParseOptionalExpr(item.visibleWhen);
+      const requiredExpr = tryParseOptionalExpr(item.requiredWhen);
+      const calcExpr =
+        item.type === 'calculated'
+          ? tryParseOptionalExpr(item.expression)
+          : null;
+      const compiledRules: CompiledRule[] = (item.rules ?? []).map((rule) => ({
+        key: rule.key,
+        whenExpr: tryParseOptionalExpr(rule.when),
+        validWhenExpr: tryParseOptionalExpr(rule.validWhen),
+      }));
+
+      const nodeId = item.key;
+      if (nodeId !== '' && !nodes.has(nodeId)) {
+        nodes.set(nodeId, {
+          id: nodeId,
+          kind: 'item',
+          item,
+          pageKey,
+          parentNode,
+          repeatGroup,
+          visibleExpr,
+          requiredExpr,
+          calcExpr,
+          compiledRules,
+        });
+        declOrder.push(nodeId);
+        if (repeatGroup !== '') {
+          repeatGroupOfChild.set(nodeId, repeatGroup);
+        }
+
+        const d: string[] = [];
+        if (parentNode !== '' && parentNode !== nodeId) {
+          d.push(parentNode);
+        }
+        if (visibleExpr) appendExprRefDeps(d, nodeId, visibleExpr);
+        if (requiredExpr) appendExprRefDeps(d, nodeId, requiredExpr);
+        if (calcExpr) appendExprRefDeps(d, nodeId, calcExpr);
+        deps.set(nodeId, d);
+        if (
+          item.type === 'text' &&
+          item.max !== undefined &&
+          item.max !== null
+        ) {
+          const maxVal = parseStrictInteger(item.max);
+          if (maxVal !== null && maxVal >= 0) {
+            setOwnEntry(
+              textMaxLengths,
+              nodeId,
+              Math.min(maxVal, MAX_MATCH_INPUT_RUNES),
+            );
+          }
+        }
+      }
+
+      if (item.type === 'group') {
+        const childRepeat = item.repeat ? item.key : repeatGroup;
+        const nextParent = nodeId !== '' ? nodeId : parentNode;
+        collectItems(item.items ?? [], pageKey, nextParent, childRepeat);
+      }
+    }
+  };
+
+  for (const page of definition.pages) {
+    const visibleExpr = tryParseOptionalExpr(page.visibleWhen);
+    const pId = pageNodeId(page.key);
+    if (!nodes.has(pId)) {
+      nodes.set(pId, {
+        id: pId,
+        kind: 'page',
+        page,
+        pageKey: page.key,
+        parentNode: '',
+        repeatGroup: '',
+        visibleExpr,
+        requiredExpr: null,
+        calcExpr: null,
+        compiledRules: [],
+      });
+      declOrder.push(pId);
+      const d: string[] = [];
+      if (visibleExpr) appendExprRefDeps(d, pId, visibleExpr);
+      deps.set(pId, d);
+    }
+    collectItems(page.items, page.key, pId, '');
+  }
+
+  const { order } = orderDependencies(deps);
+  const inOrder = new Set(order);
+  const evalOrder = [...order];
+  for (const id of declOrder) {
+    if (!inOrder.has(id)) evalOrder.push(id);
+  }
+
+  const dependents = new Map<string, string[]>();
+  for (const [nodeId, nodeDeps] of deps.entries()) {
+    const seen = new Set<string>();
+    for (const dep of nodeDeps) {
+      if (seen.has(dep)) continue;
+      seen.add(dep);
+      let list = dependents.get(dep);
+      if (!list) {
+        list = [];
+        dependents.set(dep, list);
+      }
+      list.push(nodeId);
+    }
+  }
+
+  const graph: CompiledFormGraph = {
+    nodes,
+    declOrder,
+    evalOrder,
+    dependents,
+    repeatGroupOfChild,
+    textMaxLengths,
+    lastSnapshot: null,
+  };
+  compiledGraphCache.set(definition, graph);
+  return graph;
+}
+
+function reachableNodes(
+  graph: CompiledFormGraph,
+  seeds: Iterable<string>,
+): Set<string> {
+  const reached = new Set<string>();
+  const queue: string[] = [];
+  for (const seed of seeds) {
+    if (!reached.has(seed)) {
+      reached.add(seed);
+      queue.push(seed);
+    }
+  }
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    const nextList = graph.dependents.get(curr);
+    if (!nextList) continue;
+    for (const next of nextList) {
+      if (!reached.has(next)) {
+        reached.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return reached;
+}
+
+function sameAnswerValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameAnswerValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (
+    a !== null &&
+    b !== null &&
+    typeof a === 'object' &&
+    typeof b === 'object' &&
+    !Array.isArray(a) &&
+    !Array.isArray(b)
+  ) {
+    const aRec = a as Record<string, unknown>;
+    const bRec = b as Record<string, unknown>;
+    const aKeys = Object.keys(aRec);
+    const bKeys = Object.keys(bRec);
+    if (aKeys.length !== bKeys.length) return false;
+    for (const k of aKeys) {
+      if (!Object.prototype.hasOwnProperty.call(bRec, k)) return false;
+      if (!sameAnswerValue(ownEntry(aRec, k), ownEntry(bRec, k))) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function cloneRecord<T>(src: Readonly<Record<string, T>>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const key of Object.keys(src)) {
+    setOwnEntry(out, key, src[key]!);
+  }
+  return out;
+}
+
+function cloneRecordArrayMap<T>(
+  src: Readonly<Record<string, readonly Readonly<Record<string, T>>[]>>,
+): Record<string, Record<string, T>[]> {
+  const out: Record<string, Record<string, T>[]> = {};
+  for (const key of Object.keys(src)) {
+    setOwnEntry(
+      out,
+      key,
+      src[key]!.map((row) => cloneRecord(row)),
+    );
+  }
+  return out;
+}
+
+function decimalToStoredValue(d: ExactDecimal): number | string {
+  const formatted = formatDecimal(d);
+  const asNum = Number(formatted);
+  if (Number.isFinite(asNum)) {
+    const roundTripped = parseDecimal(asNum);
+    if (roundTripped && compareDecimals(roundTripped, d) === 0) {
+      return Object.is(asNum, -0) ? 0 : asNum;
+    }
+  }
+  return formatted;
+}
+
+function finalizeCalculatedValue(
+  item: FormItem,
+  val: EvalValue,
+): { decimal: ExactDecimal; stored: number | string } | null {
+  if (val.kind !== 'decimal') return null;
+  if (item.dataType === 'integer') {
+    const rounded = roundDecimal(val.value, 0);
+    if (!rounded) return null;
+    const intVal = decimalToSafeInteger(rounded);
+    if (intVal === null) return null;
+    return { decimal: rounded, stored: intVal };
+  }
+  if (item.dataType === 'decimal') {
+    let d: ExactDecimal | null = val.value;
+    if (item.decimals !== undefined) {
+      d = roundDecimal(d, item.decimals);
+      if (!d) return null;
+    }
+    const formatted = formatDecimal(d);
+    const checked = parseDecimalString(formatted);
+    if (!checked) return null;
+    return { decimal: checked, stored: decimalToStoredValue(checked) };
+  }
+  return null;
+}
+
+function parseResolveLeafValue(
+  item: FormItem,
+  raw: unknown,
+): { envVal: EvalValue; storedVal: unknown; ok: boolean } {
+  switch (item.type) {
+    case 'text':
+      if (typeof raw !== 'string') {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: textValue(raw), storedVal: raw, ok: true };
+    case 'integer':
+    case 'scale': {
+      const n = parseStrictInteger(raw);
+      if (n === null) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return {
+        envVal: decimalValue(normalizeDecimal({ coeff: BigInt(n), exp: 0 })),
+        storedVal: n,
+        ok: true,
+      };
+    }
+    case 'decimal': {
+      const d = parseDecimal(raw);
+      if (!d) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return {
+        envVal: decimalValue(d),
+        storedVal: decimalToStoredValue(d),
+        ok: true,
+      };
+    }
+    case 'date':
+      if (!isValidDateString(raw)) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: dateValue(raw), storedVal: raw, ok: true };
+    case 'time':
+      if (!isValidTimeString(raw)) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: timeValue(raw), storedVal: raw, ok: true };
+    case 'datetime': {
+      const nanos = parseDateTimeNanos(raw);
+      if (nanos === null || typeof raw !== 'string') {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: dateTimeValue(raw, nanos), storedVal: raw, ok: true };
+    }
+    case 'boolean':
+      if (typeof raw !== 'boolean') {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: boolValue(raw), storedVal: raw, ok: true };
+    case 'choice':
+      if (typeof raw !== 'string') {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: textValue(raw), storedVal: raw, ok: true };
+    case 'choices': {
+      if (!Array.isArray(raw)) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      const out: string[] = [];
+      for (const elem of raw) {
+        if (typeof elem !== 'string') {
+          return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+        }
+        out.push(elem);
+      }
+      return { envVal: choicesValue(out), storedVal: out, ok: true };
+    }
+    default:
+      return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+  }
+}
+
+function extractRepeatRecords(
+  raw: unknown,
+  budget: ExpressionBudget,
+): Record<string, unknown>[] | null {
+  if (!Array.isArray(raw)) return null;
+  budget.charge(raw.length);
+  const out: Record<string, unknown>[] = [];
+  for (const elem of raw) {
+    if (elem === null || typeof elem !== 'object' || Array.isArray(elem)) {
+      return null;
+    }
+    out.push(elem as Record<string, unknown>);
+  }
+  return out;
+}
+
+function resolveFormInternal(
+  definition: FormDefinition,
+  values: FormValues,
+  options?: ResolveFormOptions,
+): { resolution: FormResolution; env: EvalEnv; graph: CompiledFormGraph } {
+  const graph = compileFormGraph(definition);
+  const budget = options?.budget ?? new ExpressionBudget(MAX_EXPRESSION_WORK);
+  const onEvaluate = options?.onEvaluate;
+
+  const evalExpr = (sourceId: string, expr: Expr, env: EvalEnv): EvalValue => {
+    onEvaluate?.(sourceId);
+    return evaluate(expr, env, budget);
+  };
+
+  let reached: Set<string> | null = null;
+  let visiblePages: Record<string, boolean>;
+  let visible: Record<string, boolean>;
+  let required: Record<string, boolean>;
+  let calculated: Record<string, ExactDecimal>;
+  let calculatedText: Record<string, string>;
+  let stored: Record<string, unknown>;
+  let fired: Record<string, boolean>;
+  let instanceVisible: Record<string, Record<string, boolean>[]>;
+  let instanceRequired: Record<string, Record<string, boolean>[]>;
+  let envAnswers: Record<string, EvalValue>;
+  let envRepeats: Record<string, Record<string, EvalValue>[]>;
+  let repeatRawRecords: Record<string, Record<string, unknown>[]>;
+  let repeatStoredRecords: Record<string, Record<string, unknown>[]>;
+
+  if (options?.changedKey && graph.lastSnapshot) {
+    const prev = graph.lastSnapshot;
+    const dirtySeeds = new Set<string>([options.changedKey]);
+    const allKeys = new Set([
+      ...Object.keys(prev.inputValues),
+      ...Object.keys(values),
+    ]);
+    for (const k of allKeys) {
+      if (k === options.changedKey) continue;
+      if (
+        !sameAnswerValue(ownEntry(prev.inputValues, k), ownEntry(values, k))
+      ) {
+        dirtySeeds.add(k);
+      }
+    }
+    reached = reachableNodes(graph, dirtySeeds);
+
+    visiblePages = cloneRecord(prev.visiblePages);
+    visible = cloneRecord(prev.visible);
+    required = cloneRecord(prev.required);
+    calculated = cloneRecord(prev.calculated);
+    calculatedText = cloneRecord(prev.calculatedText);
+    stored = cloneRecord(prev.stored);
+    fired = cloneRecord(prev.fired);
+    instanceVisible = cloneRecordArrayMap(prev.instanceVisible);
+    instanceRequired = cloneRecordArrayMap(prev.instanceRequired);
+    envAnswers = cloneRecord(prev.envAnswers);
+    envRepeats = cloneRecordArrayMap(prev.envRepeats);
+    repeatRawRecords = cloneRecordArrayMap(prev.repeatRawRecords);
+    repeatStoredRecords = cloneRecordArrayMap(prev.repeatStoredRecords);
+  } else {
+    visiblePages = {};
+    visible = {};
+    required = {};
+    calculated = {};
+    calculatedText = {};
+    stored = {};
+    fired = {};
+    instanceVisible = {};
+    instanceRequired = {};
+    envAnswers = {};
+    envRepeats = {};
+    repeatRawRecords = {};
+    repeatStoredRecords = {};
+  }
+
+  const env: EvalEnv = {
+    answers: envAnswers,
+    repeats: envRepeats,
+    textMaxLengths: graph.textMaxLengths,
+  };
+
+  const isParentVisible = (node: ResolveNode): boolean => {
+    if (node.parentNode === '') return true;
+    const pNode = graph.nodes.get(node.parentNode);
+    if (!pNode) return true;
+    if (pNode.kind === 'page') {
+      return ownEntry(visiblePages, pNode.pageKey) === true;
+    }
+    return ownEntry(visible, pNode.item!.key) === true;
+  };
+
+  for (const id of graph.evalOrder) {
+    if (reached !== null && !reached.has(id)) continue;
+    const node = graph.nodes.get(id);
+    if (!node) continue;
+
+    if (node.kind === 'page') {
+      let vis = true;
+      const srcId = pageVisibleSourceId(node.pageKey);
+      if (node.visibleExpr) {
+        const val = evalExpr(srcId, node.visibleExpr, env);
+        vis = val.kind === 'boolean' && val.value;
+        setOwnEntry(fired, srcId, vis);
+      } else {
+        deleteOwnEntry(fired, srcId);
+      }
+      setOwnEntry(visiblePages, node.pageKey, vis);
+      continue;
+    }
+
+    const item = node.item!;
+
+    // Item inside a repeat group: evaluate per instance.
+    if (node.repeatGroup !== '') {
+      const rgKey = node.repeatGroup;
+      if (ownEntry(visible, rgKey) !== true) {
+        setOwnEntry(visible, item.key, false);
+        setOwnEntry(required, item.key, false);
+        deleteOwnEntry(fired, itemVisibleSourceId(item.key));
+        deleteOwnEntry(fired, itemRequiredSourceId(item.key));
+        continue;
+      }
+
+      const rawRecs = ownEntry(repeatRawRecords, rgKey) ?? [];
+      if (rawRecs.length === 0) {
+        const pVis = isParentVisible(node);
+        let vis = pVis;
+        if (pVis && node.visibleExpr) {
+          const srcId = itemVisibleSourceId(item.key);
+          const val = evalExpr(srcId, node.visibleExpr, env);
+          vis = val.kind === 'boolean' && val.value;
+          setOwnEntry(fired, srcId, vis);
+        } else {
+          deleteOwnEntry(fired, itemVisibleSourceId(item.key));
+        }
+        deleteOwnEntry(fired, itemRequiredSourceId(item.key));
+        setOwnEntry(visible, item.key, vis);
+        setOwnEntry(required, item.key, false);
+        continue;
+      }
+
+      let anyVis = false;
+      let anyReq = false;
+      deleteOwnEntry(fired, itemVisibleSourceId(item.key));
+      deleteOwnEntry(fired, itemRequiredSourceId(item.key));
+      const rgEnvRows = ownEntry(envRepeats, rgKey)!;
+      const rgVisRows = ownEntry(instanceVisible, rgKey)!;
+      const rgReqRows = ownEntry(instanceRequired, rgKey)!;
+      const rgStoredRows = ownEntry(repeatStoredRecords, rgKey)!;
+
+      for (let idx = 0; idx < rawRecs.length; idx++) {
+        budget.charge(1);
+        const rec = rawRecs[idx]!;
+        const instEnv: EvalEnv = {
+          answers: envAnswers,
+          repeats: envRepeats,
+          repeatGroup: rgKey,
+          instance: rgEnvRows[idx],
+          textMaxLengths: env.textMaxLengths,
+        };
+
+        let pVis = true;
+        if (node.parentNode !== rgKey) {
+          const pNode = graph.nodes.get(node.parentNode);
+          if (pNode && pNode.repeatGroup === rgKey && pNode.item) {
+            pVis = ownEntry(rgVisRows[idx], pNode.item.key) === true;
+          }
+        }
+        let vis = pVis;
+        if (pVis && node.visibleExpr) {
+          const srcId = itemVisibleSourceId(item.key);
+          const val = evalExpr(srcId, node.visibleExpr, instEnv);
+          vis = val.kind === 'boolean' && val.value;
+          setOwnEntry(fired, srcId, ownEntry(fired, srcId) === true || vis);
+        }
+        setOwnEntry(rgVisRows[idx]!, item.key, vis);
+
+        if (!vis) {
+          setOwnEntry(rgReqRows[idx]!, item.key, false);
+          deleteOwnEntry(rgEnvRows[idx]!, item.key);
+          deleteOwnEntry(rgStoredRows[idx]!, item.key);
+          continue;
+        }
+        anyVis = true;
+
+        if (item.type === 'group') {
+          setOwnEntry(rgReqRows[idx]!, item.key, false);
+          continue;
+        }
+
+        let req = Boolean(item.required);
+        if (node.requiredExpr) {
+          const srcId = itemRequiredSourceId(item.key);
+          const val = evalExpr(srcId, node.requiredExpr, instEnv);
+          const condReq = val.kind === 'boolean' && val.value;
+          setOwnEntry(fired, srcId, ownEntry(fired, srcId) === true || condReq);
+          req = req || condReq;
+        }
+        setOwnEntry(rgReqRows[idx]!, item.key, req);
+        if (req) anyReq = true;
+
+        const rawVal = ownEntry(rec, item.key);
+        if (rawVal !== undefined && rawVal !== null) {
+          const parsed = parseResolveLeafValue(item, rawVal);
+          if (parsed.ok) {
+            setOwnEntry(rgEnvRows[idx]!, item.key, parsed.envVal);
+            if (parsed.storedVal !== undefined) {
+              setOwnEntry(rgStoredRows[idx]!, item.key, parsed.storedVal);
+            } else {
+              deleteOwnEntry(rgStoredRows[idx]!, item.key);
+            }
+          } else {
+            deleteOwnEntry(rgEnvRows[idx]!, item.key);
+            deleteOwnEntry(rgStoredRows[idx]!, item.key);
+          }
+        } else {
+          deleteOwnEntry(rgEnvRows[idx]!, item.key);
+          deleteOwnEntry(rgStoredRows[idx]!, item.key);
+        }
+      }
+
+      setOwnEntry(visible, item.key, anyVis);
+      setOwnEntry(required, item.key, anyReq);
+      continue;
+    }
+
+    // Top-level item (page-level or inside non-repeat section groups).
+    const pVis = isParentVisible(node);
+    let vis = pVis;
+    if (pVis && node.visibleExpr) {
+      const srcId = itemVisibleSourceId(item.key);
+      const val = evalExpr(srcId, node.visibleExpr, env);
+      vis = val.kind === 'boolean' && val.value;
+      setOwnEntry(fired, srcId, vis);
+    } else {
+      deleteOwnEntry(fired, itemVisibleSourceId(item.key));
+    }
+    setOwnEntry(visible, item.key, vis);
+
+    if (!vis) {
+      setOwnEntry(required, item.key, false);
+      deleteOwnEntry(fired, itemRequiredSourceId(item.key));
+      deleteOwnEntry(fired, itemCalculatedSourceId(item.key));
+      deleteOwnEntry(calculated, item.key);
+      deleteOwnEntry(calculatedText, item.key);
+      deleteOwnEntry(stored, item.key);
+      if (item.type === 'group' && item.repeat) {
+        deleteOwnEntry(envRepeats, item.key);
+        deleteOwnEntry(repeatRawRecords, item.key);
+        deleteOwnEntry(repeatStoredRecords, item.key);
+        deleteOwnEntry(instanceVisible, item.key);
+        deleteOwnEntry(instanceRequired, item.key);
+      } else if (item.type !== 'group') {
+        setOwnEntry(envAnswers, item.key, EMPTY_VALUE);
+      }
+      continue;
+    }
+
+    // Non-repeat section group.
+    if (item.type === 'group' && !item.repeat) {
+      setOwnEntry(required, item.key, false);
+      continue;
+    }
+
+    // Repeat group.
+    if (item.type === 'group' && item.repeat) {
+      let req = Boolean(item.required);
+      if (node.requiredExpr) {
+        const srcId = itemRequiredSourceId(item.key);
+        const val = evalExpr(srcId, node.requiredExpr, env);
+        const condReq = val.kind === 'boolean' && val.value;
+        setOwnEntry(fired, srcId, condReq);
+        req = req || condReq;
+      } else {
+        deleteOwnEntry(fired, itemRequiredSourceId(item.key));
+      }
+      setOwnEntry(required, item.key, req);
+
+      const rawRecs = extractRepeatRecords(ownEntry(values, item.key), budget);
+      if (rawRecs !== null) {
+        budget.charge(rawRecs.length);
+        setOwnEntry(repeatRawRecords, item.key, rawRecs);
+        setOwnEntry(
+          envRepeats,
+          item.key,
+          rawRecs.map(() => ({})),
+        );
+        setOwnEntry(
+          instanceVisible,
+          item.key,
+          rawRecs.map(() => ({})),
+        );
+        setOwnEntry(
+          instanceRequired,
+          item.key,
+          rawRecs.map(() => ({})),
+        );
+        setOwnEntry(
+          repeatStoredRecords,
+          item.key,
+          rawRecs.map(() => ({})),
+        );
+      } else {
+        deleteOwnEntry(repeatRawRecords, item.key);
+        deleteOwnEntry(envRepeats, item.key);
+        deleteOwnEntry(instanceVisible, item.key);
+        deleteOwnEntry(instanceRequired, item.key);
+        deleteOwnEntry(repeatStoredRecords, item.key);
+        deleteOwnEntry(stored, item.key);
+      }
+      continue;
+    }
+
+    // Calculated item.
+    if (item.type === 'calculated') {
+      setOwnEntry(required, item.key, false);
+      if (!node.calcExpr) {
+        setOwnEntry(envAnswers, item.key, EMPTY_VALUE);
+        deleteOwnEntry(calculated, item.key);
+        deleteOwnEntry(calculatedText, item.key);
+        deleteOwnEntry(stored, item.key);
+        continue;
+      }
+      const srcId = itemCalculatedSourceId(item.key);
+      const val = evalExpr(srcId, node.calcExpr, env);
+      const finalized = finalizeCalculatedValue(item, val);
+      setOwnEntry(fired, srcId, finalized !== null);
+      if (!finalized) {
+        setOwnEntry(envAnswers, item.key, EMPTY_VALUE);
+        deleteOwnEntry(calculated, item.key);
+        deleteOwnEntry(calculatedText, item.key);
+        deleteOwnEntry(stored, item.key);
+        continue;
+      }
+      setOwnEntry(envAnswers, item.key, decimalValue(finalized.decimal));
+      setOwnEntry(calculated, item.key, finalized.decimal);
+      setOwnEntry(calculatedText, item.key, formatDecimal(finalized.decimal));
+      setOwnEntry(stored, item.key, finalized.stored);
+      continue;
+    }
+
+    // Regular leaf item.
+    let req = Boolean(item.required);
+    if (node.requiredExpr) {
+      const srcId = itemRequiredSourceId(item.key);
+      const val = evalExpr(srcId, node.requiredExpr, env);
+      const condReq = val.kind === 'boolean' && val.value;
+      setOwnEntry(fired, srcId, condReq);
+      req = req || condReq;
+    } else {
+      deleteOwnEntry(fired, itemRequiredSourceId(item.key));
+    }
+    setOwnEntry(required, item.key, req);
+
+    const rawVal = ownEntry(values, item.key);
+    if (rawVal === undefined || rawVal === null) {
+      setOwnEntry(envAnswers, item.key, EMPTY_VALUE);
+      deleteOwnEntry(stored, item.key);
+      continue;
+    }
+    const parsed = parseResolveLeafValue(item, rawVal);
+    if (!parsed.ok) {
+      setOwnEntry(envAnswers, item.key, EMPTY_VALUE);
+      deleteOwnEntry(stored, item.key);
+      continue;
+    }
+    setOwnEntry(envAnswers, item.key, parsed.envVal);
+    if (parsed.storedVal !== undefined) {
+      setOwnEntry(stored, item.key, parsed.storedVal);
+    } else {
+      deleteOwnEntry(stored, item.key);
+    }
+  }
+
+  // Materialize stored repeat-group slices after all child items have resolved.
+  for (const rgKey of Object.keys(repeatStoredRecords)) {
+    if (ownEntry(visible, rgKey) === true) {
+      setOwnEntry(
+        stored,
+        rgKey,
+        repeatStoredRecords[rgKey]!.map((row) => cloneRecord(row)),
+      );
+    } else {
+      deleteOwnEntry(stored, rgKey);
+    }
+  }
+
+  // Save snapshot for incremental changedKey calls on this definition.
+  graph.lastSnapshot = {
+    inputValues: cloneRecord(values),
+    visiblePages: cloneRecord(visiblePages),
+    visible: cloneRecord(visible),
+    required: cloneRecord(required),
+    calculated: cloneRecord(calculated),
+    calculatedText: cloneRecord(calculatedText),
+    stored: cloneRecord(stored),
+    fired: cloneRecord(fired),
+    instanceVisible: cloneRecordArrayMap(instanceVisible),
+    instanceRequired: cloneRecordArrayMap(instanceRequired),
+    envAnswers: cloneRecord(envAnswers),
+    envRepeats: cloneRecordArrayMap(envRepeats),
+    repeatRawRecords: cloneRecordArrayMap(repeatRawRecords),
+    repeatStoredRecords: cloneRecordArrayMap(repeatStoredRecords),
+  };
+
+  const visibleKeys: string[] = [];
+  const requiredKeys: string[] = [];
+  for (const id of graph.declOrder) {
+    const node = graph.nodes.get(id);
+    if (!node || node.kind !== 'item') continue;
+    const key = node.item!.key;
+    if (ownEntry(visible, key) === true) {
+      visibleKeys.push(key);
+    }
+    if (ownEntry(required, key) === true) {
+      requiredKeys.push(key);
+    }
+  }
+
+  const resolution: FormResolution = {
+    visiblePages,
+    visible,
+    required,
+    visibleKeys,
+    requiredKeys,
+    calculated,
+    calculatedText,
+    stored,
+    fired,
+    instanceVisible,
+    instanceRequired,
+  };
+
+  return { resolution, env, graph };
+}
+
+/**
+ * Evaluate visibility, requiredness, calculated values and stored answers for
+ * `definition` against `values`. The dependency graph is built once per
+ * definition; passing `changedKey` re-evaluates only nodes reached from that key.
+ */
+export function resolveForm(
+  definition: FormDefinition,
+  values: FormValues,
+  options?: ResolveFormOptions,
+): FormResolution {
+  return resolveFormInternal(definition, values, options).resolution;
+}
+
+// Whole-form answer validation (single owner of `required`)
+
+export interface ValidateAnswersOptions extends ResolveFormOptions {
+  pageKey?: string;
+  incomplete?: IncompleteInput;
+}
+
+type RuleOutcome = 'inactive' | 'passed' | 'failed';
+
+function isAnswerEmpty(
+  item: FormItem,
+  raw: unknown,
+  required: boolean,
+): boolean {
+  if (raw === undefined || raw === null) return true;
+  if (item.type === 'text') {
+    if (typeof raw !== 'string') return false;
+    if (raw === '') return true;
+    return required && !hasNonWhitespace(raw);
+  }
+  if (item.type === 'choices') {
+    return Array.isArray(raw) && raw.length === 0;
+  }
+  return false;
+}
+
+function evaluateItemRules(
+  item: FormItem,
+  compiledRules: readonly CompiledRule[],
+  env: EvalEnv,
+  budget: ExpressionBudget,
+  instance: number | undefined,
+  onlyConditional: boolean,
+  outcomes: Map<string, RuleOutcome> | undefined,
+): FormFieldError | null {
+  let firstError: FormFieldError | null = null;
+  const rules = item.rules ?? [];
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i]!;
+    const compiled = compiledRules[i];
+    const hasWhen = rule.when !== undefined && rule.when !== null;
+
+    let active = !onlyConditional || hasWhen;
+    if (active && hasWhen) {
+      const whenExpr = compiled?.whenExpr ?? parseExpression(rule.when);
+      const whenVal = evaluate(whenExpr, env, budget);
+      active = whenVal.kind === 'boolean' && whenVal.value;
+    }
+
+    let outcome: RuleOutcome = 'inactive';
+    if (active) {
+      const validExpr =
+        compiled?.validWhenExpr ?? parseExpression(rule.validWhen);
+      const validVal = evaluate(validExpr, env, budget);
+      outcome =
+        validVal.kind === 'boolean' && validVal.value ? 'passed' : 'failed';
+    }
+    if (outcomes) {
+      const source = itemRuleSourceId(item.key, rule.key);
+      const previous = outcomes.get(source);
+      if (
+        previous === undefined ||
+        previous === 'inactive' ||
+        outcome === 'failed'
+      ) {
+        outcomes.set(source, outcome);
+      }
+    }
+
+    if (outcome === 'failed' && !firstError) {
+      firstError = {
+        key: item.key,
+        code: 'rule_failed',
+        ruleKey: rule.key,
+      };
+      if (instance !== undefined) firstError.instance = instance;
+      if (!outcomes) return firstError;
+    }
+  }
+  return firstError;
+}
+
+function validateLeafAnswer(
+  item: FormItem,
+  compiledRules: readonly CompiledRule[],
+  raw: unknown,
+  required: boolean,
+  env: EvalEnv,
+  budget: ExpressionBudget,
+  instance: number | undefined,
+  outcomes: Map<string, RuleOutcome> | undefined,
+  incomplete?: IncompleteInput,
+): FormFieldError | null {
+  if (!incomplete?.(item) && isAnswerEmpty(item, raw, required)) {
+    if (required) {
+      const err: FormFieldError = { key: item.key, code: 'required' };
+      if (instance !== undefined) err.instance = instance;
+      return err;
+    }
+    return evaluateItemRules(
+      item,
+      compiledRules,
+      env,
+      budget,
+      instance,
+      true,
+      outcomes,
+    );
+  }
+
+  const itemErr = validateItem(item, raw, incomplete);
+  if (itemErr) {
+    const err: FormFieldError = { key: item.key, code: itemErr.code };
+    if (instance !== undefined) err.instance = instance;
+    if (itemErr.numberReason !== undefined) err.numberReason = itemErr.numberReason;
+    if (itemErr.limit !== undefined) err.limit = itemErr.limit;
+    if (itemErr.limitMax !== undefined) err.limitMax = itemErr.limitMax;
+    return err;
+  }
+
+  if (item.type === 'text' && typeof raw === 'string') {
+    if (item.format && !checkFormat(item.format, raw)) {
+      const err: FormFieldError = {
+        key: item.key,
+        code: 'invalid_format',
+        limit: item.format,
+      };
+      if (instance !== undefined) err.instance = instance;
+      return err;
+    }
+    if (item.pattern && !matchRegexWithBudget(item.pattern, raw, budget)) {
+      const err: FormFieldError = {
+        key: item.key,
+        code: 'pattern_mismatch',
+      };
+      if (instance !== undefined) err.instance = instance;
+      return err;
+    }
+  }
+
+  return evaluateItemRules(
+    item,
+    compiledRules,
+    env,
+    budget,
+    instance,
+    false,
+    outcomes,
+  );
+}
+
+function validateRepeatGroupAnswers(
+  item: FormItem,
+  raw: unknown,
+  resolution: FormResolution,
+  env: EvalEnv,
+  graph: CompiledFormGraph,
+  budget: ExpressionBudget,
+  outcomes: Map<string, RuleOutcome> | undefined,
+  incomplete?: IncompleteInput,
+): FormFieldError[] {
+  const repeat = item.repeat!;
+  let minRequired = repeat.min;
+  if (ownEntry(resolution.required, item.key) === true && minRequired < 1) {
+    minRequired = 1;
+  }
+
+  if (raw === undefined || raw === null) {
+    if (minRequired > 0) {
+      return [{ key: item.key, code: 'min_instances', limit: minRequired }];
+    }
+    return [];
+  }
+
+  if (!Array.isArray(raw)) {
+    return [{ key: item.key, code: 'invalid_type' }];
+  }
+
+  budget.charge(raw.length);
+  const records: Record<string, unknown>[] = [];
+  for (const elem of raw) {
+    if (elem === null || typeof elem !== 'object' || Array.isArray(elem)) {
+      return [{ key: item.key, code: 'invalid_instance' }];
+    }
+    records.push(elem as Record<string, unknown>);
+  }
+
+  const errs: FormFieldError[] = [];
+  if (records.length < minRequired) {
+    errs.push({ key: item.key, code: 'min_instances', limit: minRequired });
+  } else if (records.length > repeat.max) {
+    errs.push({ key: item.key, code: 'max_instances', limit: repeat.max });
+  }
+
+  const leaves = collectLeafItems(item.items ?? []);
+  const allowedKeys = new Set(leaves.map((leaf) => leaf.key));
+  const instVis = ownEntry(resolution.instanceVisible, item.key) ?? [];
+  const instReq = ownEntry(resolution.instanceRequired, item.key) ?? [];
+  const instEnvRows = ownEntry(env.repeats, item.key) ?? [];
+
+  for (let idx = 0; idx < records.length; idx++) {
+    budget.charge(1);
+    const rec = records[idx]!;
+
+    let unknownKey = false;
+    for (const k of Object.keys(rec)) {
+      if (!allowedKeys.has(k)) {
+        unknownKey = true;
+        break;
+      }
+    }
+    if (unknownKey) {
+      errs.push({ key: item.key, instance: idx, code: 'invalid_instance' });
+      continue;
+    }
+
+    const instEnv: EvalEnv = {
+      answers: env.answers,
+      repeats: env.repeats,
+      repeatGroup: item.key,
+      instance: instEnvRows[idx],
+      textMaxLengths: env.textMaxLengths,
+    };
+
+    for (const leaf of leaves) {
+      if (idx < instVis.length && ownEntry(instVis[idx], leaf.key) !== true) {
+        continue;
+      }
+      const required =
+        idx < instReq.length
+          ? ownEntry(instReq[idx], leaf.key) === true
+          : Boolean(leaf.required);
+      const compiledRules = graph.nodes.get(leaf.key)?.compiledRules ?? [];
+      const fe = validateLeafAnswer(
+        leaf,
+        compiledRules,
+        ownEntry(rec, leaf.key),
+        required,
+        instEnv,
+        budget,
+        idx,
+        outcomes,
+        incomplete && ((child) => incomplete(child, item, idx)),
+      );
+      if (fe) errs.push(fe);
+    }
+  }
+
+  return errs;
+}
+
+/**
+ * Resolve `definition` against `values` and validate every visible field across
+ * all visible pages (or only `options.pageKey` when given). Hidden fields never
+ * produce errors.
+ */
+export function validateAnswers(
+  definition: FormDefinition,
+  values: FormValues,
+  options?: ValidateAnswersOptions,
+): FormFieldError[] {
+  return validateAnswersInternal(definition, values, options).fieldErrors;
+}
+
+/**
+ * Inspect each eligible logical rule using the same scoped answers as validation.
+ * A repeat rule reports failure if any visible instance fails it.
+ */
+export function inspectAnswers(
+  definition: FormDefinition,
+  values: FormValues,
+  options?: ValidateAnswersOptions,
+) {
+  const ruleOutcomes = new Map<string, RuleOutcome>();
+  const checks = validateAnswersInternal(
+    definition,
+    values,
+    options,
+    ruleOutcomes,
+  );
+  return { ...checks, ruleOutcomes };
+}
+
+function validateAnswersInternal(
+  definition: FormDefinition,
+  values: FormValues,
+  options?: ValidateAnswersOptions,
+  outcomes?: Map<string, RuleOutcome>,
+): { resolution: FormResolution; fieldErrors: FormFieldError[] } {
+  const budget = options?.budget ?? new ExpressionBudget(MAX_EXPRESSION_WORK);
+  const { resolution, env, graph } = resolveFormInternal(definition, values, {
+    changedKey: options?.changedKey,
+    onEvaluate: options?.onEvaluate,
+    budget,
+  });
+
+  const fieldErrors: FormFieldError[] = [];
+
+  const validateItems = (items: readonly FormItem[]): void => {
+    for (const item of items) {
+      if (ownEntry(resolution.visible, item.key) !== true) continue;
+
+      if (item.type === 'group') {
+        if (!item.repeat) {
+          validateItems(item.items ?? []);
+          continue;
+        }
+        fieldErrors.push(
+          ...validateRepeatGroupAnswers(
+            item,
+            ownEntry(values, item.key),
+            resolution,
+            env,
+            graph,
+            budget,
+            outcomes,
+            options?.incomplete,
+          ),
+        );
+        continue;
+      }
+
+      if (item.type === 'calculated') continue;
+
+      const compiledRules = graph.nodes.get(item.key)?.compiledRules ?? [];
+      const fe = validateLeafAnswer(
+        item,
+        compiledRules,
+        ownEntry(values, item.key),
+        ownEntry(resolution.required, item.key) === true,
+        env,
+        budget,
+        undefined,
+        outcomes,
+        options?.incomplete,
+      );
+      if (fe) fieldErrors.push(fe);
+    }
+  };
+
+  for (const page of definition.pages) {
+    if (options?.pageKey !== undefined && page.key !== options.pageKey) {
+      continue;
+    }
+    if (ownEntry(resolution.visiblePages, page.key) !== true) continue;
+    validateItems(page.items);
+  }
+
+  return { resolution, fieldErrors };
+}
+
+/**
+ * Group flat `validateAnswers` field errors into the per-item map consumed by
+ * `FormRenderer` and `FormFieldItem`, nesting repeat-instance child errors
+ * under their repeat group's `instanceErrors`.
+ */
+export function fieldErrorsToMap(
+  definition: FormDefinition,
+  fieldErrors: readonly FormFieldError[],
+): Record<string, FormValidationError> {
+  const graph = compileFormGraph(definition);
+  const map: Record<string, FormValidationError> = {};
+
+  for (const fe of fieldErrors) {
+    if (fe.instance !== undefined) {
+      const parentGroup = graph.repeatGroupOfChild.get(fe.key);
+      if (parentGroup) {
+        let existing = ownEntry(map, parentGroup);
+        if (!existing) {
+          existing = { code: 'invalid_instance', instanceErrors: {} };
+          setOwnEntry(map, parentGroup, existing);
+        }
+        const instMap = existing.instanceErrors ?? {};
+        existing.instanceErrors = instMap;
+        const row = instMap[fe.instance] ?? {};
+        instMap[fe.instance] = row;
+        if (!ownEntry(row, fe.key)) {
+          const entry: FormValidationError = { code: fe.code };
+          if (fe.numberReason !== undefined) entry.numberReason = fe.numberReason;
+          if (fe.limit !== undefined) entry.limit = fe.limit;
+          if (fe.limitMax !== undefined) entry.limitMax = fe.limitMax;
+          if (fe.ruleKey !== undefined) entry.ruleKey = fe.ruleKey;
+          setOwnEntry(row, fe.key, entry);
+        }
+        continue;
+      }
+    }
+
+    if (!ownEntry(map, fe.key)) {
+      const entry: FormValidationError = { code: fe.code };
+      if (fe.numberReason !== undefined) entry.numberReason = fe.numberReason;
+      if (fe.limit !== undefined) entry.limit = fe.limit;
+      if (fe.limitMax !== undefined) entry.limitMax = fe.limitMax;
+      if (fe.ruleKey !== undefined) entry.ruleKey = fe.ruleKey;
+      setOwnEntry(map, fe.key, entry);
+    }
+  }
+
+  return map;
+}
+
+// Draft definition checking (matches Core's CheckDraft problem codes)
+
+export type FormDraftProblemCode =
+  | 'definition_invalid'
+  | 'unknown_field'
+  | 'type_mismatch'
+  | 'later_page_reference'
+  | 'self_reference'
+  | 'repeat_scope'
+  | 'cycle'
+  | 'regex_refused'
+  | 'missing_rule_message'
+  | 'work_limit_exceeded';
+
+export interface FormDraftProblem {
+  code: FormDraftProblemCode;
+  reason: string;
+  location: string;
+  pageKey?: string;
+  itemKey?: string;
+  ruleKey?: string;
+  referencedKey?: string;
+}
+
+function exprDataTypeForItem(item: FormItem): ExprDataType | null {
+  switch (item.type) {
+    case 'text':
+      return 'text';
+    case 'integer':
+    case 'scale':
+      return 'integer';
+    case 'decimal':
+      return 'decimal';
+    case 'date':
+      return 'date';
+    case 'time':
+      return 'time';
+    case 'datetime':
+      return 'datetime';
+    case 'boolean':
+      return 'boolean';
+    case 'choice':
+      return 'choice';
+    case 'choices':
+      return 'choices';
+    case 'calculated':
+      if (item.dataType === 'integer') return 'integer';
+      if (item.dataType === 'decimal') return 'decimal';
+      return null;
+    case 'group':
+      return item.repeat ? 'repeat' : null;
+  }
+}
+
+function buildFieldTable(definition: FormDefinition): FieldTable {
+  const fields: Record<string, FieldInfo> = {};
+
+  const collect = (
+    items: readonly FormItem[],
+    pageIndex: number,
+    repeatGroup: string,
+  ): void => {
+    for (const item of items) {
+      if (item.type === 'group') {
+        let childRepeat = repeatGroup;
+        if (item.repeat) {
+          if (item.key !== '' && ownEntry(fields, item.key) === undefined) {
+            setOwnEntry(fields, item.key, {
+              dataType: 'repeat',
+              pageIndex,
+            });
+          }
+          childRepeat = item.key;
+        }
+        collect(item.items ?? [], pageIndex, childRepeat);
+        continue;
+      }
+      if (item.key === '' || ownEntry(fields, item.key) !== undefined) {
+        continue;
+      }
+      const dt = exprDataTypeForItem(item);
+      if (!dt) continue;
+      setOwnEntry(fields, item.key, {
+        dataType: dt,
+        optionValues:
+          dt === 'choice' || dt === 'choices'
+            ? new Set((item.options ?? []).map((option) => option.value))
+            : undefined,
+        pageIndex,
+        repeat: repeatGroup || undefined,
+      });
+    }
+  };
+
+  for (let pageIndex = 0; pageIndex < definition.pages.length; pageIndex++) {
+    collect(definition.pages[pageIndex]!.items, pageIndex, '');
+  }
+  return fields;
+}
+
+const WORST_CASE_WORK_CAP = MAX_EXPRESSION_WORK + 1;
+
+function addWorkSat(a: number, b: number): number {
+  if (a >= WORST_CASE_WORK_CAP || b >= WORST_CASE_WORK_CAP) {
+    return WORST_CASE_WORK_CAP;
+  }
+  const sum = a + b;
+  return sum >= WORST_CASE_WORK_CAP ? WORST_CASE_WORK_CAP : sum;
+}
+
+function mulWorkSat(a: number, b: number): number {
+  if (a <= 0 || b <= 0) return 0;
+  if (a >= WORST_CASE_WORK_CAP || b >= WORST_CASE_WORK_CAP) {
+    return WORST_CASE_WORK_CAP;
+  }
+  if (a > Math.floor(WORST_CASE_WORK_CAP / b)) return WORST_CASE_WORK_CAP;
+  const prod = a * b;
+  return prod >= WORST_CASE_WORK_CAP ? WORST_CASE_WORK_CAP : prod;
+}
+
+function exprWorstCaseWork(
+  expr: Expr,
+  repeatMax: ReadonlyMap<string, number>,
+  textMaxLen: ReadonlyMap<string, number>,
+): number {
+  switch (expr.kind) {
+    case 'literal':
+    case 'field':
+      return 1;
+    case 'not':
+      return addWorkSat(
+        1,
+        exprWorstCaseWork(expr.child, repeatMax, textMaxLen),
+      );
+    case 'and':
+    case 'or':
+    case 'add':
+    case 'mul': {
+      let total = 1;
+      for (const child of expr.children) {
+        total = addWorkSat(
+          total,
+          exprWorstCaseWork(child, repeatMax, textMaxLen),
+        );
+      }
+      return total;
+    }
+    case 'sub':
+    case 'div':
+      return addWorkSat(
+        addWorkSat(1, exprWorstCaseWork(expr.left, repeatMax, textMaxLen)),
+        exprWorstCaseWork(expr.right, repeatMax, textMaxLen),
+      );
+    case 'round':
+      return addWorkSat(
+        1,
+        exprWorstCaseWork(expr.child, repeatMax, textMaxLen),
+      );
+    case 'sum':
+    case 'count':
+      return addWorkSat(1, repeatMax.get(expr.ref.item) ?? 0);
+    case 'if':
+      return addWorkSat(
+        addWorkSat(
+          addWorkSat(1, exprWorstCaseWork(expr.cond, repeatMax, textMaxLen)),
+          exprWorstCaseWork(expr.thenExpr, repeatMax, textMaxLen),
+        ),
+        exprWorstCaseWork(expr.elseExpr, repeatMax, textMaxLen),
+      );
+    case 'compare': {
+      if (expr.op === 'isEmpty') return 1;
+      if (expr.op === 'in') return addWorkSat(1, expr.inList?.length ?? 0);
+      if (expr.op === 'matches') {
+        const patternBytes = utf8ByteLength(expr.pattern ?? '');
+        const n = textMaxLen.get(expr.ref.field) ?? MAX_MATCH_INPUT_RUNES;
+        return addWorkSat(1, patternBytes > 0 ? regexWork(patternBytes, n) : 0);
+      }
+      if (!expr.right) return 1;
+      return addWorkSat(
+        1,
+        exprWorstCaseWork(expr.right, repeatMax, textMaxLen),
+      );
+    }
+  }
+}
+
+/**
+ * Compute the static worst-case evaluation work bound W for a structurally
+ * valid form definition, saturating at MAX_EXPRESSION_WORK + 1. Matches Core's
+ * `definition.WorstCaseWork`.
+ */
+export function worstCaseWork(definition: FormDefinition): number {
+  const repeatMax = new Map<string, number>();
+  const repeatItemCount = new Map<string, number>();
+  const textMaxLen = new Map<string, number>();
+
+  const countDescendants = (items: readonly FormItem[]): number => {
+    let count = 0;
+    for (const item of items) {
+      count++;
+      if (item.type === 'group') {
+        count += countDescendants(item.items ?? []);
+      }
+    }
+    return count;
+  };
+
+  const indexItems = (items: readonly FormItem[]): void => {
+    for (const item of items) {
+      if (item.type === 'group') {
+        if (item.repeat && item.key !== '' && !repeatMax.has(item.key)) {
+          repeatMax.set(item.key, item.repeat.max);
+          repeatItemCount.set(item.key, countDescendants(item.items ?? []));
+        }
+        indexItems(item.items ?? []);
+        continue;
+      }
+      if (
+        item.type === 'text' &&
+        item.key !== '' &&
+        !textMaxLen.has(item.key)
+      ) {
+        let n = MAX_MATCH_INPUT_RUNES;
+        if (item.max !== undefined && item.max !== null) {
+          const maxVal = parseStrictInteger(item.max);
+          if (maxVal !== null && maxVal >= 0) {
+            // Even a one-byte pattern saturates the bound at this length.
+            n = Math.min(maxVal, MAX_EXPRESSION_WORK);
+          }
+        }
+        textMaxLen.set(item.key, n);
+      }
+    }
+  };
+
+  for (const page of definition.pages) {
+    indexItems(page.items);
+  }
+
+  let total = 0;
+  const addSite = (raw: unknown, mult: number): void => {
+    if (total >= WORST_CASE_WORK_CAP || raw === undefined || raw === null) {
+      return;
+    }
+    let parsed: Expr;
+    try {
+      parsed = parseExpression(raw);
+    } catch {
+      return;
+    }
+    total = addWorkSat(
+      total,
+      mulWorkSat(mult, exprWorstCaseWork(parsed, repeatMax, textMaxLen)),
+    );
+  };
+
+  const walkItems = (items: readonly FormItem[], mult: number): void => {
+    for (const item of items) {
+      if (total >= WORST_CASE_WORK_CAP) return;
+      addSite(item.visibleWhen, mult);
+      addSite(item.requiredWhen, mult);
+
+      if (item.type === 'group') {
+        if (item.repeat) {
+          const itemsInGroup = repeatItemCount.get(item.key) ?? 0;
+          total = addWorkSat(
+            total,
+            mulWorkSat(item.repeat.max, addWorkSat(itemsInGroup, 4)),
+          );
+          walkItems(item.items ?? [], item.repeat.max);
+        } else {
+          walkItems(item.items ?? [], mult);
+        }
+        continue;
+      }
+
+      if (item.type === 'calculated') {
+        addSite(item.expression, mult);
+        continue;
+      }
+
+      if (item.type === 'text' && item.pattern) {
+        const patternBytes = utf8ByteLength(item.pattern);
+        if (patternBytes > 0) {
+          const n = textMaxLen.get(item.key) ?? MAX_MATCH_INPUT_RUNES;
+          total = addWorkSat(
+            total,
+            mulWorkSat(mult, regexWork(patternBytes, n)),
+          );
+        }
+      }
+
+      for (const rule of item.rules ?? []) {
+        if (total >= WORST_CASE_WORK_CAP) return;
+        addSite(rule.when, mult);
+        addSite(rule.validWhen, mult);
+      }
+    }
+  };
+
+  for (const page of definition.pages) {
+    if (total >= WORST_CASE_WORK_CAP) return WORST_CASE_WORK_CAP;
+    addSite(page.visibleWhen, 1);
+    walkItems(page.items, 1);
+  }
+
+  return total;
+}
+
+function hasValidPublishBounds(item: FormItem): boolean {
+  const { min, max } = item;
+  if (min == null && max == null) return true;
+
+  switch (item.type) {
+    case 'text':
+    case 'integer':
+    case 'choices': {
+      const lower =
+        min == null ? Number.MIN_SAFE_INTEGER : parseStrictInteger(min);
+      const upper =
+        max == null ? Number.MAX_SAFE_INTEGER : parseStrictInteger(max);
+      if (lower === null || upper === null || lower > upper) return false;
+      if (item.type === 'integer') return true;
+      const cap =
+        item.type === 'choices'
+          ? (item.options?.length ?? 0)
+          : MAX_FORM_TEXT_LENGTH;
+      return (
+        (min == null || (lower >= 0 && lower <= cap)) &&
+        (max == null || (upper > 0 && upper <= cap))
+      );
+    }
+    case 'decimal': {
+      const lower = parseDecimal(min);
+      const upper = parseDecimal(max);
+      return (
+        (min == null || lower !== null) &&
+        (max == null || upper !== null) &&
+        (!lower || !upper || compareDecimals(lower, upper) <= 0)
+      );
+    }
+    case 'date':
+    case 'time': {
+      const parse =
+        item.type === 'date' ? isValidDateString : isValidTimeString;
+      return (
+        (min == null || parse(min)) &&
+        (max == null || parse(max)) &&
+        (min == null || max == null || min <= max)
+      );
+    }
+    case 'datetime': {
+      const lower = parseDateTimeNanos(min);
+      const upper = parseDateTimeNanos(max);
+      return (
+        (min == null || lower !== null) &&
+        (max == null || upper !== null) &&
+        (lower === null || upper === null || lower <= upper)
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
+  if (definition.schema !== FORM_SCHEMA_VERSION) return false;
+  if (
+    !Array.isArray(definition.pages) ||
+    definition.pages.length === 0 ||
+    definition.pages.length > MAX_FORM_PAGES
+  ) {
+    return false;
+  }
+  if (definitionFieldInstances(definition) > MAX_FIELD_INSTANCES) return false;
+
+  const languages = new Set(definition.languages);
+  if (!languages.has(definition.defaultLanguage)) return false;
+  const validKey = (key: string) =>
+    key.length <= MAX_FIELD_KEY_BYTES && /^[a-z][a-z0-9_]*$/.test(key);
+  const validText = (text: FormText | undefined, required = false) => {
+    const label = ownEntry(text, definition.defaultLanguage);
+    if (required && (typeof label !== 'string' || !hasNonWhitespace(label)))
+      return false;
+    return Object.entries(text ?? {}).every(
+      ([language, value]) =>
+        languages.has(language) &&
+        utf8ByteLength(value) >= 0 &&
+        runeCount(value) <= MAX_FORM_TEXT_LENGTH,
+    );
+  };
+
+  const seenPages = new Set<string>();
+  const seenItems = new Set<string>();
+  let totalItems = 0;
+  let totalExprNodes = 0;
+
+  const checkExprCap = (raw: unknown): boolean => {
+    if (raw === undefined || raw === null) return true;
+    try {
+      const parsed = parseExpression(raw);
+      totalExprNodes += countExpressionNodes(parsed);
+      return totalExprNodes <= MAX_NODES_PER_DEFINITION;
+    } catch {
+      return false;
+    }
+  };
+
+  const walk = (
+    items: readonly FormItem[],
+    insideRepeat: boolean,
+    depth: number,
+  ): boolean => {
+    if (items.length > 0 && depth > 4) return false;
+    for (const item of items) {
+      totalItems++;
+      if (totalItems > MAX_FORM_FIELDS) return false;
+      if (!validKey(item.key) || seenItems.has(item.key)) return false;
+      seenItems.add(item.key);
+      if (!validText(item.label, true) || !validText(item.help)) return false;
+      if (!checkExprCap(item.visibleWhen)) return false;
+      if (!checkExprCap(item.requiredWhen)) return false;
+
+      if (item.type === 'group') {
+        let childInsideRepeat = insideRepeat;
+        if (item.repeat) {
+          if (insideRepeat) return false;
+          const { min, max } = item.repeat;
+          if (
+            !Number.isSafeInteger(min) ||
+            !Number.isSafeInteger(max) ||
+            min < 0 ||
+            max < 1 ||
+            min > max ||
+            max > MAX_REPEAT_MAX
+          ) {
+            return false;
+          }
+          childInsideRepeat = true;
+        }
+        if (!walk(item.items ?? [], childInsideRepeat, depth + 1)) return false;
+        continue;
+      }
+
+      if (item.type === 'calculated') {
+        if (insideRepeat) return false;
+        if (item.dataType !== 'integer' && item.dataType !== 'decimal') {
+          return false;
+        }
+        if (item.expression === undefined || item.expression === null) {
+          return false;
+        }
+        if (!checkExprCap(item.expression)) return false;
+        continue;
+      }
+
+      if (item.type === 'choice' || item.type === 'choices') {
+        if (!item.options?.length || item.options.length > MAX_OPTIONS_PER_ITEM)
+          return false;
+        const values = new Set<string>();
+        for (const option of item.options) {
+          const bytes = utf8ByteLength(option.value);
+          if (
+            bytes < 1 ||
+            bytes > MAX_OPTION_VALUE_BYTES ||
+            /\p{Cc}|^\p{White_Space}|\p{White_Space}$/u.test(option.value) ||
+            values.has(option.value) ||
+            !validText(option.label, true)
+          )
+            return false;
+          values.add(option.value);
+        }
+      }
+
+      if (item.type === 'scale') {
+        const scale = item.scale;
+        const step = scale?.step ?? 1;
+        if (
+          !scale ||
+          !Number.isSafeInteger(scale.min) ||
+          !Number.isSafeInteger(scale.max) ||
+          !Number.isSafeInteger(step) ||
+          scale.min >= scale.max ||
+          step <= 0 ||
+          (BigInt(scale.max) - BigInt(scale.min)) % BigInt(step) !== 0n ||
+          BigInt(step) > BigInt(scale.max) - BigInt(scale.min) ||
+          !validText(
+            scale.minLabel,
+            Boolean(Object.keys(scale.minLabel ?? {}).length),
+          ) ||
+          !validText(
+            scale.maxLabel,
+            Boolean(Object.keys(scale.maxLabel ?? {}).length),
+          )
+        )
+          return false;
+      }
+
+      if (!hasValidPublishBounds(item) || validateItem(item, item.default))
+        return false;
+      if (item.type === 'text' && item.pattern) {
+        const bytes = utf8ByteLength(item.pattern);
+        if (bytes < 0 || bytes > MAX_PATTERN_BYTES) return false;
+      }
+      if ((item.rules?.length ?? 0) > 20) return false;
+      const ruleKeys = new Set<string>();
+      for (const rule of item.rules ?? []) {
+        if (
+          !validKey(rule.key) ||
+          ruleKeys.has(rule.key) ||
+          !validText(rule.message)
+        ) {
+          return false;
+        }
+        ruleKeys.add(rule.key);
+        if (!checkExprCap(rule.when)) return false;
+        if (rule.validWhen === undefined || rule.validWhen === null) {
+          return false;
+        }
+        if (!checkExprCap(rule.validWhen)) return false;
+      }
+    }
+    return true;
+  };
+
+  for (const page of definition.pages) {
+    if (
+      !validKey(page.key) ||
+      seenPages.has(page.key) ||
+      !validText(page.title)
+    )
+      return false;
+    seenPages.add(page.key);
+    if (!checkExprCap(page.visibleWhen)) return false;
+    if (!walk(page.items, false, 1)) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Check a form definition for expression reference, type, regex, cycle,
+ * missing rule-message, and worst-case work problems matching Core's
+ * `CheckDraft` problem codes.
+ */
+export function checkDefinition(
+  definition: FormDefinition,
+): FormDraftProblem[] {
+  const problems: FormDraftProblem[] = [];
+  let hasDefinitionInvalid = false;
+  const addProblem = (p: FormDraftProblem): boolean => {
+    if (p.code === 'definition_invalid') {
+      hasDefinitionInvalid = true;
+    }
+    if (problems.length >= MAX_DRAFT_PROBLEMS) return false;
+    problems.push(p);
+    return problems.length < MAX_DRAFT_PROBLEMS;
+  };
+
+  const fields = buildFieldTable(definition);
+  const deps = new Map<string, string[]>();
+  const itemPages = new Map<string, string>();
+  const itemLocations = new Map<string, string>();
+
+  const checkExprAt = (
+    raw: unknown,
+    site: CheckSite,
+    location: string,
+    pageKey: string,
+    itemKey: string,
+    ruleKey: string,
+  ): Expr | null => {
+    if (raw === undefined || raw === null) return null;
+    let parsed: Expr;
+    try {
+      parsed = parseExpression(raw);
+    } catch (err) {
+      const reason = err instanceof ExpressionError ? err.message : String(err);
+      const p: FormDraftProblem = {
+        code: 'definition_invalid',
+        reason,
+        location,
+      };
+      if (pageKey) p.pageKey = pageKey;
+      if (itemKey) p.itemKey = itemKey;
+      if (ruleKey) p.ruleKey = ruleKey;
+      addProblem(p);
+      return null;
+    }
+
+    for (const issue of checkExpression(parsed, fields, site)) {
+      const p: FormDraftProblem = {
+        code: issue.code,
+        reason: issue.reason,
+        location,
+      };
+      if (pageKey) p.pageKey = pageKey;
+      if (itemKey) p.itemKey = itemKey;
+      if (ruleKey) p.ruleKey = ruleKey;
+      if (issue.referencedKey) p.referencedKey = issue.referencedKey;
+      if (!addProblem(p)) break;
+    }
+    return parsed;
+  };
+
+  const walkItems = (
+    items: readonly FormItem[],
+    pageIndex: number,
+    pageKey: string,
+    parentNode: string,
+    repeatGroup: string,
+  ): void => {
+    for (const item of items) {
+      if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+
+      const nodeKey = item.key;
+      if (nodeKey !== '') {
+        itemPages.set(nodeKey, pageKey);
+        let nodeDeps = deps.get(nodeKey);
+        if (!nodeDeps) {
+          nodeDeps = [];
+          deps.set(nodeKey, nodeDeps);
+        }
+        if (parentNode !== '' && parentNode !== nodeKey) {
+          nodeDeps.push(parentNode);
+        }
+      }
+
+      if (item.visibleWhen !== undefined && item.visibleWhen !== null) {
+        const loc = itemVisibleSourceId(item.key);
+        if (nodeKey !== '' && !itemLocations.has(nodeKey)) {
+          itemLocations.set(nodeKey, loc);
+        }
+        const parsed = checkExprAt(
+          item.visibleWhen,
+          {
+            pageIndex,
+            ownKey: item.key,
+            repeat: repeatGroup,
+            expected: 'boolean',
+          },
+          loc,
+          pageKey,
+          item.key,
+          '',
+        );
+        if (parsed && nodeKey !== '') {
+          appendExprRefDeps(deps.get(nodeKey)!, nodeKey, parsed);
+        }
+      }
+      if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+
+      if (item.requiredWhen !== undefined && item.requiredWhen !== null) {
+        const loc = itemRequiredSourceId(item.key);
+        if (nodeKey !== '' && !itemLocations.has(nodeKey)) {
+          itemLocations.set(nodeKey, loc);
+        }
+        const parsed = checkExprAt(
+          item.requiredWhen,
+          {
+            pageIndex,
+            ownKey: item.key,
+            repeat: repeatGroup,
+            expected: 'boolean',
+          },
+          loc,
+          pageKey,
+          item.key,
+          '',
+        );
+        if (parsed && nodeKey !== '') {
+          appendExprRefDeps(deps.get(nodeKey)!, nodeKey, parsed);
+        }
+      }
+      if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+
+      if (item.type === 'group') {
+        const childRepeat = item.repeat ? item.key : repeatGroup;
+        const nextParent = nodeKey !== '' ? nodeKey : parentNode;
+        walkItems(
+          item.items ?? [],
+          pageIndex,
+          pageKey,
+          nextParent,
+          childRepeat,
+        );
+        continue;
+      }
+
+      if (item.type === 'calculated') {
+        const loc = itemCalculatedSourceId(item.key);
+        if (nodeKey !== '') {
+          itemLocations.set(nodeKey, loc);
+        }
+        if (item.expression === undefined || item.expression === null) {
+          addProblem({
+            code: 'definition_invalid',
+            reason: `calculated item "${item.key}" must provide an expression`,
+            location: loc,
+            pageKey,
+            itemKey: item.key,
+          });
+          continue;
+        }
+        const parsed = checkExprAt(
+          item.expression,
+          {
+            pageIndex,
+            ownKey: item.key,
+            repeat: repeatGroup,
+            expected: 'numeric',
+          },
+          loc,
+          pageKey,
+          item.key,
+          '',
+        );
+        if (parsed && nodeKey !== '') {
+          appendExprRefDeps(deps.get(nodeKey)!, nodeKey, parsed);
+        }
+        continue;
+      }
+
+      if (item.type === 'text' && item.pattern) {
+        const checked = checkRegex(item.pattern);
+        if (!checked.ok) {
+          if (
+            !addProblem({
+              code: 'regex_refused',
+              reason: checked.reason,
+              location: itemPatternSourceId(item.key),
+              pageKey,
+              itemKey: item.key,
+            })
+          ) {
+            return;
+          }
+        }
+      }
+
+      for (const rule of item.rules ?? []) {
+        if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+        const loc = itemRuleSourceId(item.key, rule.key);
+        const ruleSite: CheckSite = {
+          pageIndex,
+          ownKey: '',
+          repeat: repeatGroup,
+          expected: 'boolean',
+        };
+        if (rule.when !== undefined && rule.when !== null) {
+          checkExprAt(rule.when, ruleSite, loc, pageKey, item.key, rule.key);
+        }
+        if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+        checkExprAt(rule.validWhen, ruleSite, loc, pageKey, item.key, rule.key);
+        if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+
+        const defaultMsg = ownEntry(rule.message, definition.defaultLanguage);
+        if (typeof defaultMsg !== 'string' || !hasNonWhitespace(defaultMsg)) {
+          if (
+            !addProblem({
+              code: 'missing_rule_message',
+              reason: `rule "${rule.key}" on item "${item.key}" must provide a message in the default language "${definition.defaultLanguage}"`,
+              location: loc,
+              pageKey,
+              itemKey: item.key,
+              ruleKey: rule.key,
+            })
+          ) {
+            return;
+          }
+        }
+      }
+    }
+  };
+
+  for (let pageIndex = 0; pageIndex < definition.pages.length; pageIndex++) {
+    if (problems.length >= MAX_DRAFT_PROBLEMS) return problems;
+    const page = definition.pages[pageIndex]!;
+    const pNode = pageNodeId(page.key);
+    if (!deps.has(pNode)) deps.set(pNode, []);
+    if (page.visibleWhen !== undefined && page.visibleWhen !== null) {
+      const parsed = checkExprAt(
+        page.visibleWhen,
+        { pageIndex, expected: 'boolean' },
+        pageVisibleSourceId(page.key),
+        page.key,
+        '',
+        '',
+      );
+      if (parsed) {
+        appendExprRefDeps(deps.get(pNode)!, pNode, parsed);
+      }
+    }
+    walkItems(page.items, pageIndex, page.key, pNode, '');
+  }
+
+  if (problems.length >= MAX_DRAFT_PROBLEMS) return problems;
+
+  const { issues: cycleIssues } = orderDependencies(deps);
+  for (const issue of cycleIssues) {
+    const ref = issue.referencedKey;
+    if (ref.startsWith('page:')) {
+      const pageKey = ref.slice('page:'.length);
+      if (
+        !addProblem({
+          code: 'cycle',
+          reason: issue.reason,
+          location: pageVisibleSourceId(pageKey),
+          pageKey,
+          referencedKey: pageKey,
+        })
+      ) {
+        break;
+      }
+      continue;
+    }
+    const loc = itemLocations.get(ref) ?? itemVisibleSourceId(ref);
+    const p: FormDraftProblem = {
+      code: 'cycle',
+      reason: issue.reason,
+      location: loc,
+      itemKey: ref,
+      referencedKey: ref,
+    };
+    const pk = itemPages.get(ref);
+    if (pk) p.pageKey = pk;
+    if (!addProblem(p)) break;
+  }
+
+  if (
+    !hasDefinitionInvalid &&
+    problems.length < MAX_DRAFT_PROBLEMS &&
+    isStructurallyValidForWorkBound(definition) &&
+    worstCaseWork(definition) > MAX_EXPRESSION_WORK
+  ) {
+    addProblem({
+      code: 'work_limit_exceeded',
+      reason: `form worst-case evaluation work exceeds ${MAX_EXPRESSION_WORK}`,
+      location: 'definition',
+    });
+  }
+
+  return problems;
 }

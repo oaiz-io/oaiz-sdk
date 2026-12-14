@@ -1986,14 +1986,18 @@
       "name": "form-logic",
       "type": "registry:lib",
       "title": "Form logic",
-      "description": "Structural FormDefinition types, language-map text lookup, repeat-group helpers and per-field answer validation",
+      "description": "Structural FormDefinition types, expression evaluation, language-map text lookup, repeat-group helpers and whole-form validation",
       "files": [
+        {
+          "path": "src/lib/form-expression.ts",
+          "type": "registry:lib"
+        },
         {
           "path": "src/lib/form-logic.ts",
           "type": "registry:lib"
         }
       ],
-      "docs": "Use textFor, requiredKeys, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition."
+      "docs": "Use textFor, resolveForm, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition."
     },
     {
       "name": "form-renderer",

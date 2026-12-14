@@ -60,10 +60,64 @@ export interface FormFieldItemProps {
   values: FormValues;
   onFieldChange: (key: string, value: unknown) => void;
   onFieldBlur?: (key: string, entry?: { index: number; field: string }) => void;
+  onAnyFieldBlur?: () => void;
   errors: Record<string, FormValidationError>;
   messages: FormFieldMessages;
   disabled?: boolean;
   timeZone: string;
+  visibleMap?: Readonly<Record<string, boolean>>;
+  requiredMap?: Readonly<Record<string, boolean>>;
+  instanceVisible?: Readonly<
+    Record<string, readonly Readonly<Record<string, boolean>>[]>
+  >;
+  instanceRequired?: Readonly<
+    Record<string, readonly Readonly<Record<string, boolean>>[]>
+  >;
+  calculatedText?: Readonly<Record<string, string>>;
+  announcedCalculated?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Format a resolved calculated value string to the item's declared decimal
+ * places without floating-point rounding.
+ */
+export function formatCalculatedDisplay(
+  rawText: string | undefined,
+  decimals: number | undefined,
+  dataType: FormItem['dataType'],
+): string {
+  if (rawText === undefined) return '';
+  if (dataType !== 'decimal' || decimals === undefined || decimals <= 0) {
+    return rawText;
+  }
+  const dot = rawText.indexOf('.');
+  if (dot === -1) {
+    return `${rawText}.${'0'.repeat(decimals)}`;
+  }
+  const fracLen = rawText.length - dot - 1;
+  if (fracLen >= decimals) return rawText;
+  return `${rawText}${'0'.repeat(decimals - fracLen)}`;
+}
+
+function textInputFormatAttributes(format: FormItem['format']): {
+  type: 'text' | 'email' | 'tel';
+  inputMode?: 'email' | 'tel' | 'numeric';
+  autoComplete?: string;
+} {
+  switch (format) {
+    case 'email':
+      return { type: 'email', inputMode: 'email', autoComplete: 'email' };
+    case 'phone':
+      return { type: 'tel', inputMode: 'tel', autoComplete: 'tel' };
+    case 'postcode':
+      return {
+        type: 'text',
+        inputMode: 'numeric',
+        autoComplete: 'postal-code',
+      };
+    default:
+      return { type: 'text' };
+  }
 }
 
 const FOCUSABLE_CONTROL_SELECTOR =
@@ -87,9 +141,7 @@ function handleContainerBlur(
   }
 }
 
-function joinDescribedBy(
-  ...ids: (string | undefined)[]
-): string | undefined {
+function joinDescribedBy(...ids: (string | undefined)[]): string | undefined {
   const joined = ids.filter(Boolean).join(' ');
   return joined || undefined;
 }
@@ -142,6 +194,7 @@ function NumberFieldInput({
   value,
   onChange,
   onBlur,
+  required,
   requiredLabel,
   disabled,
   integer,
@@ -154,6 +207,7 @@ function NumberFieldInput({
   value: unknown;
   onChange: (value: unknown) => void;
   onBlur: () => void;
+  required: boolean;
   requiredLabel: string;
   disabled?: boolean;
   integer: boolean;
@@ -164,8 +218,11 @@ function NumberFieldInput({
       : typeof value === 'string'
         ? value
         : '';
-  const [draft, setDraft] = useState<{ text: string; value: unknown } | null>(null);
-  const displayValue = draft && Object.is(draft.value, value) ? draft.text : externalText;
+  const [draft, setDraft] = useState<{ text: string; value: unknown } | null>(
+    null,
+  );
+  const displayValue =
+    draft && Object.is(draft.value, value) ? draft.text : externalText;
   if (draft && !Object.is(draft.value, value)) setDraft(null);
 
   const minAttr =
@@ -183,14 +240,20 @@ function NumberFieldInput({
       label={label}
       hint={help || undefined}
       error={error}
-      required={item.required}
+      required={required}
       requiredLabel={requiredLabel}
     >
       {(control) => (
         <Input
           {...control}
           type="number"
-          inputMode={minAttr === undefined || Number(minAttr) < 0 ? 'text' : integer ? 'numeric' : 'decimal'}
+          inputMode={
+            minAttr === undefined || Number(minAttr) < 0
+              ? 'text'
+              : integer
+                ? 'numeric'
+                : 'decimal'
+          }
           step={integer ? 1 : 'any'}
           min={minAttr}
           max={maxAttr}
@@ -201,7 +264,11 @@ function NumberFieldInput({
             // Both a partial number and a cleared input have value '', so
             // React can omit onChange when the user clears the partial edit.
             const input = event.currentTarget;
-            if (Number.isNaN(value) && !input.validity.badInput && input.value === '') {
+            if (
+              Number.isNaN(value) &&
+              !input.validity.badInput &&
+              input.value === ''
+            ) {
               setDraft(null);
               onChange(undefined);
             }
@@ -224,8 +291,13 @@ function NumberFieldInput({
               onChange(Number.NaN);
               return;
             }
-            const next = numberLiteralHoldsExactly(raw, integer ? 'integer' : 'decimal')
-              ? (Object.is(parsed, -0) ? 0 : parsed)
+            const next = numberLiteralHoldsExactly(
+              raw,
+              integer ? 'integer' : 'decimal',
+            )
+              ? Object.is(parsed, -0)
+                ? 0
+                : parsed
               : raw.trim();
             setDraft({ text: raw, value: next });
             onChange(next);
@@ -250,7 +322,6 @@ function NumberFieldInput({
 }
 
 function DateTimeItemField({
-  item,
   fieldId,
   label,
   help,
@@ -258,11 +329,11 @@ function DateTimeItemField({
   value,
   onChange,
   onBlur,
+  required,
   messages,
   disabled,
   timeZone,
 }: {
-  item: FormItem;
   fieldId: string;
   label: string;
   help: string;
@@ -270,6 +341,7 @@ function DateTimeItemField({
   value: unknown;
   onChange: (value: unknown) => void;
   onBlur: () => void;
+  required: boolean;
   messages: FormFieldMessages;
   disabled?: boolean;
   timeZone: string;
@@ -320,7 +392,7 @@ function DateTimeItemField({
             ? undefined
             : error
         }
-        required={item.required}
+        required={required}
         requiredLabel={messages.required}
         disabled={disabled}
         value={wallValue}
@@ -357,6 +429,7 @@ function ChoiceItemField({
   value,
   language,
   defaultLanguage,
+  required,
   messages,
   disabled,
   onFieldChange,
@@ -370,6 +443,7 @@ function ChoiceItemField({
   value: unknown;
   language: string;
   defaultLanguage: string;
+  required: boolean;
   messages: FormFieldMessages;
   disabled: boolean | undefined;
   onFieldChange: (key: string, value: unknown) => void;
@@ -403,7 +477,7 @@ function ChoiceItemField({
         options={options}
         description={help || undefined}
         error={errorText}
-        required={item.required}
+        required={required}
         requiredLabel={messages.required}
         disabled={disabled}
         optionClassName="min-h-11 items-center"
@@ -451,10 +525,14 @@ function RepeatGroupField({
   value,
   onChange,
   onBlur,
+  onAnyFieldBlur,
+  required,
   error,
   messages,
   disabled,
   timeZone,
+  instanceVisible,
+  instanceRequired,
 }: {
   item: FormItem;
   idPrefix: string;
@@ -463,10 +541,14 @@ function RepeatGroupField({
   value: unknown;
   onChange: (value: FormRepeatInstance[]) => void;
   onBlur: (index: number, field: string) => void;
+  onAnyFieldBlur?: () => void;
+  required: boolean;
   error?: FormValidationError;
   messages: FormFieldMessages;
   disabled?: boolean;
   timeZone: string;
+  instanceVisible?: readonly Readonly<Record<string, boolean>>[];
+  instanceRequired?: readonly Readonly<Record<string, boolean>>[];
 }) {
   const label = textFor(item.label, language, defaultLanguage);
   const help = textFor(item.help, language, defaultLanguage);
@@ -474,10 +556,14 @@ function RepeatGroupField({
     ? (value as FormRepeatInstance[])
     : [];
   const fieldId = fieldElementId(idPrefix, item.key);
-  const isRequired = effectiveRepeatMin(item) > 0;
+  const isRequired = required || effectiveRepeatMin(item) > 0;
   const groupError =
-    error && error.code !== 'invalid_instance'
-      ? formatValidationError(error, messages.validation)
+    error && (error.code !== 'invalid_instance' || !error.instanceErrors)
+      ? formatValidationError(error, messages.validation, {
+          item,
+          language,
+          defaultLanguage,
+        })
       : undefined;
   const instanceKeys = useStableInstanceKeys(instances.length);
   const touched = useRef(new Map<string, Set<string>>());
@@ -607,12 +693,20 @@ function RepeatGroupField({
                           updateInstanceField(index, childKey, childValue)
                         }
                         onFieldBlur={(field) => {
-                          if (touched.current.get(instanceKeys.keys[index]!)?.has(field)) onBlur(index, field);
+                          onAnyFieldBlur?.();
+                          if (
+                            touched.current
+                              .get(instanceKeys.keys[index]!)
+                              ?.has(field)
+                          )
+                            onBlur(index, field);
                         }}
                         errors={instanceErrors}
                         messages={messages}
                         disabled={disabled}
                         timeZone={timeZone}
+                        visibleMap={instanceVisible?.[index]}
+                        requiredMap={instanceRequired?.[index]}
                       />
                     ))}
                     <div className="flex justify-end">
@@ -662,16 +756,19 @@ export function fieldErrorText(
   error: FormValidationError,
   messages: FormValidationMessages,
   timeZone: string,
+  language: string,
+  defaultLanguage: string,
 ): string {
+  const context = { item, language, defaultLanguage };
   if (item.type === 'datetime' && typeof error.limit === 'string') {
     const local = Temporal.Instant.from(error.limit).toZonedDateTimeISO(
       timeZone,
     );
     const limit =
       local.toPlainDateTime().toString().replace('T', ' ') + ' ' + local.offset;
-    return formatValidationError({ ...error, limit }, messages);
+    return formatValidationError({ ...error, limit }, messages, context);
   }
-  return formatValidationError(error, messages);
+  return formatValidationError(error, messages, context);
 }
 
 /** Render one form definition item using existing app-kit controls. */
@@ -683,22 +780,89 @@ export function FormFieldItem({
   values,
   onFieldChange,
   onFieldBlur,
+  onAnyFieldBlur,
   errors,
   messages,
   disabled,
   timeZone,
+  visibleMap,
+  requiredMap,
+  instanceVisible,
+  instanceRequired,
+  calculatedText,
+  announcedCalculated,
 }: FormFieldItemProps) {
+  if (visibleMap !== undefined && ownEntry(visibleMap, item.key) === false) {
+    return null;
+  }
+
   const fieldId = fieldElementId(idPrefix, item.key);
   const label = textFor(item.label, language, defaultLanguage);
   const help = textFor(item.help, language, defaultLanguage);
+  const isRequired =
+    requiredMap !== undefined
+      ? ownEntry(requiredMap, item.key) === true
+      : Boolean(item.required);
   const rawError = ownEntry(errors, item.key);
   const errorText = rawError
-    ? fieldErrorText(item, rawError, messages.validation, timeZone)
+    ? fieldErrorText(
+        item,
+        rawError,
+        messages.validation,
+        timeZone,
+        language,
+        defaultLanguage,
+      )
     : undefined;
   const value = ownEntry(values, item.key);
   const handleBlur = () => onFieldBlur?.(item.key);
 
   switch (item.type) {
+    case 'calculated': {
+      const displayValue = formatCalculatedDisplay(
+        ownEntry(calculatedText, item.key),
+        item.decimals,
+        item.dataType,
+      );
+      const announcedValue = ownEntry(announcedCalculated, item.key);
+      return (
+        <div id={fieldId} className="flex min-w-0 flex-col gap-inline">
+          <Text
+            as="p"
+            id={`${fieldId}-label`}
+            size="sm"
+            weight="medium"
+            leading="none"
+          >
+            {label}
+          </Text>
+          {help && (
+            <Text id={`${fieldId}-hint`} size="sm" variant="muted">
+              {help}
+            </Text>
+          )}
+          <Text
+            size="md"
+            weight="medium"
+            variant={displayValue !== '' ? 'default' : 'muted'}
+            className="tabular-nums"
+          >
+            {displayValue !== '' ? displayValue : '—'}
+          </Text>
+          <span
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="sr-only"
+          >
+            {announcedValue !== undefined && announcedValue !== ''
+              ? `${label}: ${announcedValue}`
+              : ''}
+          </span>
+        </div>
+      );
+    }
+
     case 'group': {
       if (item.repeat) {
         return (
@@ -710,10 +874,14 @@ export function FormFieldItem({
             value={value}
             onChange={(next) => onFieldChange(item.key, next)}
             onBlur={(index, field) => onFieldBlur?.(item.key, { index, field })}
+            onAnyFieldBlur={onAnyFieldBlur}
+            required={isRequired}
             error={rawError}
             messages={messages}
             disabled={disabled}
             timeZone={timeZone}
+            instanceVisible={ownEntry(instanceVisible, item.key)}
+            instanceRequired={ownEntry(instanceRequired, item.key)}
           />
         );
       }
@@ -734,10 +902,17 @@ export function FormFieldItem({
                 values={values}
                 onFieldChange={onFieldChange}
                 onFieldBlur={onFieldBlur}
+                onAnyFieldBlur={onAnyFieldBlur}
                 errors={errors}
                 messages={messages}
                 disabled={disabled}
                 timeZone={timeZone}
+                visibleMap={visibleMap}
+                requiredMap={requiredMap}
+                instanceVisible={instanceVisible}
+                instanceRequired={instanceRequired}
+                calculatedText={calculatedText}
+                announcedCalculated={announcedCalculated}
               />
             ))}
           </div>
@@ -747,19 +922,21 @@ export function FormFieldItem({
 
     case 'text': {
       const textValue = typeof value === 'string' ? value : '';
+      const formatAttrs = textInputFormatAttributes(item.format);
       return (
         <FormField
           id={fieldId}
           label={label}
           hint={help || undefined}
           error={errorText}
-          required={item.required}
+          required={isRequired}
           requiredLabel={messages.required}
         >
           {(control) =>
             item.multiline ? (
               <Textarea
                 {...control}
+                autoComplete={formatAttrs.autoComplete}
                 value={textValue}
                 disabled={disabled}
                 className="min-h-24"
@@ -772,7 +949,9 @@ export function FormFieldItem({
             ) : (
               <Input
                 {...control}
-                type="text"
+                type={formatAttrs.type}
+                inputMode={formatAttrs.inputMode}
+                autoComplete={formatAttrs.autoComplete}
                 value={textValue}
                 disabled={disabled}
                 className="min-h-11"
@@ -799,6 +978,7 @@ export function FormFieldItem({
           value={value}
           onChange={(next) => onFieldChange(item.key, next)}
           onBlur={handleBlur}
+          required={isRequired}
           requiredLabel={messages.required}
           disabled={disabled}
           integer
@@ -816,6 +996,7 @@ export function FormFieldItem({
           value={value}
           onChange={(next) => onFieldChange(item.key, next)}
           onBlur={handleBlur}
+          required={isRequired}
           requiredLabel={messages.required}
           disabled={disabled}
           integer={false}
@@ -838,7 +1019,7 @@ export function FormFieldItem({
             label={label}
             hint={help || undefined}
             error={errorText}
-            required={item.required}
+            required={isRequired}
             requiredLabel={messages.required}
             disabled={disabled}
             value={dateValue}
@@ -868,15 +1049,14 @@ export function FormFieldItem({
             label={label}
             hint={help || undefined}
             error={errorText}
-            required={item.required}
+            required={isRequired}
             requiredLabel={messages.required}
             disabled={disabled}
             value={timeValue}
             min={typeof item.min === 'string' ? item.min : undefined}
             max={typeof item.max === 'string' ? item.max : undefined}
             onChange={(next) => {
-              const normalized =
-                next.length >= 5 ? next.slice(0, 5) : next;
+              const normalized = next.length >= 5 ? next.slice(0, 5) : next;
               onFieldChange(
                 item.key,
                 normalized === '' ? undefined : normalized,
@@ -890,7 +1070,6 @@ export function FormFieldItem({
     case 'datetime':
       return (
         <DateTimeItemField
-          item={item}
           fieldId={fieldId}
           label={label}
           help={help}
@@ -898,6 +1077,7 @@ export function FormFieldItem({
           value={value}
           onChange={(next) => onFieldChange(item.key, next)}
           onBlur={handleBlur}
+          required={isRequired}
           messages={messages}
           disabled={disabled}
           timeZone={timeZone}
@@ -905,8 +1085,7 @@ export function FormFieldItem({
       );
 
     case 'boolean': {
-      const selected =
-        value === true ? 'true' : value === false ? 'false' : '';
+      const selected = value === true ? 'true' : value === false ? 'false' : '';
       return (
         <div
           id={fieldId}
@@ -925,7 +1104,7 @@ export function FormFieldItem({
             ]}
             description={help || undefined}
             error={errorText}
-            required={item.required}
+            required={isRequired}
             requiredLabel={messages.required}
             disabled={disabled}
             optionClassName="min-h-11 items-center"
@@ -946,6 +1125,7 @@ export function FormFieldItem({
           value={value}
           language={language}
           defaultLanguage={defaultLanguage}
+          required={isRequired}
           messages={messages}
           disabled={disabled}
           onFieldChange={onFieldChange}
@@ -978,7 +1158,7 @@ export function FormFieldItem({
           legend={
             <>
               {label}
-              {item.required && (
+              {isRequired && (
                 <span className="ml-1 text-xs font-normal text-muted-foreground">
                   ({messages.required})
                 </span>
@@ -1059,7 +1239,7 @@ export function FormFieldItem({
           label={label}
           hint={help || undefined}
           error={errorText}
-          required={item.required}
+          required={isRequired}
           requiredLabel={messages.required}
         >
           {(control) => (
@@ -1080,7 +1260,7 @@ export function FormFieldItem({
                   aria-labelledby={`${control.id}-label`}
                   aria-describedby={joinDescribedBy(
                     control['aria-describedby'],
-                    item.required ? fieldId + '-required' : undefined,
+                    isRequired ? fieldId + '-required' : undefined,
                     fieldId + '-minimum',
                     fieldId + '-maximum',
                   )}
@@ -1127,7 +1307,7 @@ export function FormFieldItem({
                 />
               </div>
               <div className="flex items-baseline justify-between gap-inline text-xs text-muted-foreground tabular-nums">
-                {item.required && (
+                {isRequired && (
                   <span id={fieldId + '-required'} className="sr-only">
                     {messages.required}
                   </span>
