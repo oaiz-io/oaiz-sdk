@@ -1240,6 +1240,7 @@
       "title": "Date input",
       "description": "DateInput and DateRangeInput, which pick a day or a span of days with the browser's own date picker",
       "registryDependencies": [
+        "form-logic",
         "utils",
         "input",
         "label",
@@ -1973,6 +1974,56 @@
         "@codemirror/view@^6.43.13",
         "@lezer/highlight@1.2.5"
       ]
+    },
+    {
+      "name": "form-logic",
+      "type": "registry:lib",
+      "title": "Form logic",
+      "description": "Structural FormDefinition types, language-map text lookup, repeat-group helpers and per-field answer validation",
+      "files": [
+        {
+          "path": "src/lib/form-logic.ts",
+          "type": "registry:lib"
+        }
+      ],
+      "docs": "Use textFor, requiredKeys, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition."
+    },
+    {
+      "name": "form-renderer",
+      "type": "registry:component",
+      "title": "Form renderer",
+      "description": "FormRenderer and FormFieldItem, which render a structured FormDefinition from app-kit components with typed values, repeat groups, multi-page navigation and linked error summaries",
+      "registryDependencies": [
+        "form-logic",
+        "utils",
+        "button",
+        "checkbox",
+        "date-input",
+        "form-field",
+        "heading",
+        "input",
+        "radio-group",
+        "separator",
+        "slider",
+        "stepper",
+        "text",
+        "textarea"
+      ],
+      "dependencies": [
+        "lucide-react@^1.51.0",
+        "temporal-polyfill@1.0.9"
+      ],
+      "files": [
+        {
+          "path": "src/components/form-renderer.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "src/components/form-fields.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "docs": "Pass a FormDefinition, controlled values and onChange to FormRenderer; pass language and messages for localized chrome."
     }
   ]
 }

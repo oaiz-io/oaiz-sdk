@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Temporal } from 'temporal-polyfill';
 
+import { parseDateTimeNanos } from '../lib/form-logic';
 import { cn } from '../lib/utils';
 import { FormField, FieldGroup } from './ui/form-field';
 import { Input } from './ui/input';
@@ -18,10 +19,22 @@ export type DateInputProps = {
   required?: boolean;
   disabled?: boolean;
   error?: string;
+  badInputMessage?: string;
   hint?: ReactNode;
   requiredLabel?: string;
   className?: string;
 };
+
+function useIncompleteInput() {
+  const [incomplete, setIncomplete] = useState(false);
+  function check(event: React.SyntheticEvent<HTMLInputElement>) {
+    setIncomplete(event.currentTarget.validity.badInput);
+  }
+  return {
+    incomplete,
+    events: { onInput: check, onKeyUp: check, onInvalid: check },
+  };
+}
 
 export function DateInput({
   label,
@@ -32,15 +45,17 @@ export function DateInput({
   required,
   disabled,
   error,
+  badInputMessage,
   hint,
   requiredLabel,
   className,
 }: DateInputProps) {
+  const { incomplete, events } = useIncompleteInput();
   return (
     <FormField
       label={label}
       hint={hint}
-      error={error}
+      error={incomplete && badInputMessage ? badInputMessage : error}
       required={required}
       requiredLabel={requiredLabel}
       className={className}
@@ -48,6 +63,7 @@ export function DateInput({
       {(control) => (
         <Input
           {...control}
+          {...events}
           type="date"
           value={value}
           min={min}
@@ -218,16 +234,18 @@ export function TimeInput({
   required,
   disabled,
   error,
+  badInputMessage,
   hint,
   requiredLabel,
   step = 60,
   className,
 }: TimeInputProps) {
+  const { incomplete, events } = useIncompleteInput();
   return (
     <FormField
       label={label}
       hint={hint}
-      error={error}
+      error={incomplete && badInputMessage ? badInputMessage : error}
       required={required}
       requiredLabel={requiredLabel}
       className={className}
@@ -235,6 +253,7 @@ export function TimeInput({
       {(control) => (
         <Input
           {...control}
+          {...events}
           type="time"
           value={value}
           min={min}
@@ -266,6 +285,7 @@ export function resolveDateTime(
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value))
       return { status: 'invalid' };
     const plain = Temporal.PlainDateTime.from(value, { overflow: 'reject' });
+    if (plain.year < 1) return { status: 'invalid' };
     const earlier = plain.toZonedDateTime(timeZone, {
       disambiguation: 'earlier',
     });
@@ -286,13 +306,43 @@ export function resolveDateTime(
       };
     }
     const chosen = disambiguation === 'later' ? later : earlier;
+    // A wall minute with a historical second offset contains exactly one
+    // whole UTC minute. Use that instant for minute-precision controls.
+    const exact = chosen.toInstant();
+    const instant = (value.length === 16 && chosen.offsetNanoseconds % 60_000_000_000 !== 0
+      ? exact.round({ smallestUnit: 'minute', roundingMode: 'ceil' })
+      : exact).toString();
+    if (parseDateTimeNanos(instant) === null) return { status: 'invalid' };
     return {
       status: 'valid',
-      instant: chosen.toInstant().toString(),
+      instant,
       offset: chosen.offset,
     };
   } catch {
     return { status: 'invalid' };
+  }
+}
+
+/**
+ * The wall-clock value (YYYY-MM-DDTHH:mm) in `timeZone` of an RFC 3339
+ * instant; a wall value passes through, and anything else gives ''.
+ */
+export function rfc3339ToWallDateTime(value: unknown, timeZone: string): string {
+  if (typeof value !== 'string' || value === '') return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) {
+    return value.startsWith('0000-') ? '' : value.slice(0, 16);
+  }
+  try {
+    const zdt = Temporal.Instant.from(value).toZonedDateTimeISO(timeZone);
+    if (zdt.year < 1 || zdt.year > 9999) return '';
+    const year = String(zdt.year).padStart(4, '0');
+    const month = String(zdt.month).padStart(2, '0');
+    const day = String(zdt.day).padStart(2, '0');
+    const hour = String(zdt.hour).padStart(2, '0');
+    const minute = String(zdt.minute).padStart(2, '0');
+    return `${year}-${month}-${day}T${hour}:${minute}`;
+  } catch {
+    return '';
   }
 }
 
@@ -348,7 +398,7 @@ export function DateTimeField({
   className,
 }: DateTimeFieldProps) {
   const messages = { ...DATETIME_MESSAGES, ...overrides };
-  const [badInput, setBadInput] = useState(false);
+  const { incomplete: badInput, events } = useIncompleteInput();
   const resolution = resolveDateTime(value, timeZone, disambiguation);
   const repeated = resolveDateTime(value, timeZone);
   const problem =
@@ -383,12 +433,7 @@ export function DateTimeField({
           <Input
             {...control}
             type="datetime-local"
-            onInput={(event) =>
-              setBadInput(event.currentTarget.validity.badInput)
-            }
-            onBlur={(event) =>
-              setBadInput(event.currentTarget.validity.badInput)
-            }
+            {...events}
             value={value}
             min={min}
             max={max}

@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/app-kit",
-  "version": "0.1.4673",
+  "version": "0.1.4697",
   "description": "Source components, hooks and theme for apps built on OAIZ, to copy and change",
   "keywords": [
     "oaiz",
@@ -55,6 +55,8 @@
     "src/components/error-state.tsx",
     "src/components/file-upload.tsx",
     "src/components/filter-bar.tsx",
+    "src/components/form-fields.tsx",
+    "src/components/form-renderer.tsx",
     "src/components/grouped-picker.tsx",
     "src/components/line-items.tsx",
     "src/components/list-view.tsx",
@@ -137,6 +139,7 @@
     "src/hooks/use-url-state.ts",
     "src/lib/breakpoints.ts",
     "src/lib/csp-nonce.ts",
+    "src/lib/form-logic.ts",
     "src/lib/format.ts",
     "src/lib/speech-level.ts",
     "src/lib/ui-labels-context.ts",
