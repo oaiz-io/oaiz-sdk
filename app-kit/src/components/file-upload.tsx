@@ -346,6 +346,7 @@ function PreviewImage({
     >
       {state === 'loading' && (
         <Skeleton
+          role="img"
           aria-label={labels.previewLoading}
           className="absolute inset-0"
         />
