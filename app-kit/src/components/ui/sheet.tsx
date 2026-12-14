@@ -3,7 +3,7 @@ import * as SheetPrimitive from '@radix-ui/react-dialog';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 
-import { cn, usePointerCloseFocus } from '../../lib/utils';
+import { cn, useDialogAutoFocus, usePointerCloseFocus } from '../../lib/utils';
 import { Heading } from './heading';
 import { Text } from './text';
 import { useUiLabels } from '../../lib/ui-labels-context';
@@ -94,12 +94,14 @@ const SheetContent = React.forwardRef<
       onKeyDownCapture,
       onEscapeKeyDown,
       onPointerDownOutside,
+      onOpenAutoFocus,
       onCloseAutoFocus,
       ...props
     },
     ref,
   ) => {
     const labels = useUiLabels();
+    const autoFocus = useDialogAutoFocus(onOpenAutoFocus, onCloseAutoFocus);
     const pointerCloseFocus = usePointerCloseFocus({
       onPointerDownCapture,
       onPointerUpCapture,
@@ -107,7 +109,7 @@ const SheetContent = React.forwardRef<
       onKeyDownCapture,
       onEscapeKeyDown,
       onPointerDownOutside,
-      onCloseAutoFocus,
+      onCloseAutoFocus: autoFocus.onCloseAutoFocus,
     });
     return (
       <SheetPortal>
@@ -115,6 +117,7 @@ const SheetContent = React.forwardRef<
         <SheetPrimitive.Content
           ref={ref}
           className={cn(sheetVariants({ side, size }), className)}
+          onOpenAutoFocus={autoFocus.onOpenAutoFocus}
           {...pointerCloseFocus}
           {...props}
         >

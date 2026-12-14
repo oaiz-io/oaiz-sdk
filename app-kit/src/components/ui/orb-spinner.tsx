@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { cn } from '../../lib/utils';
+import { useUiLabels } from '../../lib/ui-labels-context';
 
 export interface OrbSpinnerProps {
   /** Rendered size in pixels of the square spinner. Defaults to 16. */
@@ -39,10 +40,11 @@ export function OrbSpinner({
   sizePx = 16,
   spinning = true,
   className,
-  'aria-label': ariaLabel = 'Loading',
+  'aria-label': ariaLabel,
   'aria-hidden': ariaHidden,
   'data-testid': dataTestId,
 }: OrbSpinnerProps) {
+  const labels = useUiLabels();
   const reactId = useId().replace(/:/g, '');
   const filterId = `orb-spinner-blur-${reactId}`;
   const trailFilterId = `orb-spinner-trail-${reactId}`;
@@ -54,7 +56,7 @@ export function OrbSpinner({
   return (
     <span
       role={isHidden ? undefined : 'status'}
-      aria-label={isHidden ? undefined : ariaLabel}
+      aria-label={isHidden ? undefined : (ariaLabel ?? labels.loading)}
       aria-hidden={ariaHidden}
       data-testid={dataTestId}
       className={cn('inline-block shrink-0', className)}

@@ -25,15 +25,21 @@
     }
   }
 
-  @keyframes voice-orb-speaking-fade {
-    50% {
-      opacity: 0.8;
-    }
+  .voice-orb-ring {
+    display: none;
+    fill: none;
+    stroke: var(--color-foreground);
   }
 
+  /* Reduced motion keeps the mesh still, so a steady ring tells speaking apart
+     from listening. */
   @media (prefers-reduced-motion: reduce) {
     [data-speaking='true'] .voice-orb-mesh {
-      animation: voice-orb-speaking-fade 1.2s ease-in-out infinite;
+      animation: none;
+    }
+
+    [data-speaking='true'] .voice-orb-ring {
+      display: inline;
     }
   }
 }

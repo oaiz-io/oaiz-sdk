@@ -839,6 +839,18 @@
   }
 }
 
+/* Widens a control smaller than 24px to a 24px pointer target around its
+   centre (WCAG 2.5.8) without changing how it looks. The ::after box is laid
+   out against the control's padding box, so the control must be positioned
+   (`relative`, `absolute`) and must not use ::after for anything else. */
+@utility target-min {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 0.75rem));
+  }
+}
+
 /*
    CUSTOM UTILITIES
 
@@ -896,6 +908,15 @@
       background-image: none;
       background-color: transparent;
       -webkit-text-fill-color: currentColor;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .oaiz-shimmer-text {
+      background-image: none;
+      background-color: transparent;
+      -webkit-text-fill-color: CanvasText;
+      color: CanvasText;
     }
   }
 

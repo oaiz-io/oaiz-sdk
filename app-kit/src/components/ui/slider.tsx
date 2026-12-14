@@ -45,7 +45,7 @@ const Slider = React.forwardRef<
           aria-describedby={ariaDescribedBy}
           aria-invalid={ariaInvalid}
           aria-valuetext={ariaValueText}
-          className="block h-5 w-5 rounded-full border-2 border-primary bg-background ring-offset-background transition-[color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,transform,translate,scale,rotate] duration-fast ease-move hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+          className="relative target-min block h-5 w-5 rounded-full border-2 border-primary bg-background ring-offset-background transition-[color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,transform,translate,scale,rotate] duration-fast ease-move hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
     </SliderPrimitive.Root>

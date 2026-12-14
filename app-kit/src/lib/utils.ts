@@ -217,3 +217,90 @@ export function usePointerCloseFocus<
     },
   };
 }
+
+function captureDialogOrigin(dialog: EventTarget | null) {
+  let opener = document.activeElement;
+  // Safari can leave focus on the body when a tap opens a dialog.
+  if (opener === document.body && dialog instanceof HTMLElement && dialog.id) {
+    const triggers = document.querySelectorAll(
+      `[aria-haspopup="dialog"][aria-controls="${CSS.escape(dialog.id)}"][aria-expanded="true"]`,
+    );
+    if (triggers.length === 1) opener = triggers[0];
+  }
+  if (!(opener instanceof HTMLElement) || opener === document.body) return null;
+
+  const scope =
+    opener.closest<HTMLElement>(
+      'main, [role="main"], [role="dialog"], [role="alertdialog"], dialog',
+    ) ?? opener.parentElement;
+  if (!scope) return null;
+
+  // A live range keeps the opener's position even if its entire row is removed.
+  const position = document.createRange();
+  position.setStartBefore(opener);
+  position.collapse(true);
+  return { opener, position, scope, url: document.URL };
+}
+
+function restoreDialogFocus(
+  origin: NonNullable<ReturnType<typeof captureDialogOrigin>>,
+) {
+  const { opener, position, scope, url } = origin;
+  if (
+    document.activeElement !== document.body ||
+    document.URL !== url ||
+    !scope.isConnected
+  )
+    return;
+
+  function focus(control: HTMLElement) {
+    if (
+      control.closest(
+        '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]',
+      )
+    )
+      return false;
+    control.focus();
+    return document.activeElement !== document.body;
+  }
+
+  if (scope.contains(opener) && focus(opener)) return;
+  const controls = scope.querySelectorAll<HTMLElement>(
+    'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
+  );
+  const earlier: HTMLElement[] = [];
+  for (const control of controls) {
+    if (control.tabIndex < 0 || control.matches(':disabled')) continue;
+    if (position.comparePoint(control, 0) < 0) earlier.push(control);
+    else if (focus(control)) return;
+  }
+  if (!earlier.reverse().some(focus)) focus(scope);
+}
+
+export function useDialogAutoFocus(
+  onOpenAutoFocus?: (event: Event) => void,
+  onCloseAutoFocus?: (event: Event) => void,
+) {
+  const originRef = React.useRef<ReturnType<typeof captureDialogOrigin>>(null);
+  return {
+    onOpenAutoFocus: (event: Event) => {
+      originRef.current = captureDialogOrigin(event.target);
+      onOpenAutoFocus?.(event);
+    },
+    onCloseAutoFocus: (event: Event) => {
+      const origin = originRef.current;
+      originRef.current = null;
+      onCloseAutoFocus?.(event);
+      if (event.defaultPrevented) return;
+      if (
+        document.activeElement !== document.body ||
+        (origin && document.URL !== origin.url)
+      ) {
+        event.preventDefault();
+        return;
+      }
+      // Radix first gets to focus its registered trigger.
+      if (origin) queueMicrotask(() => restoreDialogFocus(origin));
+    },
+  };
+}

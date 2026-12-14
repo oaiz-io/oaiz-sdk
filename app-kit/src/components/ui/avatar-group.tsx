@@ -3,6 +3,7 @@ import * as AvatarPrimitive from '@radix-ui/react-avatar';
 import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from '../../lib/utils';
+import { useUiLabels } from '../../lib/ui-labels-context';
 import { Avatar, AvatarImage } from './avatar';
 import { Text } from './text';
 
@@ -53,6 +54,7 @@ function initials(name: string): string {
  */
 const AvatarGroup = React.forwardRef<HTMLDivElement, AvatarGroupProps>(
   ({ people, label, max = 4, size, className, ...props }, ref) => {
+    const labels = useUiLabels();
     const scale = size ?? 'md';
     const shown = people.slice(0, max);
     const hidden = people.length - shown.length;
@@ -62,7 +64,9 @@ const AvatarGroup = React.forwardRef<HTMLDivElement, AvatarGroupProps>(
         ref={ref}
         role="img"
         aria-label={
-          people.length === 0 ? `${label}: none` : `${label}: ${names}`
+          people.length === 0
+            ? `${label}: ${labels.none}`
+            : `${label}: ${names}`
         }
         className={cn(avatarGroupVariants({ size }), className)}
         {...props}

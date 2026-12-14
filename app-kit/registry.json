@@ -458,7 +458,8 @@
       ],
       "registryDependencies": [
         "utils",
-        "text"
+        "text",
+        "ui-labels"
       ],
       "files": [
         {
@@ -594,7 +595,8 @@
       "registryDependencies": [
         "utils",
         "avatar",
-        "text"
+        "text",
+        "ui-labels"
       ],
       "files": [
         {
@@ -688,7 +690,8 @@
       ],
       "registryDependencies": [
         "utils",
-        "heading"
+        "heading",
+        "ui-labels"
       ],
       "files": [
         {
@@ -1536,7 +1539,8 @@
       "title": "Orb spinner",
       "description": "The OAIZ four-petal spinner that shows the agent is working",
       "registryDependencies": [
-        "utils"
+        "utils",
+        "ui-labels"
       ],
       "files": [
         {
@@ -1552,7 +1556,8 @@
       "description": "The OAIZ voice orb, a drifting mesh that swells with the voice model's loudness",
       "registryDependencies": [
         "utils",
-        "theme"
+        "theme",
+        "use-breakpoint"
       ],
       "files": [
         {
@@ -1645,7 +1650,8 @@
       "registryDependencies": [
         "label",
         "text",
-        "utils"
+        "utils",
+        "ui-labels"
       ],
       "files": [
         {
@@ -1662,7 +1668,8 @@
       "registryDependencies": [
         "form-field",
         "text",
-        "utils"
+        "utils",
+        "ui-labels"
       ],
       "files": [
         {

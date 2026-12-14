@@ -25,11 +25,11 @@ const TabsList = React.forwardRef<
       variant === 'underline'
         ? cn(
             'justify-start gap-inline border-b border-border bg-background p-0',
-            size === 'compact' ? 'h-6' : 'h-11',
+            size === 'compact' ? 'min-h-6 h-auto' : 'min-h-11 h-auto',
           )
         : cn(
             'justify-center rounded-md bg-muted',
-            size === 'compact' ? 'h-7 p-0.5' : 'h-10 p-1',
+            size === 'compact' ? 'min-h-7 h-auto p-0.5' : 'min-h-10 h-auto p-1',
           ),
       className,
     )}
@@ -50,10 +50,10 @@ const TabsTrigger = React.forwardRef<
     className={cn(
       'inline-flex items-center justify-center whitespace-nowrap font-medium outline-none ring-offset-background transition-all duration-fast ease-move focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
       size === 'compact'
-        ? 'h-6 min-h-6 min-w-6 px-2 text-2xs'
-        : 'px-3 py-1.5 text-sm',
+        ? 'min-h-6 h-auto min-w-6 px-2 py-0.5 text-2xs'
+        : 'min-h-8 px-3 py-1.5 text-sm',
       variant === 'underline'
-        ? 'h-full rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary forced-colors:data-[state=inactive]:border-[Canvas]'
+        ? 'self-stretch rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary forced-colors:data-[state=inactive]:border-[Canvas]'
         : // The card fill barely differs from the list, so the input ring is
           // what marks the active tab.
           'rounded-sm data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:not-focus-visible:ring-1 data-[state=active]:not-focus-visible:ring-input data-[state=active]:forced-selected',

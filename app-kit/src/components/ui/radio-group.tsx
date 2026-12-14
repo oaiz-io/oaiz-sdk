@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
+import { useUiLabels } from '../../lib/ui-labels-context';
 import { FieldGroup } from './form-field';
 import { Text } from './text';
 
@@ -34,11 +35,13 @@ export function RadioGroup({
   description,
   error,
   required = false,
-  requiredLabel = 'required',
+  requiredLabel,
   disabled,
   className,
   optionClassName,
 }: RadioGroupProps) {
+  const labels = useUiLabels();
+  const resolvedRequiredLabel = requiredLabel ?? labels.required;
   const id = useId();
   return (
     <FieldGroup
@@ -47,7 +50,7 @@ export function RadioGroup({
           {label}
           {required && (
             <span className="ml-1 text-xs font-normal text-muted-foreground">
-              ({requiredLabel})
+              ({resolvedRequiredLabel})
             </span>
           )}
         </>

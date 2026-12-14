@@ -11,8 +11,8 @@ const Checkbox = React.forwardRef<
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      // The box stays 16px; the pseudo-element widens what a pointer or finger hits to 24px.
-      'peer relative h-4 w-4 shrink-0 rounded-sm border after:absolute after:-inset-1 border-primary ring-offset-background transition-colors duration-fast ease-move focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+      // The box stays 16px; `target-min` widens what a pointer or finger hits to 24px.
+      'peer relative target-min h-4 w-4 shrink-0 rounded-sm border border-primary ring-offset-background transition-colors duration-fast ease-move focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
       className,
     )}
     {...props}

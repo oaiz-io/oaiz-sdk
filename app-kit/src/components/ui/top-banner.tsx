@@ -13,8 +13,9 @@ const topBannerVariants = cva(
   {
     variants: {
       layout: {
-        compact: 'h-8 grid-cols-[1fr_minmax(0,auto)_1fr] whitespace-nowrap',
-        wrap: 'min-h-8 grid-cols-[minmax(0,1fr)_auto] py-1',
+        compact:
+          'min-h-8 h-auto grid-cols-[minmax(0,1fr)_auto] py-1 mobile:grid-cols-[1fr_minmax(0,auto)_1fr]',
+        wrap: 'min-h-8 h-auto grid-cols-[minmax(0,1fr)_auto] py-1',
       },
       tone: {
         muted: 'border-border bg-muted',
@@ -51,10 +52,8 @@ const TopBanner = React.forwardRef<HTMLDivElement, TopBannerProps>(
     >
       <div
         className={cn(
-          'flex min-w-0 items-center justify-center gap-inline',
-          layout === 'compact'
-            ? 'col-start-2'
-            : 'flex-wrap [overflow-wrap:anywhere]',
+          'flex min-w-0 flex-wrap items-center justify-center gap-inline [overflow-wrap:anywhere]',
+          layout === 'compact' && 'mobile:col-start-2',
         )}
       >
         {children}
@@ -62,10 +61,8 @@ const TopBanner = React.forwardRef<HTMLDivElement, TopBannerProps>(
       {actions ? (
         <div
           className={cn(
-            'flex items-center justify-end gap-inline [&>*]:shrink-0',
-            layout === 'compact'
-              ? 'col-start-3'
-              : 'col-start-2 min-w-0 flex-wrap',
+            'col-start-2 flex min-w-0 flex-wrap items-center justify-end gap-inline [&>*]:shrink-0',
+            layout === 'compact' && 'mobile:col-start-3',
           )}
         >
           {actions}

@@ -1,5 +1,6 @@
 import { useId, type ComponentProps, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
+import { useUiLabels } from '../../lib/ui-labels-context';
 import { Label } from './label';
 import { Text } from './text';
 
@@ -29,10 +30,12 @@ export function FormField({
   hint,
   error,
   required = false,
-  requiredLabel = 'required',
+  requiredLabel,
   className,
   children,
 }: FormFieldProps) {
+  const labels = useUiLabels();
+  const resolvedRequiredLabel = requiredLabel ?? labels.required;
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
   const descriptions = [
@@ -49,7 +52,7 @@ export function FormField({
         </Label>
         {required && (
           <span className="text-xs text-muted-foreground">
-            ({requiredLabel})
+            ({resolvedRequiredLabel})
           </span>
         )}
       </div>
@@ -114,11 +117,12 @@ export interface ErrorSummaryProps extends Omit<
 
 /** Focus this summary after a failed submit; each link takes focus to its field. */
 export function ErrorSummary({
-  title = 'Check the following fields',
+  title,
   errors,
   className,
   ...props
 }: ErrorSummaryProps) {
+  const labels = useUiLabels();
   const titleId = useId();
   if (errors.length === 0) return null;
   return (
@@ -132,7 +136,7 @@ export function ErrorSummary({
       {...props}
     >
       <p id={titleId} className="font-medium">
-        {title}
+        {title ?? labels.errorSummaryTitle}
       </p>
       <ul className="mt-inline list-inside list-disc space-y-1">
         {errors.map((error) => (

@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
-import { cn, usePointerCloseFocus } from '../../lib/utils';
+import { cn, useDialogAutoFocus, usePointerCloseFocus } from '../../lib/utils';
 import { Heading } from './heading';
 import { Text } from './text';
 import { useUiLabels } from '../../lib/ui-labels-context';
@@ -59,12 +59,14 @@ const DialogContent = React.forwardRef<
       onKeyDownCapture,
       onEscapeKeyDown,
       onPointerDownOutside,
+      onOpenAutoFocus,
       onCloseAutoFocus,
       ...props
     },
     ref,
   ) => {
     const labels = useUiLabels();
+    const autoFocus = useDialogAutoFocus(onOpenAutoFocus, onCloseAutoFocus);
     const pointerCloseFocus = usePointerCloseFocus({
       onPointerDownCapture,
       onPointerUpCapture,
@@ -72,7 +74,7 @@ const DialogContent = React.forwardRef<
       onKeyDownCapture,
       onEscapeKeyDown,
       onPointerDownOutside,
-      onCloseAutoFocus,
+      onCloseAutoFocus: autoFocus.onCloseAutoFocus,
     });
     const motionClasses =
       motion === 'fade'
@@ -89,6 +91,7 @@ const DialogContent = React.forwardRef<
             motionClasses,
             className,
           )}
+          onOpenAutoFocus={autoFocus.onOpenAutoFocus}
           {...pointerCloseFocus}
           {...props}
         >

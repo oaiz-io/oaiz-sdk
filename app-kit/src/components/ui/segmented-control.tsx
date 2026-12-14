@@ -38,17 +38,16 @@ export function SegmentedControl({
       style={
         variant === 'pill'
           ? ({
-              '--segment-count': options.length,
-              '--segment-index': selectedIndex,
+              '--segment-column': selectedIndex + 1,
             } as CSSProperties)
           : undefined
       }
       data-selection-visible={selectedIndex >= 0}
       className={cn(
-        'inline-flex shrink-0',
+        'inline-flex max-w-full shrink-0',
         variant === 'pill'
-          ? 'data-[selection-visible=false]:before:hidden relative isolate grid h-11 auto-cols-fr grid-flow-col gap-1 rounded-full bg-muted p-1 before:pointer-events-none before:absolute before:inset-y-1 before:left-1 before:w-[calc((100%-var(--spacing)*(var(--segment-count)+1))/var(--segment-count))] before:rounded-full before:border before:border-input before:bg-background before:shadow-sm before:translate-x-[calc(var(--segment-index)*(100%+var(--spacing)))] before:transition-transform before:duration-normal before:ease-move motion-reduce:before:transition-none'
-          : 'h-9 overflow-hidden rounded-md border border-input bg-segmented-track',
+          ? 'data-[selection-visible=false]:before:hidden relative isolate grid min-h-11 auto-cols-[1fr] grid-flow-col gap-1 overflow-x-auto overflow-y-hidden rounded-full bg-muted p-1 before:pointer-events-none before:absolute before:inset-0 before:[grid-column:var(--segment-column)/span_1] before:[grid-row:1/span_1] before:rounded-full before:border before:border-input before:bg-background before:shadow-sm'
+          : 'min-h-9 overflow-x-auto overflow-y-hidden rounded-md border border-input bg-segmented-track',
         className,
       )}
     >
@@ -59,7 +58,7 @@ export function SegmentedControl({
           // The radio itself is transparent, so in forced colours the label
           // draws the focus outline, inside the selected outline.
           className={cn(
-            'relative flex forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:outline-solid forced-colors:has-[:focus-visible]:outline-[CanvasText] forced-colors:has-[:focus-visible]:-outline-offset-6',
+            'relative flex shrink-0 forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:outline-solid forced-colors:has-[:focus-visible]:outline-[CanvasText] forced-colors:has-[:focus-visible]:-outline-offset-6',
             variant === 'default' && 'border-l border-input first:border-l-0',
           )}
         >
@@ -79,7 +78,7 @@ export function SegmentedControl({
               themes. The others stay muted and only those respond to hover. */}
           <span
             className={cn(
-              'inline-flex h-full min-w-16 cursor-pointer items-center justify-center gap-inline px-inset text-muted-foreground transition-colors duration-fast ease-move peer-not-checked:hover:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring peer-checked:forced-selected peer-disabled:pointer-events-none peer-disabled:opacity-50',
+              'inline-flex h-full min-w-16 cursor-pointer items-center justify-center gap-inline px-inset py-1 text-muted-foreground transition-colors duration-fast ease-move peer-not-checked:hover:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring peer-checked:forced-selected peer-disabled:pointer-events-none peer-disabled:opacity-50',
               variant === 'pill'
                 ? 'rounded-full peer-not-checked:hover:bg-accent peer-checked:bg-transparent peer-checked:text-foreground'
                 : 'peer-not-checked:hover:bg-segmented-hover peer-checked:bg-segmented-selected peer-checked:text-segmented-selected-foreground',

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { cn } from '../../lib/utils';
+import { useMediaQuery } from '../../hooks/use-media-query';
 import {
   SPEECH_AIR_BAND_HZ,
   SPEECH_AIR_GAIN,
@@ -24,6 +25,9 @@ const SPEAKING_BLUR = 9;
  */
 const SPOT_SWELL = [0.18, 0.32, 0.45] as const;
 
+/** Width of the speaking ring in viewBox units, so it stays visible on the small orb. */
+const RING_STROKE = { stage: 6, composer: 16 } as const;
+
 export type VoiceOrbState = 'idle' | 'connecting' | 'live' | 'closing';
 
 interface VoiceOrbProps {
@@ -41,6 +45,8 @@ interface VoiceOrbProps {
  * While the assistant is audible, a gated loudness envelope swells each spot
  * through the `--voice-body` custom property, high-band energy sharpens the
  * blur, and `data-speaking` switches on the sway animation from the stylesheet.
+ * Under reduced motion the mesh stays still and the stylesheet shows a steady
+ * ring while the assistant speaks instead.
  */
 export function VoiceOrb({
   size,
@@ -54,6 +60,7 @@ export function VoiceOrb({
   const gradientId = (name: string) => `voice-orb-${name}-${reactId}`;
   const svgRef = useRef<SVGSVGElement>(null);
   const blurRef = useRef<SVGFEGaussianBlurElement>(null);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const pixels =
     size === 'stage'
       ? isMobile
@@ -69,8 +76,6 @@ export function VoiceOrb({
     const blur = blurRef.current;
     if (!svg || !blur || !outputAnalyser) return;
 
-    const reducedMotion =
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const samples = new Float32Array(outputAnalyser.fftSize);
     const bins = new Uint8Array(outputAnalyser.frequencyBinCount);
     const binHz = outputAnalyser.context.sampleRate / outputAnalyser.fftSize;
@@ -127,7 +132,7 @@ export function VoiceOrb({
       blur.setAttribute('stdDeviation', String(REST_BLUR));
       svg.setAttribute('data-speaking', 'false');
     };
-  }, [outputAnalyser]);
+  }, [outputAnalyser, reducedMotion]);
 
   return (
     <svg
@@ -186,18 +191,22 @@ export function VoiceOrb({
           cx="58"
           cy="72"
         >
-          <animate
-            attributeName="cx"
-            values="58;142;46;58"
-            dur={`${8 * durationScale}s`}
-            repeatCount="indefinite"
-          />
-          <animate
-            attributeName="cy"
-            values="72;48;138;72"
-            dur={`${10 * durationScale}s`}
-            repeatCount="indefinite"
-          />
+          {!reducedMotion && (
+            <>
+              <animate
+                attributeName="cx"
+                values="58;142;46;58"
+                dur={`${8 * durationScale}s`}
+                repeatCount="indefinite"
+              />
+              <animate
+                attributeName="cy"
+                values="72;48;138;72"
+                dur={`${10 * durationScale}s`}
+                repeatCount="indefinite"
+              />
+            </>
+          )}
         </circle>
         <circle
           className="voice-orb-spot"
@@ -207,18 +216,22 @@ export function VoiceOrb({
           cx="128"
           cy="64"
         >
-          <animate
-            attributeName="cx"
-            values="128;52;150;128"
-            dur={`${9 * durationScale}s`}
-            repeatCount="indefinite"
-          />
-          <animate
-            attributeName="cy"
-            values="64;146;40;64"
-            dur={`${11 * durationScale}s`}
-            repeatCount="indefinite"
-          />
+          {!reducedMotion && (
+            <>
+              <animate
+                attributeName="cx"
+                values="128;52;150;128"
+                dur={`${9 * durationScale}s`}
+                repeatCount="indefinite"
+              />
+              <animate
+                attributeName="cy"
+                values="64;146;40;64"
+                dur={`${11 * durationScale}s`}
+                repeatCount="indefinite"
+              />
+            </>
+          )}
         </circle>
         <circle
           className="voice-orb-spot"
@@ -228,20 +241,31 @@ export function VoiceOrb({
           cx="96"
           cy="132"
         >
-          <animate
-            attributeName="cx"
-            values="96;40;154;96"
-            dur={`${7 * durationScale}s`}
-            repeatCount="indefinite"
-          />
-          <animate
-            attributeName="cy"
-            values="132;58;150;132"
-            dur={`${12 * durationScale}s`}
-            repeatCount="indefinite"
-          />
+          {!reducedMotion && (
+            <>
+              <animate
+                attributeName="cx"
+                values="96;40;154;96"
+                dur={`${7 * durationScale}s`}
+                repeatCount="indefinite"
+              />
+              <animate
+                attributeName="cy"
+                values="132;58;150;132"
+                dur={`${12 * durationScale}s`}
+                repeatCount="indefinite"
+              />
+            </>
+          )}
         </circle>
       </g>
+      <circle
+        className="voice-orb-ring"
+        cx="100"
+        cy="100"
+        r={100 - RING_STROKE[size] / 2}
+        strokeWidth={RING_STROKE[size]}
+      />
     </svg>
   );
 }
