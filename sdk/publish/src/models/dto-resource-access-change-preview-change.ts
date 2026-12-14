@@ -17,6 +17,8 @@ export interface DtoResourceAccessChangePreviewChange {
   namespaces?: models.DtoIntegrationGrantNamespace[] | null;
   proposedIntegrationScope?: models.DtoResourceAccessIntegrationScope | null;
   runLogs?: boolean | null;
+  shareWarning?: models.DtoWorkflowShareWarning | null;
+  shareWarningError?: models.DtoResourceAccessItemError | null;
   subjectId: string;
   subjectKind: models.DtoResourceAccessChangeSubjectKind;
   subjectName?: string | null;
