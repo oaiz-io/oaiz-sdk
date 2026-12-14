@@ -674,6 +674,18 @@
   }
 }
 
+/* Light surface scope for a light tile inside a .dark tree. The theme provider
+   also sets .light on <html>, so these must equal the :root light roles. */
+.light {
+  --role-background: var(--palette-white);
+  --role-card: var(--role-background);
+  --role-popover: var(--role-background);
+  --role-foreground: var(--palette-zinc-5);
+  --role-muted: var(--palette-zinc-1);
+  --role-muted-foreground: var(--palette-zinc-4);
+  --role-border: var(--palette-zinc-2);
+}
+
 /* Dark Mode Overrides */
 .dark {
   --role-background: var(--palette-zinc-7);
