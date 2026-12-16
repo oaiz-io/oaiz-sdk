@@ -1,20 +1,28 @@
 import {
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
   type MouseEvent,
+  type Ref,
 } from 'react';
+import { Check, Loader2, Printer, RotateCcw } from 'lucide-react';
 
-import { ExpressionError } from '../lib/form-expression';
+import {
+  ExpressionError,
+  formatDecimal,
+  parseDecimalUnbounded,
+} from '../lib/form-expression';
 import {
   collectLeafItems,
   DEFAULT_FORM_VALIDATION_MESSAGES,
   definitionFieldInstances,
   fieldErrorsToMap,
+  formProgress,
   inspectAnswers,
   MAX_FIELD_INSTANCES,
   MAX_DECIMAL_EXPONENT,
@@ -26,9 +34,11 @@ import {
   textFor,
   validateAnswers,
   type FormDefinition,
+  type FormFieldError,
   type FormItem,
   type FormPage,
   type FormResolution,
+  type FormText,
   type FormValidationError,
   type FormValidationMessages,
   type FormValues,
@@ -60,6 +70,17 @@ export interface FormRendererMessages {
   previewCheck: string;
   previewValidNotice: string;
   submit: string;
+  submitting?: string;
+  receiptTitle?: string;
+  receiptReference?: string;
+  /** Live-region text that tells a screen reader the answer was sent. */
+  receiptAnnouncement?: (reference: string) => string;
+  receiptSubmitted?: string;
+  receiptForm?: string;
+  receiptVersion?: (version: number) => string;
+  yourAnswers?: string;
+  print?: string;
+  answerAgain?: string;
   errorSummaryTitle: string;
   stepsLabel: string;
   stepPosition: (step: number, total: number) => string;
@@ -87,6 +108,17 @@ export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   previewValidNotice:
     'All answers on this page are valid. Preview mode does not submit responses.',
   submit: 'Submit',
+  submitting: 'Submitting…',
+  receiptTitle: 'Thank you, we have your answer',
+  receiptReference: 'Reference',
+  receiptAnnouncement: (reference) =>
+    `Your answer was sent. Reference ${reference}.`,
+  receiptSubmitted: 'Submitted',
+  receiptForm: 'Form',
+  receiptVersion: (version) => `version ${version}`,
+  yourAnswers: 'Your answers',
+  print: 'Print',
+  answerAgain: 'Answer again',
   errorSummaryTitle: 'Check the following fields',
   stepsLabel: 'Form steps',
   stepPosition: (step, total) => `Step ${step} of ${total}`,
@@ -117,6 +149,17 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   previewValidNotice:
     'Alla svar på den här sidan är giltiga. Förhandsgranskningen skickar inga svar.',
   submit: 'Skicka',
+  submitting: 'Skickar…',
+  receiptTitle: 'Tack, vi har tagit emot ditt svar',
+  receiptReference: 'Referens',
+  receiptAnnouncement: (reference) =>
+    `Ditt svar har skickats. Referens ${reference}.`,
+  receiptSubmitted: 'Inskickat',
+  receiptForm: 'Formulär',
+  receiptVersion: (version) => `version ${version}`,
+  yourAnswers: 'Dina svar',
+  print: 'Skriv ut',
+  answerAgain: 'Svara igen',
   errorSummaryTitle: 'Kontrollera följande fält',
   stepsLabel: 'Formulärsteg',
   stepPosition: (step, total) => `Steg ${step} av ${total}`,
@@ -220,7 +263,17 @@ export interface FormRendererState {
   rules: FormRuleState[];
 }
 
+/** Imperative entry points a host can call on a mounted FormRenderer. */
+export interface FormRendererHandle {
+  /**
+   * Validates every visible page and, when the answer is valid, calls
+   * `onComplete` with the current values, whatever page is shown.
+   */
+  submit: () => void;
+}
+
 export interface FormRendererProps {
+  ref?: Ref<FormRendererHandle>;
   definition: FormDefinition;
   values: FormValues;
   onChange: (values: FormValues, editedKey: string) => void;
@@ -228,9 +281,33 @@ export interface FormRendererProps {
   messages?: Partial<FormRendererMessages>;
   mode?: FormRendererMode;
   timeZone?: string;
+  submitting?: boolean;
+  serverErrors?: readonly FormFieldError[];
   onComplete?: (values: FormValues) => void;
   onPageChange?: (pageIndex: number) => void;
   onStateChange?: (state: FormRendererState) => void;
+  className?: string;
+}
+
+export interface FormReceiptPartValue {
+  key: string;
+  text: FormText;
+}
+
+export interface FormReceiptProps {
+  reference?: string;
+  submittedAt?: string | Date;
+  formName: string;
+  version?: number;
+  title?: FormText;
+  parts: readonly FormReceiptPartValue[];
+  values: FormValues;
+  definition: FormDefinition;
+  language?: string;
+  messages?: Partial<FormRendererMessages>;
+  timeZone?: string;
+  onPrint?: () => void;
+  onAnswerAgain?: () => void;
   className?: string;
 }
 
@@ -527,12 +604,75 @@ function buildErrorSummaryEntries(
   return entries;
 }
 
+function resolveFormRendererMessages(
+  language: string,
+  overrides?: Partial<FormRendererMessages>,
+): FormRendererMessages {
+  const base = formRendererMessagesFor(language);
+  return {
+    ...base,
+    ...overrides,
+    submitting: overrides?.submitting ?? base.submitting,
+    receiptTitle: overrides?.receiptTitle ?? base.receiptTitle,
+    receiptReference: overrides?.receiptReference ?? base.receiptReference,
+    receiptAnnouncement:
+      overrides?.receiptAnnouncement ?? base.receiptAnnouncement,
+    receiptSubmitted: overrides?.receiptSubmitted ?? base.receiptSubmitted,
+    receiptForm: overrides?.receiptForm ?? base.receiptForm,
+    receiptVersion: overrides?.receiptVersion ?? base.receiptVersion,
+    yourAnswers: overrides?.yourAnswers ?? base.yourAnswers,
+    print: overrides?.print ?? base.print,
+    answerAgain: overrides?.answerAgain ?? base.answerAgain,
+    ruleEvaluationFailed:
+      overrides?.ruleEvaluationFailed ?? base.ruleEvaluationFailed,
+    validation: {
+      ...base.validation,
+      ...overrides?.validation,
+    },
+    dateTime: { ...base.dateTime, ...overrides?.dateTime },
+  };
+}
+
+function mergeErrorMaps(
+  local: Record<string, FormValidationError>,
+  server: Record<string, FormValidationError>,
+): Record<string, FormValidationError> {
+  const merged: Record<string, FormValidationError> = { ...local };
+  for (const key of Object.keys(server)) {
+    const serverErr = ownEntry(server, key);
+    if (!serverErr) continue;
+    const localErr = ownEntry(merged, key);
+    if (localErr?.instanceErrors && serverErr.instanceErrors) {
+      const instanceErrors: NonNullable<FormValidationError['instanceErrors']> =
+        { ...localErr.instanceErrors };
+      for (const idxStr of Object.keys(serverErr.instanceErrors)) {
+        const idx = Number(idxStr);
+        const serverRow = serverErr.instanceErrors[idx];
+        if (!serverRow) continue;
+        instanceErrors[idx] = {
+          ...instanceErrors[idx],
+          ...serverRow,
+        };
+      }
+      setOwnEntry(merged, key, {
+        ...localErr,
+        ...serverErr,
+        instanceErrors,
+      });
+    } else {
+      setOwnEntry(merged, key, serverErr);
+    }
+  }
+  return merged;
+}
+
 /**
  * Renders a form definition from app-kit components with typed answer values,
  * expression-driven visibility, required markers, calculated values,
  * repeat-group bounds, multi-page navigation and accessible validation feedback.
  */
 export function FormRenderer({
+  ref,
   definition,
   values,
   onChange,
@@ -540,6 +680,8 @@ export function FormRenderer({
   messages: messageOverrides,
   mode = 'preview',
   timeZone,
+  submitting = false,
+  serverErrors,
   onComplete,
   onPageChange,
   onStateChange,
@@ -551,20 +693,10 @@ export function FormRenderer({
     () => timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     [timeZone],
   );
-  const messages = useMemo<FormRendererMessages>(() => {
-    const base = formRendererMessagesFor(activeLanguage);
-    return {
-      ...base,
-      ...messageOverrides,
-      ruleEvaluationFailed:
-        messageOverrides?.ruleEvaluationFailed ?? base.ruleEvaluationFailed,
-      validation: {
-        ...base.validation,
-        ...messageOverrides?.validation,
-      },
-      dateTime: { ...base.dateTime, ...messageOverrides?.dateTime },
-    };
-  }, [activeLanguage, messageOverrides]);
+  const messages = useMemo<FormRendererMessages>(
+    () => resolveFormRendererMessages(activeLanguage, messageOverrides),
+    [activeLanguage, messageOverrides],
+  );
   const fieldInstances = useMemo(
     () => definitionFieldInstances(definition),
     [definition],
@@ -614,13 +746,50 @@ export function FormRenderer({
     [definition.pages, resolution.visiblePages],
   );
 
+  const serverErrorsSignature =
+    serverErrors && serverErrors.length > 0 ? JSON.stringify(serverErrors) : '';
+  const [serverErrorState, setServerErrorState] = useState<{
+    sig: string;
+    map: Record<string, FormValidationError>;
+  }>(() => ({
+    sig: serverErrorsSignature,
+    map:
+      serverErrors && serverErrors.length > 0
+        ? fieldErrorsToMap(definition, serverErrors)
+        : {},
+  }));
+
   const [pageAnchor, setPageAnchor] = useState<{
     key: string | null;
     fallbackIndex: number;
-  }>(() => ({
-    key: definition.pages[0]?.key ?? null,
-    fallbackIndex: 0,
-  }));
+  }>(() => {
+    if (serverErrors && serverErrors.length > 0) {
+      const initialMap = fieldErrorsToMap(definition, serverErrors);
+      const initialEntries = buildErrorSummaryEntries(
+        visiblePages,
+        resolution,
+        initialMap,
+        idPrefix,
+        activeLanguage,
+        definition.defaultLanguage,
+        messages,
+        resolvedTimeZone,
+      );
+      const firstErrorPageKey = initialEntries[0]?.pageKey;
+      if (firstErrorPageKey) {
+        const targetIdx = visiblePages.findIndex(
+          (page) => page.key === firstErrorPageKey,
+        );
+        if (targetIdx >= 0) {
+          return { key: firstErrorPageKey, fallbackIndex: targetIdx };
+        }
+      }
+    }
+    return {
+      key: definition.pages[0]?.key ?? null,
+      fallbackIndex: 0,
+    };
+  });
 
   const anchoredIndex =
     pageAnchor.key !== null
@@ -644,12 +813,67 @@ export function FormRenderer({
       ? checkedRules.outcomes
       : undefined;
   const [errors, setErrors] = useState<Record<string, FormValidationError>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [errorAttempt, setErrorAttempt] = useState(() =>
+    serverErrors && serverErrors.length > 0 ? 1 : 0,
+  );
+  const [validatedDefinition, setValidatedDefinition] =
+    useState<FormDefinition | null>(null);
+  const [validationFailure, setValidationFailure] = useState<
+    'page' | 'form' | null
+  >(null);
+  const [pendingServerPageIndex, setPendingServerPageIndex] = useState<
+    number | null
+  >(null);
+
+  if (serverErrorsSignature !== serverErrorState.sig) {
+    const nextServerMap =
+      serverErrors && serverErrors.length > 0
+        ? fieldErrorsToMap(definition, serverErrors)
+        : {};
+    setServerErrorState({ sig: serverErrorsSignature, map: nextServerMap });
+    if (serverErrors && serverErrors.length > 0) {
+      setValidatedDefinition(null);
+      const routingEntries = buildErrorSummaryEntries(
+        visiblePages,
+        resolution,
+        mergeErrorMaps(errors, nextServerMap),
+        idPrefix,
+        activeLanguage,
+        definition.defaultLanguage,
+        messages,
+        resolvedTimeZone,
+      );
+      const firstErrorPageKey = routingEntries[0]?.pageKey;
+      if (firstErrorPageKey && firstErrorPageKey !== currentPage?.key) {
+        const targetIdx = visiblePages.findIndex(
+          (page) => page.key === firstErrorPageKey,
+        );
+        if (targetIdx >= 0) {
+          setPageAnchor({
+            key: firstErrorPageKey,
+            fallbackIndex: targetIdx,
+          });
+          setPendingServerPageIndex(targetIdx);
+        }
+      }
+      setErrorAttempt((count) => count + 1);
+    }
+  }
+
+  const combinedErrors = useMemo(
+    () =>
+      Object.keys(serverErrorState.map).length === 0
+        ? errors
+        : mergeErrorMaps(errors, serverErrorState.map),
+    [errors, serverErrorState.map],
+  );
   // A blur between mouse down and mouse up must not move the pressed
   // control out from under the pointer before the browser targets the click.
   const [pressedErrors, setPressedErrors] = useState<typeof errors | null>(
     null,
   );
-  const visibleErrors = pressedErrors ?? errors;
+  const visibleErrors = pressedErrors ?? combinedErrors;
   useLayoutEffect(() => {
     if (!pressedErrors) return;
     const controller = new AbortController();
@@ -663,13 +887,6 @@ export function FormRenderer({
     return () => controller.abort();
   }, [pressedErrors]);
 
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [errorAttempt, setErrorAttempt] = useState(0);
-  const [validatedDefinition, setValidatedDefinition] =
-    useState<FormDefinition | null>(null);
-  const [validationFailure, setValidationFailure] = useState<
-    'page' | 'form' | null
-  >(null);
   const [announcedCalculated, setAnnouncedCalculated] = useState<
     Record<string, string>
   >({});
@@ -786,6 +1003,13 @@ export function FormRenderer({
   }, [errorAttempt]);
 
   useEffect(() => {
+    if (pendingServerPageIndex !== null) {
+      setPendingServerPageIndex(null);
+      onPageChange?.(pendingServerPageIndex);
+    }
+  }, [onPageChange, pendingServerPageIndex]);
+
+  useEffect(() => {
     if (pendingFocusIdRef.current !== null) {
       const targetId = pendingFocusIdRef.current;
       pendingFocusIdRef.current = null;
@@ -811,18 +1035,28 @@ export function FormRenderer({
   const [checkedItems, setCheckedItems] = useState(itemByKey);
   if (checkedItems !== itemByKey) {
     setCheckedItems(itemByKey);
-    const retained = Object.entries(errors).filter(
-      ([key]) =>
-        itemByKey.has(key) &&
-        JSON.stringify(checkedItems.get(key)) ===
-          JSON.stringify(itemByKey.get(key)),
-    );
+    const retainMatching = (source: Record<string, FormValidationError>) =>
+      Object.entries(source).filter(
+        ([key]) =>
+          itemByKey.has(key) &&
+          JSON.stringify(checkedItems.get(key)) ===
+            JSON.stringify(itemByKey.get(key)),
+      );
+    const retained = retainMatching(errors);
     if (retained.length !== Object.keys(errors).length) {
       setErrors(Object.fromEntries(retained));
+    }
+    const retainedServer = retainMatching(serverErrorState.map);
+    if (retainedServer.length !== Object.keys(serverErrorState.map).length) {
+      setServerErrorState((prev) => ({
+        sig: prev.sig,
+        map: Object.fromEntries(retainedServer),
+      }));
     }
   }
 
   const readOnly = mode === 'readOnly';
+  const controlsDisabled = readOnly || submitting;
   const hasMultiplePages = visiblePages.length > 1;
   const isFirstPage = pageIndex === 0;
   const isLastPage =
@@ -830,6 +1064,7 @@ export function FormRenderer({
 
   function goToPage(nextIndex: number) {
     if (
+      submitting ||
       nextIndex < 0 ||
       nextIndex >= visiblePages.length ||
       nextIndex === pageIndex
@@ -912,7 +1147,7 @@ export function FormRenderer({
   }
 
   function handleFieldChange(key: string, nextValue: unknown) {
-    if (readOnly) return;
+    if (controlsDisabled) return;
     lastChangedKeyRef.current = key;
     const nextValues: FormValues = { ...values };
     if (nextValue === undefined) {
@@ -926,7 +1161,21 @@ export function FormRenderer({
       ownEntry(prev, key) ? prev : { ...prev, [key]: true },
     );
 
-    if (Object.keys(errors).length > 0 || validationFailure !== null) {
+    const hadServerError = ownEntry(serverErrorState.map, key) !== undefined;
+    if (hadServerError) {
+      setServerErrorState((prev) => {
+        if (ownEntry(prev.map, key) === undefined) return prev;
+        const nextMap = { ...prev.map };
+        delete nextMap[key];
+        return { sig: prev.sig, map: nextMap };
+      });
+    }
+
+    if (
+      Object.keys(errors).length > 0 ||
+      hadServerError ||
+      validationFailure !== null
+    ) {
       const previous = ownEntry(values, key);
       const removed =
         Array.isArray(previous) &&
@@ -942,12 +1191,14 @@ export function FormRenderer({
       const refreshed = fieldErrorsToMap(definition, found);
       setErrors((prev) => {
         const updated: Record<string, FormValidationError> = {};
-        for (const errKey of Object.keys(prev)) {
+        const keysToCheck = new Set(Object.keys(prev));
+        if (hadServerError) keysToCheck.add(key);
+        for (const errKey of keysToCheck) {
           const problem = ownEntry(refreshed, errKey);
           if (problem) {
             const retained = filterInstanceErrors(
               problem,
-              ownEntry(prev, errKey),
+              ownEntry(prev, errKey) ?? ownEntry(serverErrorState.map, errKey),
               errKey === key ? removed : -1,
             );
             if (retained) setOwnEntry(updated, errKey, retained);
@@ -962,11 +1213,19 @@ export function FormRenderer({
     key: string,
     entry?: { index: number; field: string },
   ) {
-    if (readOnly) return;
+    if (controlsDisabled) return;
     announceChangedCalculated();
     if (!currentPage || !ownEntry(touched, key)) return;
     const found = validateCurrentPage(values);
     if (!found) return;
+    if (ownEntry(serverErrorState.map, key) !== undefined) {
+      setServerErrorState((prev) => {
+        if (ownEntry(prev.map, key) === undefined) return prev;
+        const nextMap = { ...prev.map };
+        delete nextMap[key];
+        return { sig: prev.sig, map: nextMap };
+      });
+    }
     setErrors((previous) => {
       const updated = { ...previous };
       const problem = ownEntry(found, key);
@@ -1004,7 +1263,7 @@ export function FormRenderer({
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (readOnly || !currentPage) return;
+    if (controlsDisabled || !currentPage) return;
 
     if (!isLastPage) {
       const found = validateCurrentPage(values);
@@ -1019,6 +1278,11 @@ export function FormRenderer({
       return;
     }
 
+    submitAnswer();
+  }
+
+  function submitAnswer() {
+    if (controlsDisabled || !currentPage) return;
     const fieldErrors = validateForRenderer(values);
     if (fieldErrors === null) return;
     const allFound = fieldErrorsToMap(definition, fieldErrors);
@@ -1057,6 +1321,8 @@ export function FormRenderer({
     }
     onComplete?.(values);
   }
+
+  useImperativeHandle(ref, () => ({ submit: submitAnswer }));
 
   function incompleteInputs(changedKey?: string, removed = -1) {
     // Partial native edits can leave the value empty without firing a change.
@@ -1119,6 +1385,7 @@ export function FormRenderer({
           messages.pageTitleFallback(index + 1),
       }))
     : [];
+  const progress = formProgress(resolution, currentPage.key);
 
   return (
     <div
@@ -1132,31 +1399,37 @@ export function FormRenderer({
         <Stepper
           steps={steps}
           current={currentPage.key}
+          percent={progress.percent}
           label={messages.stepsLabel}
           messages={{
             position: messages.stepPosition,
             done: messages.stepDone,
           }}
-          onStepSelect={(stepKey) => {
-            const target = visiblePages.findIndex(
-              (page) => page.key === stepKey,
-            );
-            if (target >= 0 && target < pageIndex) {
-              goToPage(target);
-            }
-          }}
+          onStepSelect={
+            submitting
+              ? undefined
+              : (stepKey) => {
+                  const target = visiblePages.findIndex(
+                    (page) => page.key === stepKey,
+                  );
+                  if (target >= 0 && target < pageIndex) {
+                    goToPage(target);
+                  }
+                }
+          }
         />
       )}
 
       <form
         ref={formRef}
+        aria-busy={submitting || undefined}
         onMouseDownCapture={(event) => {
           if (
             event.button === 0 &&
             event.target !== document.activeElement &&
             event.currentTarget.contains(document.activeElement)
           ) {
-            setPressedErrors(errors);
+            setPressedErrors(combinedErrors);
           }
         }}
         onInput={() => setValidatedDefinition(null)}
@@ -1214,7 +1487,7 @@ export function FormRenderer({
                 onAnyFieldBlur={announceChangedCalculated}
                 errors={visibleErrors}
                 messages={fieldMessages}
-                disabled={readOnly}
+                disabled={controlsDisabled}
                 timeZone={resolvedTimeZone}
                 visibleMap={resolution.visible}
                 requiredMap={resolution.required}
@@ -1240,6 +1513,7 @@ export function FormRenderer({
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={submitting}
                   onClick={() => goToPage(pageIndex - 1)}
                   className="min-h-11"
                 >
@@ -1252,6 +1526,7 @@ export function FormRenderer({
                 !isLastPage && (
                   <Button
                     type="button"
+                    disabled={submitting}
                     onClick={() => goToPage(pageIndex + 1)}
                     className="min-h-11"
                   >
@@ -1259,12 +1534,27 @@ export function FormRenderer({
                   </Button>
                 )
               ) : !isLastPage ? (
-                <Button type="submit" className="min-h-11">
+                <Button type="submit" disabled={submitting} className="min-h-11">
                   {messages.next}
                 </Button>
               ) : (
-                <Button type="submit" className="min-h-11">
-                  {mode === 'answer' ? messages.submit : messages.previewCheck}
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  aria-busy={submitting || undefined}
+                  className="min-h-11"
+                >
+                  {submitting && (
+                    <Loader2
+                      aria-hidden="true"
+                      className="size-4 motion-safe:animate-spin"
+                    />
+                  )}
+                  {submitting
+                    ? messages.submitting
+                    : mode === 'answer'
+                      ? messages.submit
+                      : messages.previewCheck}
                 </Button>
               )}
             </div>
@@ -1272,5 +1562,392 @@ export function FormRenderer({
         )}
       </form>
     </div>
+  );
+}
+
+interface ReceiptAnswerRow {
+  key: string;
+  label: string;
+  value: string;
+}
+
+function isReceiptValueEmpty(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === 'string') return value === '';
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
+}
+
+function formatReceiptInstant(
+  value: string | Date,
+  language: string,
+  timeZone: string,
+): { formatted: string; dateTime?: string } {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return { formatted: String(value) };
+  }
+  const formatted = new Intl.DateTimeFormat(language, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+  }).format(date);
+  return { formatted, dateTime: date.toISOString() };
+}
+
+function formatReceiptLeafValue(
+  item: FormItem,
+  raw: unknown,
+  language: string,
+  defaultLanguage: string,
+  messages: FormRendererMessages,
+  timeZone: string,
+): string {
+  switch (item.type) {
+    case 'boolean':
+      if (raw === true) return messages.yes;
+      if (raw === false) return messages.no;
+      return String(raw);
+    case 'choice': {
+      const str = String(raw);
+      const option = item.options?.find((opt) => opt.value === str);
+      return option
+        ? textFor(option.label, language, defaultLanguage) || str
+        : str;
+    }
+    case 'choices': {
+      if (!Array.isArray(raw)) return String(raw);
+      return raw
+        .map((entry) => {
+          const str = String(entry);
+          const option = item.options?.find((opt) => opt.value === str);
+          return option
+            ? textFor(option.label, language, defaultLanguage) || str
+            : str;
+        })
+        .join(', ');
+    }
+    case 'datetime':
+      if (typeof raw === 'string') {
+        return formatReceiptInstant(raw, language, timeZone).formatted;
+      }
+      return String(raw);
+    case 'integer':
+    case 'decimal':
+      return plainNumberText(raw);
+    case 'calculated':
+      return formatCalculatedDisplay(
+        item.dataType === 'integer' || item.dataType === 'decimal'
+          ? plainNumberText(raw)
+          : String(raw),
+        item.decimals,
+        item.dataType,
+      );
+    default:
+      return String(raw);
+  }
+}
+
+/** Writes a stored number in plain decimal notation, never with an exponent. */
+function plainNumberText(raw: unknown): string {
+  const text = String(raw);
+  const parsed = typeof raw === 'number' ? parseDecimalUnbounded(text) : null;
+  return parsed ? formatDecimal(parsed) : text;
+}
+
+function buildReceiptAnswerRows(
+  definition: FormDefinition,
+  values: FormValues,
+  language: string,
+  defaultLanguage: string,
+  messages: FormRendererMessages,
+  timeZone: string,
+): ReceiptAnswerRow[] {
+  const rows: ReceiptAnswerRow[] = [];
+
+  const visitItems = (items: readonly FormItem[]) => {
+    for (const item of items) {
+      if (item.type === 'group') {
+        if (!item.repeat) {
+          visitItems(item.items ?? []);
+          continue;
+        }
+        const rawGroup = ownEntry(values, item.key);
+        if (!Array.isArray(rawGroup) || rawGroup.length === 0) continue;
+        const groupLabel =
+          textFor(item.label, language, defaultLanguage) || item.key;
+        const leaves = collectLeafItems(item.items ?? []);
+        for (let idx = 0; idx < rawGroup.length; idx++) {
+          const entry = rawGroup[idx];
+          if (
+            entry === null ||
+            typeof entry !== 'object' ||
+            Array.isArray(entry)
+          ) {
+            continue;
+          }
+          const rec = entry as Record<string, unknown>;
+          const instanceLabel = messages.instanceHeading(groupLabel, idx + 1);
+          for (const leaf of leaves) {
+            const rawVal = ownEntry(rec, leaf.key);
+            if (isReceiptValueEmpty(rawVal)) continue;
+            const leafLabel =
+              textFor(leaf.label, language, defaultLanguage) || leaf.key;
+            rows.push({
+              key: `${item.key}-${idx}-${leaf.key}`,
+              label: `${instanceLabel} — ${leafLabel}`,
+              value: formatReceiptLeafValue(
+                leaf,
+                rawVal,
+                language,
+                defaultLanguage,
+                messages,
+                timeZone,
+              ),
+            });
+          }
+        }
+        continue;
+      }
+
+      const rawVal = ownEntry(values, item.key);
+      if (isReceiptValueEmpty(rawVal)) continue;
+      const itemLabel =
+        textFor(item.label, language, defaultLanguage) || item.key;
+      rows.push({
+        key: item.key,
+        label: itemLabel,
+        value: formatReceiptLeafValue(
+          item,
+          rawVal,
+          language,
+          defaultLanguage,
+          messages,
+          timeZone,
+        ),
+      });
+    }
+  };
+
+  for (const page of definition.pages) {
+    visitItems(page.items);
+  }
+  return rows;
+}
+
+/**
+ * Confirmation view shown after submitting a form: displays the receipt title
+ * and text parts chosen by the caller (never evaluating conditions itself),
+ * submission metadata, a read-only summary of stored answers, and optional
+ * Print and Answer again actions. Every text renders as a React text node.
+ * Its heading takes focus when the receipt mounts.
+ */
+export function FormReceipt({
+  reference,
+  submittedAt,
+  formName,
+  version,
+  title,
+  parts,
+  values,
+  definition,
+  language,
+  messages: messageOverrides,
+  timeZone,
+  onPrint,
+  onAnswerAgain,
+  className,
+}: FormReceiptProps) {
+  const titleId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+  const activeLanguage = language ?? definition.defaultLanguage;
+  const resolvedTimeZone = useMemo(
+    () => timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    [timeZone],
+  );
+  const messages = useMemo<FormRendererMessages>(
+    () => resolveFormRendererMessages(activeLanguage, messageOverrides),
+    [activeLanguage, messageOverrides],
+  );
+
+  const resolvedTitle =
+    textFor(title, activeLanguage, definition.defaultLanguage) ||
+    messages.receiptTitle ||
+    DEFAULT_FORM_RENDERER_MESSAGES.receiptTitle!;
+
+  const resolvedParts = useMemo(
+    () =>
+      parts
+        .map((part) => ({
+          key: part.key,
+          text: textFor(part.text, activeLanguage, definition.defaultLanguage),
+        }))
+        .filter((part) => part.text !== ''),
+    [activeLanguage, definition.defaultLanguage, parts],
+  );
+
+  const formattedSubmittedAt = useMemo(
+    () =>
+      submittedAt !== undefined
+        ? formatReceiptInstant(submittedAt, activeLanguage, resolvedTimeZone)
+        : null,
+    [activeLanguage, resolvedTimeZone, submittedAt],
+  );
+
+  const formSummary =
+    version !== undefined && messages.receiptVersion
+      ? `${formName} · ${messages.receiptVersion(version)}`
+      : formName;
+
+  const hasMetadata =
+    Boolean(reference) || formattedSubmittedAt !== null || Boolean(formSummary);
+
+  const answerRows = useMemo(
+    () =>
+      buildReceiptAnswerRows(
+        definition,
+        values,
+        activeLanguage,
+        definition.defaultLanguage,
+        messages,
+        resolvedTimeZone,
+      ),
+    [activeLanguage, definition, messages, resolvedTimeZone, values],
+  );
+
+  return (
+    <section
+      lang={activeLanguage}
+      aria-labelledby={titleId}
+      className={cn(
+        'mx-auto flex w-full max-w-[720px] min-w-0 flex-col gap-section [overflow-wrap:anywhere]',
+        className,
+      )}
+    >
+      <div className="flex flex-col items-start gap-stack">
+        <span
+          aria-hidden="true"
+          className="inline-flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground"
+        >
+          <Check className="size-5" strokeWidth={2.5} />
+        </span>
+        <Heading
+          ref={headingRef}
+          id={titleId}
+          level={2}
+          tabIndex={-1}
+          className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {resolvedTitle}
+        </Heading>
+        {resolvedParts.length > 0 && (
+          <div className="flex flex-col gap-inline">
+            {resolvedParts.map((part) => (
+              <Text key={part.key} size="sm" className="whitespace-pre-line">
+                {part.text}
+              </Text>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {hasMetadata && (
+        <dl className="flex flex-col gap-3 border-y border-border py-stack text-sm">
+          {reference && (
+            <div className="flex flex-col gap-0.5 mobile:flex-row mobile:gap-stack">
+              <dt className="shrink-0 text-muted-foreground mobile:w-40">
+                {messages.receiptReference}
+              </dt>
+              <dd
+                className="min-w-0 flex-1 font-mono text-foreground tabular-nums"
+                data-testid="form-receipt-reference"
+              >
+                {reference}
+              </dd>
+            </div>
+          )}
+          {formattedSubmittedAt && (
+            <div className="flex flex-col gap-0.5 mobile:flex-row mobile:gap-stack">
+              <dt className="shrink-0 text-muted-foreground mobile:w-40">
+                {messages.receiptSubmitted}
+              </dt>
+              <dd className="min-w-0 flex-1 text-foreground">
+                {formattedSubmittedAt.dateTime ? (
+                  <time dateTime={formattedSubmittedAt.dateTime}>
+                    {formattedSubmittedAt.formatted}
+                  </time>
+                ) : (
+                  formattedSubmittedAt.formatted
+                )}
+              </dd>
+            </div>
+          )}
+          {formSummary && (
+            <div className="flex flex-col gap-0.5 mobile:flex-row mobile:gap-stack">
+              <dt className="shrink-0 text-muted-foreground mobile:w-40">
+                {messages.receiptForm}
+              </dt>
+              <dd className="min-w-0 flex-1 text-foreground">{formSummary}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      {answerRows.length > 0 && (
+        <div className="flex flex-col gap-inline">
+          <Heading level={3} size="sm" weight="semibold">
+            {messages.yourAnswers}
+          </Heading>
+          <dl className="flex flex-col" data-testid="form-receipt-answers">
+            {answerRows.map((row) => (
+              <div
+                key={row.key}
+                className="flex flex-col gap-0.5 border-b border-border py-2 text-sm mobile:flex-row mobile:gap-stack"
+              >
+                <dt className="shrink-0 text-muted-foreground mobile:w-[260px]">
+                  {row.label}
+                </dt>
+                <dd className="min-w-0 flex-1 whitespace-pre-line text-foreground">
+                  {row.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+
+      {(onPrint || onAnswerAgain) && (
+        <div className="flex flex-wrap gap-inline print:hidden">
+          {onPrint && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onPrint}
+              className="min-h-11"
+            >
+              <Printer aria-hidden="true" />
+              {messages.print}
+            </Button>
+          )}
+          {onAnswerAgain && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onAnswerAgain}
+              className="min-h-11"
+            >
+              <RotateCcw aria-hidden="true" />
+              {messages.answerAgain}
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

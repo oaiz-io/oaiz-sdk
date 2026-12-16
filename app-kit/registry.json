@@ -1192,7 +1192,7 @@
       "name": "stepper",
       "type": "registry:component",
       "title": "Stepper",
-      "description": "The steps of a form in several parts as done, current and upcoming, with done steps to go back to, and a step count and a progress bar on a phone",
+      "description": "The steps of a form in several parts as done, current and upcoming, with done steps to go back to, a step count and progress bar, and optional percent",
       "dependencies": [
         "lucide-react@^1.51.0"
       ],
@@ -1986,7 +1986,7 @@
       "name": "form-logic",
       "type": "registry:lib",
       "title": "Form logic",
-      "description": "Structural FormDefinition types, expression evaluation, language-map text lookup, repeat-group helpers and whole-form validation",
+      "description": "Structural FormDefinition types, expression evaluation, language-map text lookup, repeat-group helpers, receipt part selection, progress calculation and whole-form validation",
       "files": [
         {
           "path": "src/lib/form-expression.ts",
@@ -1997,13 +1997,13 @@
           "type": "registry:lib"
         }
       ],
-      "docs": "Use textFor, resolveForm, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition."
+      "docs": "Use textFor, resolveForm, formProgress, receiptParts, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition."
     },
     {
       "name": "form-renderer",
       "type": "registry:component",
       "title": "Form renderer",
-      "description": "FormRenderer and FormFieldItem, which render a structured FormDefinition from app-kit components with typed values, repeat groups, multi-page navigation and linked error summaries",
+      "description": "FormRenderer, FormReceipt and FormFieldItem, which render a structured FormDefinition from app-kit components with typed values, repeat groups, multi-page progress, submitting and server-error states, linked error summaries and confirmation receipts",
       "registryDependencies": [
         "form-logic",
         "utils",
@@ -2034,7 +2034,7 @@
           "type": "registry:component"
         }
       ],
-      "docs": "Pass a FormDefinition, controlled values and onChange to FormRenderer; pass language and messages for localized chrome."
+      "docs": "Pass a FormDefinition, controlled values, onChange, optional submitting and serverErrors to FormRenderer; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit."
     }
   ]
 }

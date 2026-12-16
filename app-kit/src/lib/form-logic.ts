@@ -87,9 +87,35 @@ export const MAX_OPTIONS_PER_ITEM = 200;
 export const MAX_FORM_TEXT_LENGTH = 4_000;
 /** Most bytes of one option value, as Core checks at save. */
 export const MAX_OPTION_VALUE_BYTES = 128;
+/** Most receipt parts one definition holds, as Core checks at save. */
+export const MAX_RECEIPT_PARTS = 20;
+/** Most link context fields one definition declares, as Core checks at save. */
+export const MAX_CONTEXT_FIELDS = 20;
+/** Most characters of one link context field value, as Core checks on submit. */
+export const MAX_CONTEXT_VALUE_LENGTH = 200;
 /** Most problems returned by checkDefinition. */
 export const MAX_DRAFT_PROBLEMS = 100;
 const INTEGER_LITERAL_PATTERN = /^-?\d+$/;
+const FORM_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
+const RESERVED_CONTEXT_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'lang',
+  'embed',
+  'theme',
+  't',
+]);
+
+/** Whether a context field key is reserved for OAIZ form link parameters. */
+export function isReservedContextFieldKey(key: string): boolean {
+  return RESERVED_CONTEXT_FIELD_KEYS.has(key);
+}
+
+function isValidFormKey(key: string): boolean {
+  return (
+    key.length > 0 &&
+    utf8ByteLength(key) <= MAX_FIELD_KEY_BYTES &&
+    FORM_KEY_PATTERN.test(key)
+  );
+}
 
 export type FormText = Record<string, string>;
 
@@ -176,11 +202,28 @@ export interface FormPage {
   items: FormItem[];
 }
 
+export interface FormReceiptPart {
+  key: string;
+  visibleWhen?: unknown;
+  text: FormText;
+}
+
+export interface FormReceiptDefinition {
+  title?: FormText;
+  parts: FormReceiptPart[];
+}
+
+export interface FormContextField {
+  key: string;
+}
+
 export interface FormDefinition {
   schema: number;
   defaultLanguage: string;
   languages: string[];
   pages: FormPage[];
+  receipt?: FormReceiptDefinition;
+  contextFields?: FormContextField[];
 }
 
 export type FormRepeatInstance = Record<string, unknown>;
@@ -706,7 +749,9 @@ export function validateItem(
 
   switch (item.type) {
     case 'text': {
-      if (typeof value !== 'string') return { code: 'invalid_type' };
+      if (typeof value !== 'string' || value.includes('\0')) {
+        return { code: 'invalid_type' };
+      }
       if (!item.multiline && item.default === value && /[\r\n]/.test(value)) {
         return { code: 'invalid_type' };
       }
@@ -1102,6 +1147,10 @@ function itemCalculatedSourceId(itemKey: string): string {
   return `item:${itemKey}:calculated`;
 }
 
+function receiptPartVisibleSourceId(partKey: string): string {
+  return `receipt:${partKey}:visible`;
+}
+
 function tryParseOptionalExpr(raw: unknown): Expr | null {
   if (raw === undefined || raw === null) return null;
   try {
@@ -1384,7 +1433,7 @@ function parseResolveLeafValue(
 ): { envVal: EvalValue; storedVal: unknown; ok: boolean } {
   switch (item.type) {
     case 'text':
-      if (typeof raw !== 'string') {
+      if (typeof raw !== 'string' || raw.includes('\0')) {
         return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
       }
       return { envVal: textValue(raw), storedVal: raw, ok: true };
@@ -1877,6 +1926,14 @@ function resolveFormInternal(
     repeatStoredRecords: cloneRecordArrayMap(repeatStoredRecords),
   };
 
+  const orderedVisiblePages: Record<string, boolean> = {};
+  for (const page of definition.pages) {
+    const pageVis = ownEntry(visiblePages, page.key);
+    if (pageVis !== undefined) {
+      setOwnEntry(orderedVisiblePages, page.key, pageVis);
+    }
+  }
+
   const visibleKeys: string[] = [];
   const requiredKeys: string[] = [];
   for (const id of graph.declOrder) {
@@ -1892,7 +1949,7 @@ function resolveFormInternal(
   }
 
   const resolution: FormResolution = {
-    visiblePages,
+    visiblePages: orderedVisiblePages,
     visible,
     required,
     visibleKeys,
@@ -1919,6 +1976,194 @@ export function resolveForm(
   options?: ResolveFormOptions,
 ): FormResolution {
   return resolveFormInternal(definition, values, options).resolution;
+}
+
+export interface FormProgress {
+  step: number;
+  total: number;
+  percent: number;
+}
+
+export interface FormProgressOptions {
+  complete?: boolean;
+}
+
+/**
+ * Compute 1-based step, visible page count, and floored completion percentage
+ * over the currently visible pages. Reaches 100 % only when `options.complete`
+ * is true.
+ */
+export function formProgress(
+  resolution: Pick<FormResolution, 'visiblePages'>,
+  pageKey: string,
+  options?: FormProgressOptions,
+): FormProgress {
+  const visiblePageKeys: string[] = [];
+  for (const key of Object.keys(resolution.visiblePages)) {
+    if (ownEntry(resolution.visiblePages, key) === true) {
+      visiblePageKeys.push(key);
+    }
+  }
+  const total = visiblePageKeys.length;
+  if (total === 0) {
+    return { step: 0, total: 0, percent: options?.complete ? 100 : 0 };
+  }
+  if (options?.complete) {
+    return { step: total, total, percent: 100 };
+  }
+  const index = visiblePageKeys.indexOf(pageKey);
+  const step = (index >= 0 ? index : 0) + 1;
+  return {
+    step,
+    total,
+    percent: Math.min(99, Math.floor((100 * step) / total)),
+  };
+}
+
+export interface ReceiptPartsOptions {
+  budget?: ExpressionBudget;
+}
+
+function recordReceiptTextMaxLength(
+  dst: Record<string, number>,
+  item: FormItem,
+): void {
+  if (
+    item.type !== 'text' ||
+    item.key === '' ||
+    item.max === undefined ||
+    item.max === null
+  ) {
+    return;
+  }
+  const maxVal = parseStrictInteger(item.max);
+  if (maxVal !== null && maxVal >= 0) {
+    setOwnEntry(dst, item.key, Math.min(maxVal, MAX_MATCH_INPUT_RUNES));
+  }
+}
+
+function parseStoredCalculatedForReceipt(
+  item: FormItem,
+  raw: unknown,
+): EvalValue {
+  if (item.dataType === 'integer') {
+    const n = parseStrictInteger(raw);
+    if (n !== null) {
+      return decimalValue(normalizeDecimal({ coeff: BigInt(n), exp: 0 }));
+    }
+    return EMPTY_VALUE;
+  }
+  if (item.dataType === 'decimal') {
+    const d = parseDecimal(raw);
+    if (d) return decimalValue(d);
+    return EMPTY_VALUE;
+  }
+  return EMPTY_VALUE;
+}
+
+function buildReceiptEnv(
+  definition: FormDefinition,
+  stored: Readonly<FormValues>,
+): EvalEnv {
+  const answers: Record<string, EvalValue> = {};
+  const repeats: Record<string, Record<string, EvalValue>[]> = {};
+  const textMaxLengths: Record<string, number> = {};
+
+  const visit = (items: readonly FormItem[]): void => {
+    for (const item of items) {
+      if (item.type === 'group') {
+        if (!item.repeat) {
+          visit(item.items ?? []);
+          continue;
+        }
+        if (item.key === '') continue;
+        const leaves = collectLeafItems(item.items ?? []);
+        for (const leaf of leaves) {
+          recordReceiptTextMaxLength(textMaxLengths, leaf);
+        }
+        const rawGroup = ownEntry(stored, item.key);
+        if (!Array.isArray(rawGroup) || rawGroup.length === 0) continue;
+        const envInsts: Record<string, EvalValue>[] = [];
+        let valid = true;
+        for (const elem of rawGroup) {
+          if (elem === null || typeof elem !== 'object' || Array.isArray(elem)) {
+            valid = false;
+            break;
+          }
+          const rec = elem as Record<string, unknown>;
+          const inst: Record<string, EvalValue> = {};
+          for (const leaf of leaves) {
+            const rawVal = ownEntry(rec, leaf.key);
+            if (rawVal === undefined || rawVal === null) continue;
+            const parsed = parseResolveLeafValue(leaf, rawVal);
+            if (parsed.ok) {
+              setOwnEntry(inst, leaf.key, parsed.envVal);
+            }
+          }
+          envInsts.push(inst);
+        }
+        if (valid) {
+          setOwnEntry(repeats, item.key, envInsts);
+        }
+        continue;
+      }
+
+      if (item.key === '') continue;
+      recordReceiptTextMaxLength(textMaxLengths, item);
+
+      const rawVal = ownEntry(stored, item.key);
+      if (rawVal === undefined || rawVal === null) {
+        setOwnEntry(answers, item.key, EMPTY_VALUE);
+        continue;
+      }
+      if (item.type === 'calculated') {
+        setOwnEntry(
+          answers,
+          item.key,
+          parseStoredCalculatedForReceipt(item, rawVal),
+        );
+        continue;
+      }
+      const parsed = parseResolveLeafValue(item, rawVal);
+      setOwnEntry(answers, item.key, parsed.ok ? parsed.envVal : EMPTY_VALUE);
+    }
+  };
+
+  for (const page of definition.pages) {
+    visit(page.items);
+  }
+  return { answers, repeats, textMaxLengths };
+}
+
+/**
+ * Evaluate `definition.receipt` parts against `resolution.stored` (where
+ * hidden items are absent and therefore read as empty) and return matching
+ * receipt parts in definition order.
+ */
+export function receiptParts(
+  definition: FormDefinition,
+  resolution: FormResolution,
+  options?: ReceiptPartsOptions,
+): FormReceiptPart[] {
+  const parts = definition.receipt?.parts;
+  if (!parts || parts.length === 0) return [];
+
+  const budget = options?.budget ?? new ExpressionBudget(MAX_EXPRESSION_WORK);
+  const env = buildReceiptEnv(definition, resolution.stored);
+  const matched: FormReceiptPart[] = [];
+
+  for (const part of parts) {
+    if (part.visibleWhen === undefined || part.visibleWhen === null) {
+      matched.push(part);
+      continue;
+    }
+    const parsed = parseExpression(part.visibleWhen);
+    const val = evaluate(parsed, env, budget);
+    if (val.kind === 'boolean' && val.value) {
+      matched.push(part);
+    }
+  }
+  return matched;
 }
 
 // Whole-form answer validation (single owner of `required`)
@@ -2628,6 +2873,11 @@ export function worstCaseWork(definition: FormDefinition): number {
     walkItems(page.items, 1);
   }
 
+  for (const part of definition.receipt?.parts ?? []) {
+    if (total >= WORST_CASE_WORK_CAP) return WORST_CASE_WORK_CAP;
+    addSite(part.visibleWhen, 1);
+  }
+
   return total;
 }
 
@@ -2857,6 +3107,43 @@ function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
     seenPages.add(page.key);
     if (!checkExprCap(page.visibleWhen)) return false;
     if (!walk(page.items, false, 1)) return false;
+  }
+
+  if (definition.receipt !== undefined) {
+    if (!validText(definition.receipt.title)) return false;
+    if (
+      !Array.isArray(definition.receipt.parts) ||
+      definition.receipt.parts.length > MAX_RECEIPT_PARTS
+    ) {
+      return false;
+    }
+    const seenReceiptParts = new Set<string>();
+    for (const part of definition.receipt.parts) {
+      if (!validKey(part.key) || seenReceiptParts.has(part.key)) return false;
+      seenReceiptParts.add(part.key);
+      if (!validText(part.text, true)) return false;
+      if (!checkExprCap(part.visibleWhen)) return false;
+    }
+  }
+
+  if (definition.contextFields !== undefined) {
+    if (
+      !Array.isArray(definition.contextFields) ||
+      definition.contextFields.length > MAX_CONTEXT_FIELDS
+    ) {
+      return false;
+    }
+    const seenContextFields = new Set<string>();
+    for (const field of definition.contextFields) {
+      if (
+        !validKey(field.key) ||
+        isReservedContextFieldKey(field.key) ||
+        seenContextFields.has(field.key)
+      ) {
+        return false;
+      }
+      seenContextFields.add(field.key);
+    }
   }
 
   return true;
@@ -3116,6 +3403,144 @@ export function checkDefinition(
       }
     }
     walkItems(page.items, pageIndex, page.key, pNode, '');
+  }
+
+  if (problems.length >= MAX_DRAFT_PROBLEMS) return problems;
+
+  const declaredLanguages = new Set(definition.languages);
+  const checkOptionalTextMap = (
+    text: FormText | undefined,
+    location: string,
+    label: string,
+  ): void => {
+    if (!text) return;
+    for (const [lang, value] of Object.entries(text)) {
+      if (!declaredLanguages.has(lang)) {
+        if (
+          !addProblem({
+            code: 'definition_invalid',
+            reason: `${label} uses undeclared language "${lang}"`,
+            location,
+          })
+        ) {
+          return;
+        }
+      }
+      if (runeCount(value) > MAX_FORM_TEXT_LENGTH) {
+        if (
+          !addProblem({
+            code: 'definition_invalid',
+            reason: `${label} exceeds ${MAX_FORM_TEXT_LENGTH} characters`,
+            location,
+          })
+        ) {
+          return;
+        }
+      }
+    }
+  };
+
+  if (definition.receipt !== undefined) {
+    checkOptionalTextMap(
+      definition.receipt.title,
+      'receipt:title',
+      'receipt.title',
+    );
+    const parts = definition.receipt.parts ?? [];
+    if (parts.length > MAX_RECEIPT_PARTS) {
+      addProblem({
+        code: 'definition_invalid',
+        reason: `receipt exceeds ${MAX_RECEIPT_PARTS} parts`,
+        location: 'receipt',
+      });
+    }
+    const seenPartKeys = new Set<string>();
+    for (let i = 0; i < parts.length; i++) {
+      if (problems.length >= MAX_DRAFT_PROBLEMS) break;
+      const part = parts[i]!;
+      const partLoc = part.key ? `receipt:${part.key}` : `receipt:${i}`;
+      if (!isValidFormKey(part.key)) {
+        if (
+          !addProblem({
+            code: 'definition_invalid',
+            reason: `receipt.parts[${i}].key "${part.key}" is invalid`,
+            location: `${partLoc}:key`,
+          })
+        ) {
+          break;
+        }
+      } else if (seenPartKeys.has(part.key)) {
+        if (
+          !addProblem({
+            code: 'definition_invalid',
+            reason: `receipt.parts[${i}].key "${part.key}" duplicates an earlier receipt part key`,
+            location: `${partLoc}:key`,
+          })
+        ) {
+          break;
+        }
+      } else {
+        seenPartKeys.add(part.key);
+      }
+
+      checkOptionalTextMap(
+        part.text,
+        `${partLoc}:text`,
+        `receipt.parts[${i}].text`,
+      );
+      if (problems.length >= MAX_DRAFT_PROBLEMS) break;
+
+      if (part.visibleWhen !== undefined && part.visibleWhen !== null) {
+        checkExprAt(
+          part.visibleWhen,
+          { pageIndex: definition.pages.length, expected: 'boolean' },
+          receiptPartVisibleSourceId(part.key),
+          '',
+          '',
+          '',
+        );
+      }
+    }
+  }
+
+  if (
+    definition.contextFields !== undefined &&
+    problems.length < MAX_DRAFT_PROBLEMS
+  ) {
+    if (definition.contextFields.length > MAX_CONTEXT_FIELDS) {
+      addProblem({
+        code: 'definition_invalid',
+        reason: `definition exceeds ${MAX_CONTEXT_FIELDS} context fields`,
+        location: 'contextFields',
+      });
+    }
+    const seenContextKeys = new Set<string>();
+    for (let i = 0; i < definition.contextFields.length; i++) {
+      if (problems.length >= MAX_DRAFT_PROBLEMS) break;
+      const field = definition.contextFields[i]!;
+      const loc = `contextFields:${i}`;
+      if (!isValidFormKey(field.key)) {
+        addProblem({
+          code: 'definition_invalid',
+          reason: `contextFields[${i}].key "${field.key}" is invalid`,
+          location: loc,
+        });
+      } else if (isReservedContextFieldKey(field.key)) {
+        addProblem({
+          code: 'definition_invalid',
+          reason: `contextFields[${i}].key "${field.key}" is reserved`,
+          location: loc,
+        });
+      } else if (seenContextKeys.has(field.key)) {
+        addProblem({
+          code: 'definition_invalid',
+          reason: `contextFields[${i}].key "${field.key}" duplicates an earlier context field key`,
+          location: loc,
+        });
+      } else {
+        seenContextKeys.add(field.key);
+      }
+    }
   }
 
   if (problems.length >= MAX_DRAFT_PROBLEMS) return problems;

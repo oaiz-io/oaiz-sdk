@@ -21,6 +21,8 @@ export type StepperProps = {
   className?: string;
   /** True only after the final step has been submitted successfully. */
   complete?: boolean;
+  /** Optional completion percentage (0–100) shown alongside the progress bar across viewports. */
+  percent?: number;
   messages?: {
     position?: (step: number, total: number) => string;
     done?: string;
@@ -30,7 +32,8 @@ export type StepperProps = {
 
 /**
  * The steps of a form in several parts: done, current and upcoming, as an ordered list with
- * `aria-current="step"`. A phone stacks the steps below a progress summary.
+ * `aria-current="step"`. A phone stacks the steps below a progress summary; supplying `percent`
+ * shows the progress summary and percentage bar on desktop as well.
  */
 export function Stepper({
   steps,
@@ -39,6 +42,7 @@ export function Stepper({
   label = 'Steps',
   className,
   complete = false,
+  percent,
   messages,
 }: StepperProps) {
   const at = Math.max(
@@ -51,27 +55,58 @@ export function Stepper({
     `Step ${at + 1} of ${steps.length}`;
   if (steps.length === 0) return null;
 
+  const hasPercent = percent !== undefined && Number.isFinite(percent);
+  const clampedPercent = hasPercent
+    ? complete
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(percent)))
+    : undefined;
+  const progressValue =
+    clampedPercent !== undefined
+      ? clampedPercent
+      : complete
+        ? 100
+        : (at / steps.length) * 100;
+  const progressLabel = complete
+    ? (messages?.completed ?? 'Completed')
+    : clampedPercent !== undefined
+      ? `${position} (${clampedPercent} %)`
+      : position;
+
   return (
     <nav aria-label={label} className={cn('min-w-0 space-y-inline', className)}>
-      <div className="flex flex-col gap-inline mobile:hidden">
-        <Text size="sm" variant="muted">
-          {complete ? (messages?.completed ?? 'Completed') : position}
-          {currentStep && (
-            <>
-              {' · '}
-              <Text as="span" size="sm" weight="medium">
-                {currentStep.label}
-              </Text>
-            </>
+      <div
+        className={cn(
+          'flex flex-col gap-inline',
+          !hasPercent && 'mobile:hidden',
+        )}
+      >
+        <div
+          role={hasPercent ? 'status' : undefined}
+          className="flex flex-wrap items-baseline justify-between gap-inline"
+        >
+          <Text size="sm" variant="muted">
+            {complete ? (messages?.completed ?? 'Completed') : position}
+            {currentStep && (
+              <>
+                {' · '}
+                <Text as="span" size="sm" weight="medium">
+                  {currentStep.label}
+                </Text>
+              </>
+            )}
+          </Text>
+          {clampedPercent !== undefined && (
+            <Text size="sm" variant="muted" className="tabular-nums">
+              {clampedPercent} %
+            </Text>
           )}
-        </Text>
+        </div>
         <Progress
-          value={complete ? 100 : (at / steps.length) * 100}
+          value={progressValue}
           aria-label={label}
-          getValueLabel={() =>
-            complete ? (messages?.completed ?? 'Completed') : position
-          }
-          className="h-1"
+          getValueLabel={() => progressLabel}
+          className={hasPercent ? undefined : 'h-1'}
         />
       </div>
       <ol className="flex flex-col gap-inline mobile:flex-row mobile:flex-wrap mobile:items-center">
