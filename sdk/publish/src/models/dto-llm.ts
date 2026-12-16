@@ -55,6 +55,7 @@ export const DtoLLM = {
   OpenrouterDeepseekV4Flash: "openrouter/deepseek-v4-flash",
   OpenrouterDeepseekV4Pro: "openrouter/deepseek-v4-pro",
   OpenrouterDeepseekV41Flash1017: "openrouter/deepseek-v4.1-flash-1017",
+  OpenrouterDeepseekV41Flash1214: "openrouter/deepseek-v4.1-flash-1214",
   OpenrouterGlm5: "openrouter/glm-5",
   OpenrouterGlm52: "openrouter/glm-5.2",
   OpenrouterGlm53: "openrouter/glm-5.3",
