@@ -30,6 +30,7 @@ export const DtoActionType = {
   Klang: "klang",
   Linear: "linear",
   Linkedin: "linkedin",
+  LinkedinPages: "linkedin-pages",
   LlmCall: "llm-call",
   Mailgun: "mailgun",
   MicrosoftCalendar: "microsoft-calendar",
