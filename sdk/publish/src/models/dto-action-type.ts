@@ -45,6 +45,7 @@ export const DtoActionType = {
   Pleo: "pleo",
   Posthog: "posthog",
   QueryDatabase: "query-database",
+  Rule: "rule",
   Schedule: "schedule",
   Sentry: "sentry",
   Slack: "slack",
