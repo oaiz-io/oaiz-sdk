@@ -63,7 +63,6 @@ export function decodeRowsRequest(operation: RowsOperation, body: string): RowsR
   }
 }
 
-// ---------------------------------------------------------------------------
 // Decoding. The OAIZ server decodes with Go's encoding/json, numbers kept, unknown fields refused, then
 // checks the `binding:"required"` fields. Go matches a key to a field ignoring case when no field
 // has the exact name, null leaves a scalar unchanged and clears a pointer, slice or map, and the
@@ -449,7 +448,6 @@ function requireFields(type: string, checks: [string, boolean][]): void {
     throw new RowsRefusal(400, "validation-error", "Validation failed", errors);
 }
 
-// ---------------------------------------------------------------------------
 // Mapping onto reads and writes.
 
 const rowOperators: readonly TableOperator[] = [

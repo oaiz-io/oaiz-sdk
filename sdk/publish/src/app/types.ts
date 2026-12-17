@@ -154,7 +154,6 @@ export type OrderColumn<Database extends GenericDatabase, Name extends string> =
 
 type Prettify<T> = { [K in keyof T]: T[K] } & {};
 
-// ---------------------------------------------------------------------------
 // Select string parser. It reads the grammar the OAIZ server reads after the client
 // removes whitespace outside double quotes.
 
@@ -367,7 +366,6 @@ type ParseSelect<S extends string> = S extends ""
       : Parsed
     : never;
 
-// ---------------------------------------------------------------------------
 // Relationships, matched by the rules the OAIZ server applies to an embed.
 
 type Relationship = {
@@ -468,7 +466,6 @@ type ResolveRelationship<
     : never
   : never;
 
-// ---------------------------------------------------------------------------
 // Evaluation of a parsed select against the Database type.
 
 type Selection = { row: object; filters: object };
