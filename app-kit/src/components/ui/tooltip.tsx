@@ -18,7 +18,10 @@ const TooltipTrigger = React.forwardRef<
     onFocus={(event) => {
       onFocus?.(event);
       // Radix skips its open handler when the composed handler prevents the event.
-      if (event.currentTarget.hasAttribute('data-pointer-close-focus')) {
+      if (
+        event.currentTarget.hasAttribute('data-pointer-close-focus') ||
+        event.currentTarget.hasAttribute('data-dialog-close-focus')
+      ) {
         event.preventDefault();
       }
     }}

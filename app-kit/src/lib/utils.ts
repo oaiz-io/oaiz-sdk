@@ -35,6 +35,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', markPointerModality, true);
   window.addEventListener('mousedown', markPointerModality, true);
   window.addEventListener('keydown', markKeyboardModality, true);
+  document.addEventListener('focusin', recordFocusOriginTarget, true);
 }
 
 interface PointerFocusHandlers<T extends HTMLElement> {
@@ -218,8 +219,97 @@ export function usePointerCloseFocus<
   };
 }
 
-function captureDialogOrigin(dialog: EventTarget | null) {
-  let opener = document.activeElement;
+const MENU_CONTAINER_SELECTOR = '[role="menu"], [role="listbox"]';
+const DIALOG_CONTAINER_SELECTOR =
+  '[role="dialog"], [role="alertdialog"], dialog';
+const FOCUS_SCOPE_SELECTOR =
+  'main, [role="main"], [role="dialog"], [role="alertdialog"], dialog';
+const MENU_FOCUS_FALLBACK_WINDOW_MS = 1_000;
+
+let lastNonMenuFocusTarget: HTMLElement | null = null;
+let lastMenuInteractionAt = 0;
+
+function findMenuOwner(menu: HTMLElement): HTMLElement | null {
+  if (menu.id) {
+    const controlledBy = document.querySelectorAll<HTMLElement>(
+      `[aria-controls="${CSS.escape(menu.id)}"]`,
+    );
+    for (const candidate of controlledBy) {
+      if (!menu.contains(candidate)) return candidate;
+    }
+  }
+  const labelledBy = menu.getAttribute('aria-labelledby');
+  if (labelledBy) {
+    for (const id of labelledBy.trim().split(/\s+/)) {
+      if (!id) continue;
+      const label = document.getElementById(id);
+      if (label instanceof HTMLElement && !menu.contains(label)) {
+        return label;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Walks up enclosing menu/listbox popovers via `aria-controls` /
+ * `aria-labelledby` so a dialog opened from an ephemeral menu item captures the
+ * persistent trigger that opened the menu rather than an item about to unmount.
+ */
+function resolveNonMenuOpener(start: Element | null): HTMLElement | null {
+  let current: Element | null = start;
+  const seen = new Set<Element>();
+  while (current instanceof HTMLElement && !seen.has(current)) {
+    seen.add(current);
+    const menu = current.closest<HTMLElement>(MENU_CONTAINER_SELECTOR);
+    if (!menu) return current;
+    if (menu !== current && seen.has(menu)) break;
+    seen.add(menu);
+    const owner = findMenuOwner(menu);
+    if (!owner) {
+      return lastNonMenuFocusTarget?.isConnected
+        ? lastNonMenuFocusTarget
+        : null;
+    }
+    current = owner;
+  }
+  return lastNonMenuFocusTarget?.isConnected ? lastNonMenuFocusTarget : null;
+}
+
+function recordFocusOriginTarget(event: FocusEvent) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target === document.body) return;
+  const menu = target.closest<HTMLElement>(MENU_CONTAINER_SELECTOR);
+  if (menu || target.matches(SELECTABLE_ITEM_SELECTOR)) {
+    lastMenuInteractionAt = Date.now();
+    if (menu) {
+      const owner = resolveNonMenuOpener(menu);
+      if (
+        owner &&
+        owner.isConnected &&
+        !owner.closest(MENU_CONTAINER_SELECTOR)
+      ) {
+        lastNonMenuFocusTarget = owner;
+      }
+    }
+    return;
+  }
+  if (target.matches(DIALOG_CONTAINER_SELECTOR)) return;
+  lastNonMenuFocusTarget = target;
+  lastMenuInteractionAt = 0;
+}
+
+export interface DialogFocusOrigin {
+  opener: HTMLElement;
+  position: Range;
+  scope: HTMLElement;
+  url: string;
+}
+
+export function captureDialogOrigin(
+  dialog: EventTarget | null,
+): DialogFocusOrigin | null {
+  let opener: Element | null = document.activeElement;
   // Safari can leave focus on the body when a tap opens a dialog.
   if (opener === document.body && dialog instanceof HTMLElement && dialog.id) {
     const triggers = document.querySelectorAll(
@@ -227,12 +317,29 @@ function captureDialogOrigin(dialog: EventTarget | null) {
     );
     if (triggers.length === 1) opener = triggers[0];
   }
+  // Controlled dialogs opened from a menu item can mount after the menu
+  // portal has unmounted and dropped focus back onto the document body.
+  if (
+    opener === document.body &&
+    lastMenuInteractionAt > 0 &&
+    Date.now() - lastMenuInteractionAt < MENU_FOCUS_FALLBACK_WINDOW_MS &&
+    lastNonMenuFocusTarget?.isConnected &&
+    (!(dialog instanceof HTMLElement) ||
+      !dialog.contains(lastNonMenuFocusTarget))
+  ) {
+    opener = lastNonMenuFocusTarget;
+  }
+  if (
+    opener instanceof HTMLElement &&
+    (opener.closest(MENU_CONTAINER_SELECTOR) ||
+      opener.matches(SELECTABLE_ITEM_SELECTOR))
+  ) {
+    opener = resolveNonMenuOpener(opener);
+  }
   if (!(opener instanceof HTMLElement) || opener === document.body) return null;
 
   const scope =
-    opener.closest<HTMLElement>(
-      'main, [role="main"], [role="dialog"], [role="alertdialog"], dialog',
-    ) ?? opener.parentElement;
+    opener.closest<HTMLElement>(FOCUS_SCOPE_SELECTOR) ?? opener.parentElement;
   if (!scope) return null;
 
   // A live range keeps the opener's position even if its entire row is removed.
@@ -242,16 +349,18 @@ function captureDialogOrigin(dialog: EventTarget | null) {
   return { opener, position, scope, url: document.URL };
 }
 
-function restoreDialogFocus(
-  origin: NonNullable<ReturnType<typeof captureDialogOrigin>>,
-) {
+export function restoreDialogFocus(
+  origin: DialogFocusOrigin,
+  options?: { allowNonBodyActive?: boolean },
+): boolean {
   const { opener, position, scope, url } = origin;
   if (
-    document.activeElement !== document.body ||
+    (!options?.allowNonBodyActive &&
+      document.activeElement !== document.body) ||
     document.URL !== url ||
     !scope.isConnected
   )
-    return;
+    return false;
 
   function focus(control: HTMLElement) {
     if (
@@ -260,11 +369,22 @@ function restoreDialogFocus(
       )
     )
       return false;
-    control.focus();
-    return document.activeElement !== document.body;
+    const previousActive = document.activeElement;
+    control.dataset.dialogCloseFocus = '';
+    try {
+      control.focus();
+    } finally {
+      delete control.dataset.dialogCloseFocus;
+    }
+    return (
+      document.activeElement === control ||
+      control.contains(document.activeElement) ||
+      (previousActive === document.body &&
+        document.activeElement !== document.body)
+    );
   }
 
-  if (scope.contains(opener) && focus(opener)) return;
+  if (scope.contains(opener) && focus(opener)) return true;
   const controls = scope.querySelectorAll<HTMLElement>(
     'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
   );
@@ -272,16 +392,17 @@ function restoreDialogFocus(
   for (const control of controls) {
     if (control.tabIndex < 0 || control.matches(':disabled')) continue;
     if (position.comparePoint(control, 0) < 0) earlier.push(control);
-    else if (focus(control)) return;
+    else if (focus(control)) return true;
   }
-  if (!earlier.reverse().some(focus)) focus(scope);
+  if (earlier.reverse().some(focus)) return true;
+  return focus(scope);
 }
 
 export function useDialogAutoFocus(
   onOpenAutoFocus?: (event: Event) => void,
   onCloseAutoFocus?: (event: Event) => void,
 ) {
-  const originRef = React.useRef<ReturnType<typeof captureDialogOrigin>>(null);
+  const originRef = React.useRef<DialogFocusOrigin | null>(null);
   return {
     onOpenAutoFocus: (event: Event) => {
       originRef.current = captureDialogOrigin(event.target);
