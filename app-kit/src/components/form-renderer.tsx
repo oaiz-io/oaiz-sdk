@@ -39,6 +39,7 @@ import {
   type FormPage,
   type FormResolution,
   type FormText,
+  type FormValidationCode,
   type FormValidationError,
   type FormValidationMessages,
   type FormValues,
@@ -272,6 +273,12 @@ export interface FormRendererHandle {
   submit: () => void;
 }
 
+/** Key and error code for one failed validation check, without any answer value. */
+export interface FormValidationFailure {
+  key: string;
+  code: FormValidationCode;
+}
+
 export interface FormRendererProps {
   ref?: Ref<FormRendererHandle>;
   definition: FormDefinition;
@@ -284,6 +291,7 @@ export interface FormRendererProps {
   submitting?: boolean;
   serverErrors?: readonly FormFieldError[];
   onComplete?: (values: FormValues) => void;
+  onValidationFailed?: (failures: readonly FormValidationFailure[]) => void;
   onPageChange?: (pageIndex: number) => void;
   onStateChange?: (state: FormRendererState) => void;
   className?: string;
@@ -666,6 +674,20 @@ function mergeErrorMaps(
   return merged;
 }
 
+function toUniqueValidationFailures(
+  fieldErrors: readonly FormFieldError[],
+): FormValidationFailure[] {
+  const seen = new Set<string>();
+  const failures: FormValidationFailure[] = [];
+  for (const error of fieldErrors) {
+    const dedupeKey = `${error.key}\0${error.code}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    failures.push({ key: error.key, code: error.code });
+  }
+  return failures;
+}
+
 /**
  * Renders a form definition from app-kit components with typed answer values,
  * expression-driven visibility, required markers, calculated values,
@@ -683,6 +705,7 @@ export function FormRenderer({
   submitting = false,
   serverErrors,
   onComplete,
+  onValidationFailed,
   onPageChange,
   onStateChange,
   className,
@@ -1266,12 +1289,16 @@ export function FormRenderer({
     if (controlsDisabled || !currentPage) return;
 
     if (!isLastPage) {
-      const found = validateCurrentPage(values);
-      if (found === null) return;
+      const fieldErrors = validateForRenderer(values, {
+        pageKey: currentPage.key,
+      });
+      if (fieldErrors === null) return;
+      const found = fieldErrorsToMap(definition, fieldErrors);
       setErrors(found);
-      if (Object.keys(found).length > 0) {
+      if (fieldErrors.length > 0) {
         setValidatedDefinition(null);
         setErrorAttempt((count) => count + 1);
+        onValidationFailed?.(toUniqueValidationFailures(fieldErrors));
         return;
       }
       goToPage(pageIndex + 1);
@@ -1313,6 +1340,7 @@ export function FormRenderer({
         }
       }
       setErrorAttempt((count) => count + 1);
+      onValidationFailed?.(toUniqueValidationFailures(fieldErrors));
       return;
     }
 
@@ -1598,12 +1626,17 @@ function formatReceiptInstant(
   return { formatted, dateTime: date.toISOString() };
 }
 
-function formatReceiptLeafValue(
+/**
+ * Writes one stored answer value of a leaf item as the receipt shows it:
+ * option labels, Yes or No, a formatted instant, and calculated decimals at
+ * their configured places. Callers skip empty values themselves.
+ */
+export function formatFormAnswerValue(
   item: FormItem,
   raw: unknown,
   language: string,
   defaultLanguage: string,
-  messages: FormRendererMessages,
+  messages: Pick<FormRendererMessages, 'yes' | 'no'>,
   timeZone: string,
 ): string {
   switch (item.type) {
@@ -1699,7 +1732,7 @@ function buildReceiptAnswerRows(
             rows.push({
               key: `${item.key}-${idx}-${leaf.key}`,
               label: `${instanceLabel} — ${leafLabel}`,
-              value: formatReceiptLeafValue(
+              value: formatFormAnswerValue(
                 leaf,
                 rawVal,
                 language,
@@ -1720,7 +1753,7 @@ function buildReceiptAnswerRows(
       rows.push({
         key: item.key,
         label: itemLabel,
-        value: formatReceiptLeafValue(
+        value: formatFormAnswerValue(
           item,
           rawVal,
           language,

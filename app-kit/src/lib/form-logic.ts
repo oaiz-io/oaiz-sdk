@@ -263,30 +263,34 @@ function deleteOwnEntry(record: Record<string, unknown>, key: string): void {
   }
 }
 
-export type FormValidationCode =
-  | 'required'
-  | 'invalid_type'
-  | 'min_length'
-  | 'max_length'
-  | 'min_value'
-  | 'max_value'
-  | 'invalid_integer'
-  | 'invalid_decimal'
-  | 'invalid_date'
-  | 'invalid_time'
-  | 'invalid_datetime'
-  | 'invalid_option'
-  | 'duplicate_option'
-  | 'min_selections'
-  | 'max_selections'
-  | 'scale_range'
-  | 'scale_step'
-  | 'min_instances'
-  | 'max_instances'
-  | 'invalid_instance'
-  | 'invalid_format'
-  | 'pattern_mismatch'
-  | 'rule_failed';
+/** Every code a field validation failure can carry. */
+export const FORM_VALIDATION_CODES = [
+  'required',
+  'invalid_type',
+  'min_length',
+  'max_length',
+  'min_value',
+  'max_value',
+  'invalid_integer',
+  'invalid_decimal',
+  'invalid_date',
+  'invalid_time',
+  'invalid_datetime',
+  'invalid_option',
+  'duplicate_option',
+  'min_selections',
+  'max_selections',
+  'scale_range',
+  'scale_step',
+  'min_instances',
+  'max_instances',
+  'invalid_instance',
+  'invalid_format',
+  'pattern_mismatch',
+  'rule_failed',
+] as const;
+
+export type FormValidationCode = (typeof FORM_VALIDATION_CODES)[number];
 
 // The code selects the author's message. The reason refines the default hint.
 type NumberReason =

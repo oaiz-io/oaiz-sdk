@@ -1997,7 +1997,7 @@
           "type": "registry:lib"
         }
       ],
-      "docs": "Use textFor, resolveForm, formProgress, receiptParts, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition."
+      "docs": "Use textFor, resolveForm, formProgress, receiptParts, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition. FORM_VALIDATION_CODES lists every FormValidationCode."
     },
     {
       "name": "form-renderer",
@@ -2034,7 +2034,7 @@
           "type": "registry:component"
         }
       ],
-      "docs": "Pass a FormDefinition, controlled values, onChange, optional submitting and serverErrors to FormRenderer; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit."
+      "docs": "Pass a FormDefinition, controlled values, onChange, and optional submitting, serverErrors and onValidationFailed to FormRenderer; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
     }
   ]
 }
