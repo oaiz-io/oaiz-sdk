@@ -674,7 +674,9 @@ export function AppShell({
                 asChild={item.href !== undefined}
                 onClick={item.href === undefined ? item.onSelect : undefined}
               >
-                {item.href !== undefined ? <a href={item.href} /> : undefined}
+                {item.href !== undefined ? (
+                  <a href={item.href}>{item.label}</a>
+                ) : undefined}
               </BottomNavigationItem>
             ))}
           </BottomNavigation>

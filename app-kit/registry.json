@@ -1620,6 +1620,7 @@
         "avatar",
         "button",
         "heading",
+        "label",
         "orb-spinner",
         "shimmer-text",
         "skeleton",

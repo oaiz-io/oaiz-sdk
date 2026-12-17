@@ -1,6 +1,7 @@
 import { Textarea } from './ui/textarea';
 import {
   memo,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -35,6 +36,7 @@ import { ChatMarkdown, useCopy } from './chat-markdown';
 import { Avatar, AvatarFallback } from './ui/avatar';
 import { Button } from './ui/button';
 import { Heading } from './ui/heading';
+import { Label } from './ui/label';
 import { OrbSpinner } from './ui/orb-spinner';
 import { ShimmerText } from './ui/shimmer-text';
 import { Skeleton } from './ui/skeleton';
@@ -463,14 +465,13 @@ function VoiceButton({ voice, loading }: { voice: OaizChatVoiceControls; loading
       aria-pressed={live}
       aria-busy={pending}
       className={cn(
-        'size-10 shrink-0 half:size-8',
+        'relative z-10 size-10 shrink-0 half:size-8',
         live
           ? 'rounded-full bg-foreground p-0 text-background shadow-sm hover:bg-foreground/90'
           : 'rounded-md text-foreground hover:bg-transparent hover:text-foreground',
       )}
       data-testid="chat-panel-voice"
-      onClick={(event) => {
-        event.stopPropagation();
+      onClick={() => {
         if (state === 'idle') void voice.start();
         else voice.stop();
       }}
@@ -514,6 +515,7 @@ export function ChatPanel({
   const [draft, setDraft] = useState('');
   const [awayFromEnd, setAwayFromEnd] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const inputId = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
   const working = status !== 'idle';
@@ -589,24 +591,30 @@ export function ChatPanel({
           <ArrowDown />
         </Button>
       )}
-      <div
-        className="flex w-full cursor-text flex-col gap-inline rounded-lg border border-border bg-card p-inset shadow-xs"
-        onClick={() => input.current?.focus()}
-      >
+      <div className="relative flex w-full cursor-text flex-col gap-inline rounded-lg border border-border bg-card p-inset shadow-xs">
+        <Label
+          htmlFor={inputId}
+          className="absolute inset-0 cursor-text rounded-lg"
+        >
+          <span className="sr-only">{placeholder}</span>
+        </Label>
         {voice && inCall && !centred && (
-          <div className="flex w-full items-center gap-inline" data-testid="chat-panel-voice-composer">
+          <div
+            className="relative z-10 flex w-full items-center gap-inline"
+            data-testid="chat-panel-voice-composer"
+          >
             <VoiceOrb size="composer" state={voiceState} outputAnalyser={voice.outputAnalyser} />
             <VoiceTranscript speech={voice.assistantSpeech} />
           </div>
         )}
         <div className="flex w-full items-start gap-inline">
           <Textarea
+            id={inputId}
             ref={input}
             rows={1}
             value={draft}
             placeholder={placeholder}
-            aria-label={placeholder}
-            className="max-h-60 min-h-8 min-w-0 flex-1 resize-none"
+            className="relative z-10 max-h-60 min-h-8 min-w-0 flex-1 resize-none"
             data-testid="chat-panel-input"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleKeyDown}
@@ -619,12 +627,11 @@ export function ChatPanel({
               aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'}
               aria-pressed={voice.muted}
               className={cn(
-                'size-10 shrink-0 rounded-md half:size-8',
+                'relative z-10 size-10 shrink-0 rounded-md half:size-8',
                 voice.muted ? 'text-muted-foreground hover:text-foreground' : 'text-foreground hover:text-foreground',
               )}
               data-testid="chat-panel-voice-mute"
-              onClick={(event) => {
-                event.stopPropagation();
+              onClick={() => {
                 voice.toggleMute();
               }}
             >
@@ -640,7 +647,7 @@ export function ChatPanel({
               disabled={!working && !canSend}
               aria-label={working ? 'Stop' : 'Send'}
               className={cn(
-                'size-10 shrink-0 rounded-full p-0 shadow-sm transition-all duration-normal half:size-8',
+                'relative z-10 size-10 shrink-0 rounded-full p-0 shadow-sm transition-all duration-normal half:size-8',
                 working || canSend
                   ? 'bg-foreground text-background hover:bg-foreground/90'
                   : 'border border-border/60 bg-background text-muted-foreground hover:bg-background disabled:opacity-100',

@@ -930,14 +930,48 @@ function WeekGrid({
   const columns =
     'grid min-w-[56rem] grid-cols-[4.5rem_repeat(7,minmax(0,1fr))]';
 
-  function onColumnClick(event: MouseEvent<HTMLDivElement>, day: CalendarDay) {
-    if (event.target !== event.currentTarget || !onSelectDay) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const hour = Math.min(
-      23,
-      Math.max(0, Math.floor(((event.clientY - box.top) / box.height) * 24)),
-    );
-    onSelectDay(day, `${String(hour).padStart(2, '0')}:00`);
+  const [focusedSlot, setFocusedSlot] = useState<{
+    day: CalendarDay;
+    hour: number;
+  } | null>(null);
+  const activeSlot =
+    focusedSlot !== null && days.includes(focusedSlot.day)
+      ? focusedSlot
+      : { day: days.includes(date) ? date : days[0]!, hour: 9 };
+  const slotRefs = useRef(new Map<string, HTMLButtonElement>());
+  const slotKey = (day: CalendarDay, hour: number) => `${day}#${hour}`;
+
+  function moveSlot(nextDayIndex: number, nextHour: number) {
+    const clampedDay =
+      days[Math.min(days.length - 1, Math.max(0, nextDayIndex))]!;
+    const clampedHour = Math.min(23, Math.max(0, nextHour));
+    setFocusedSlot({ day: clampedDay, hour: clampedHour });
+    const target = slotRefs.current.get(slotKey(clampedDay, clampedHour));
+    target?.focus();
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function onSlotKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    dayIndex: number,
+    hour: number,
+  ) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveSlot(dayIndex, hour - 1);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      moveSlot(dayIndex, hour + 1);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      moveSlot(dayIndex - 1, hour);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      moveSlot(dayIndex + 1, hour);
+    }
   }
 
   return (
@@ -1053,21 +1087,60 @@ function WeekGrid({
             const placed = layoutDay(byDay.get(day) ?? [], day, timeZone);
             const nowInZone = zoned(now, timeZone);
             const minutesNow = nowInZone.hour * 60 + nowInZone.minute;
+            const daySlotPrefix =
+              selectDayLabel?.(day) ?? messages.selectDay(dayLabel(day));
             return (
               <div
                 key={day}
-                onClick={(event) => onColumnClick(event, day)}
-                className={cn(
-                  'relative border-l',
-                  onSelectDay && 'cursor-pointer',
-                )}
+                className="relative border-l"
                 style={{
                   backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent calc(${HOUR_REM}rem - 1px), var(--color-border) calc(${HOUR_REM}rem - 1px), var(--color-border) ${HOUR_REM}rem)`,
                 }}
               >
+                {onSelectDay &&
+                  Array.from({ length: 24 }, (_, hour) => {
+                    const isActiveSlot =
+                      activeSlot.day === day && activeSlot.hour === hour;
+                    const hourText = formatTime(new Date(2000, 0, 1, hour), {
+                      locale,
+                    });
+                    const paddedHour = `${String(hour).padStart(2, '0')}:00`;
+                    const key = slotKey(day, hour);
+                    return (
+                      <Button
+                        key={hour}
+                        ref={(element) => {
+                          if (element) slotRefs.current.set(key, element);
+                          else slotRefs.current.delete(key);
+                        }}
+                        type="button"
+                        variant="plain"
+                        size={null}
+                        shape={null}
+                        tabIndex={isActiveSlot ? 0 : -1}
+                        data-week-slot={`${day}T${paddedHour}`}
+                        aria-label={`${daySlotPrefix}, ${hourText}`}
+                        className="group/slot absolute inset-x-0 block w-full cursor-pointer rounded-none border-0 bg-transparent p-0 outline-none hover:bg-surface-hover/50 active:scale-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                        style={{
+                          top: `${hour * HOUR_REM}rem`,
+                          height: `${HOUR_REM}rem`,
+                        }}
+                        onFocus={() => setFocusedSlot({ day, hour })}
+                        onKeyDown={(event) =>
+                          onSlotKeyDown(event, dayIndex, hour)
+                        }
+                        onClick={() => onSelectDay(day, paddedHour)}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 z-20 hidden ring-2 ring-inset ring-ring group-focus-visible/slot:block"
+                        />
+                      </Button>
+                    );
+                  })}
                 {loading && dayIndex % 2 === 0 && (
                   <Skeleton
-                    className="absolute inset-x-1"
+                    className="pointer-events-none absolute inset-x-1 z-[1]"
                     style={{
                       top: `${(9 + dayIndex / 2) * HOUR_REM}rem`,
                       height: `${HOUR_REM}rem`,
@@ -1075,7 +1148,12 @@ function WeekGrid({
                   />
                 )}
                 {placed.some((item) => item.columns > 3) && (
-                  <div className="absolute inset-x-1 top-1 z-10 bg-background">
+                  <div
+                    className={cn(
+                      'absolute top-1 z-10 bg-background',
+                      onSelectDay ? 'left-1 right-6' : 'inset-x-1',
+                    )}
+                  >
                     <MoreEvents
                       day={day}
                       events={byDay.get(day) ?? []}
@@ -1090,17 +1168,20 @@ function WeekGrid({
                   .map(({ event, top, bottom, column, columns: count }) => {
                     const color = colorOf(event.color);
                     const tall = bottom - top >= 45;
+                    // Reserve a 24px right gutter when hour slots are interactive so every
+                    // slot keeps a >=24x24 pointer target alongside full-hour events.
+                    const track = onSelectDay ? '(100% - 1.5rem)' : '100%';
                     return (
                       <Button variant="plain" size={null}
                         key={event.id}
                         type="button"
                         onClick={() => onSelectEvent?.(event)}
-                        className="absolute overflow-hidden rounded-sm bg-background text-left outline-none ring-1 ring-background focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring"
+                        className="absolute z-[1] overflow-hidden rounded-sm bg-background text-left outline-none ring-1 ring-background focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring"
                         style={{
                           top: `${(top / 60) * HOUR_REM}rem`,
                           height: `${((bottom - top) / 60) * HOUR_REM}rem`,
-                          left: `calc(${(column / count) * 100}% + 1px)`,
-                          width: `calc(${100 / count}% - 2px)`,
+                          left: `calc(${track} * ${column / count} + 1px)`,
+                          width: `calc(${track} / ${count} - 2px)`,
                         }}
                       >
                         <span

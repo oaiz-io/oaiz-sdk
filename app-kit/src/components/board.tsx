@@ -6,7 +6,9 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
+  type TouchEvent,
 } from 'react';
 import {
   DndContext,
@@ -105,6 +107,30 @@ const COLUMN_ID = 'column:';
 const PICKER_ID = 'picker:';
 const CARD_ID = 'card:';
 
+const CARD_INTERACTIVE_SELECTOR =
+  'button, a, input, select, textarea, summary, [role="button"], [role="checkbox"], [contenteditable="true"]';
+
+function isCardInteractiveTarget(
+  currentTarget: HTMLDivElement,
+  target: EventTarget | null,
+  includeActionStrip: boolean,
+): boolean {
+  if (!(target instanceof Node) || !currentTarget.contains(target)) {
+    return true;
+  }
+  const element = target instanceof Element ? target : target.parentElement;
+  if (!element) {
+    return false;
+  }
+  return Boolean(
+    element.closest(
+      includeActionStrip
+        ? `[data-card-actions], ${CARD_INTERACTIVE_SELECTOR}`
+        : CARD_INTERACTIVE_SELECTOR,
+    ),
+  );
+}
+
 function Card<Item>({
   item,
   id,
@@ -141,6 +167,26 @@ function Card<Item>({
         cardRef(node);
       }}
       {...drag.listeners}
+      onMouseDown={(event) => {
+        if (isCardInteractiveTarget(event.currentTarget, event.target, true)) {
+          return;
+        }
+        (
+          drag.listeners?.onMouseDown as
+            | ((event: MouseEvent<HTMLDivElement>) => void)
+            | undefined
+        )?.(event);
+      }}
+      onTouchStart={(event) => {
+        if (isCardInteractiveTarget(event.currentTarget, event.target, true)) {
+          return;
+        }
+        (
+          drag.listeners?.onTouchStart as
+            | ((event: TouchEvent<HTMLDivElement>) => void)
+            | undefined
+        )?.(event);
+      }}
       role="group"
       aria-label={label}
       tabIndex={0}
@@ -158,10 +204,11 @@ function Card<Item>({
       onClick={
         onOpen
           ? (event) => {
-              if (!event.currentTarget.contains(event.target as Node)) return;
               if (
-                (event.target as Element).closest(
-                  'button, a, input, select, textarea, summary, [role="button"], [role="checkbox"], [contenteditable="true"]',
+                isCardInteractiveTarget(
+                  event.currentTarget,
+                  event.target,
+                  false,
                 )
               )
                 return;
@@ -190,9 +237,8 @@ function Card<Item>({
     >
       {children}
       <div
+        data-card-actions=""
         className="mt-inline flex items-center justify-end gap-inline"
-        onMouseDown={(event) => event.stopPropagation()}
-        onTouchStart={(event) => event.stopPropagation()}
       >
         {onOpen && (
           <Button variant="plain" size={null}

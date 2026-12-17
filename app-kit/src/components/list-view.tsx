@@ -37,7 +37,7 @@ export type ListViewProps<Row> = {
   rowKey: (row: Row) => ListKey;
   /** The row's accessible name, such as "OPS-12 Fix the login redirect". */
   rowLabel: (row: Row) => string;
-  /** The row's cells after the checkbox. */
+  /** The row's cells after the checkbox. Interactive descendants receive `position: relative; z-index: 10` so they stay clickable above the stretched row opener. */
   renderRow: (row: Row) => ReactNode;
   /** Selected rows; a checkbox appears on each row when `onSelectedChange` is set. */
   selected?: ReadonlySet<ListKey>;
@@ -85,6 +85,9 @@ function typingOrOverlay(target: EventTarget | null): boolean {
     ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
   );
 }
+
+const ROW_INTERACTIVE_LAYERING =
+  '[&_:is(button,a,input,label,select,textarea,summary,[contenteditable=true],[role=button],[role=checkbox],[role=combobox],[role=link],[role=listbox],[role=menuitem],[role=option],[role=radio],[role=slider],[role=spinbutton],[role=switch],[role=tab],[role=textbox]):not([data-row-open])]:relative [&_:is(button,a,input,label,select,textarea,summary,[contenteditable=true],[role=button],[role=checkbox],[role=combobox],[role=link],[role=listbox],[role=menuitem],[role=option],[role=radio],[role=slider],[role=spinbutton],[role=switch],[role=tab],[role=textbox]):not([data-row-open])]:z-10';
 
 /**
  * A dense, grouped list in the style of Linear. J and K (or the arrow keys) move the focus, X
@@ -232,34 +235,36 @@ export function ListView<Row>({
 
   const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
 
+  function onRowKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.target as Node)) return;
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    if (event.target === event.currentTarget) {
+      handleKey(event.key, () => event.preventDefault());
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-row-open]') &&
+      event.key !== 'Enter'
+    ) {
+      handleKey(event.key, () => event.preventDefault());
+    }
+  }
+
   return (
     <div
       id={listId}
       aria-busy={loading}
       data-testid="list-view"
       className="flex flex-col text-sm"
-      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-        if (!event.currentTarget.contains(event.target as Node)) return;
-        if (
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.altKey
-        )
-          return;
-        // A control inside a row, such as a property picker, keeps its own keys.
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.closest(
-            'input, textarea, select, [contenteditable=true], button:not([data-row-open]), a:not([data-row-open])',
-          )
-        ) {
-          return;
-        }
-        if (event.key !== 'Enter')
-          handleKey(event.key, () => event.preventDefault());
-      }}
     >
       {loading ? (
         Array.from({ length: 6 }, (_, index) => (
@@ -367,6 +372,8 @@ export function ListView<Row>({
                           if (node) rowRefs.current.set(key, node);
                           else rowRefs.current.delete(key);
                         }}
+                        role="group"
+                        aria-label={rowLabel(row)}
                         data-list-row=""
                         data-testid="list-row"
                         data-focused={isFocused || undefined}
@@ -376,31 +383,15 @@ export function ListView<Row>({
                         aria-current={isOpen || undefined}
                         className={cn(
                           'group/row flex h-11 cursor-default items-center gap-inline border-b border-border/60 px-page outline-none transition-colors duration-fast',
-                          onOpen && 'cursor-pointer',
                           'hover:bg-muted/60 data-[focused]:bg-muted data-[state=selected]:bg-accent/60',
                           'relative before:absolute before:inset-y-0 before:left-0 before:w-0.5 data-[open]:bg-accent data-[open]:before:bg-primary',
+                          ROW_INTERACTIVE_LAYERING,
                         )}
                         onFocus={() => setFocused(key)}
-                        onClick={(event) => {
-                          if (
-                            !event.currentTarget.contains(event.target as Node)
-                          )
-                            return;
-                          if (
-                            (event.target as Element).closest(
-                              'button, a, input, select, textarea, summary, [contenteditable="true"]',
-                            )
-                          )
-                            return;
-                          setFocused(key);
-                          if (!rowHref) onOpen?.(row);
-                        }}
+                        onKeyDown={onRowKeyDown}
                       >
                         {selectable && (
-                          <span
-                            className="flex w-5 shrink-0 justify-center"
-                            onClick={(event) => event.stopPropagation()}
-                          >
+                          <span className="relative z-10 flex w-5 shrink-0 justify-center">
                             <Checkbox
                               aria-label={
                                 labels?.select?.(rowLabel(row)) ??
@@ -416,11 +407,12 @@ export function ListView<Row>({
                           <a
                             data-row-open=""
                             href={rowHref(row)}
+                            onClick={() => setFocused(key)}
                             aria-label={
                               labels?.open?.(rowLabel(row)) ??
                               `Open ${rowLabel(row)}`
                             }
-                            className="ml-auto flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm underline focus-visible:ring-2 focus-visible:ring-ring"
+                            className="static ml-auto flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-sm underline after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             ↗
                           </a>
@@ -428,21 +420,21 @@ export function ListView<Row>({
                           <Button variant="plain" size={null}
                             type="button"
                             data-row-open=""
-                            onClick={() => onOpen(row)}
+                            onClick={() => {
+                              setFocused(key);
+                              onOpen(row);
+                            }}
                             aria-label={
                               labels?.open?.(rowLabel(row)) ??
                               `Open ${rowLabel(row)}`
                             }
-                            className="ml-auto flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm underline focus-visible:ring-2 focus-visible:ring-ring"
+                            className="static ml-auto flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-sm underline active:scale-none after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             ↗
                           </Button>
                         ) : null}
                         {fullRow && (
-                          <Collapsible
-                            className="relative"
-                            onClick={(event) => event.stopPropagation()}
-                          >
+                          <Collapsible className="relative z-10 data-[state=open]:z-30">
                             <CollapsibleTrigger asChild>
                               <Button
                                 variant="plain"

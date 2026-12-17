@@ -323,6 +323,13 @@ function Details<Row>({
       <Button variant="plain" size={null}
         type="button"
         onClick={dismiss}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss();
+          }
+        }}
         className="min-h-6 text-left text-xs underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {messages.dismiss}
@@ -425,9 +432,6 @@ function Chart<Row>({
               !event.currentTarget.contains(event.relatedTarget as Node | null)
             )
               pointer.clear();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') pointer.clear();
           }}
         >
           <span id={`${id}-help`} className="sr-only">
