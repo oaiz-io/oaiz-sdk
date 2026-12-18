@@ -8,7 +8,13 @@ import { Text } from './ui/text';
 /** A step's indicator and label; a done step's button and a plain step take the same room. */
 const ITEM = 'flex h-auto min-h-11 min-w-0 flex-1 items-center justify-start gap-inline whitespace-normal px-1 py-0.5 text-left mobile:min-h-8 mobile:flex-initial';
 
-export type StepperStep = { key: string; label: string };
+export type StepperStep = {
+  key: string;
+  label: string;
+  /** The label's `lang` and `dir` when they differ from the surrounding text. */
+  lang?: string;
+  dir?: 'ltr' | 'rtl';
+};
 
 export type StepperProps = {
   steps: readonly StepperStep[];
@@ -90,7 +96,13 @@ export function Stepper({
             {currentStep && (
               <>
                 {' · '}
-                <Text as="span" size="sm" weight="medium">
+                <Text
+                  as="span"
+                  size="sm"
+                  weight="medium"
+                  lang={currentStep.lang}
+                  dir={currentStep.dir}
+                >
                   {currentStep.label}
                 </Text>
               </>
@@ -137,6 +149,8 @@ export function Stepper({
                 size="sm"
                 weight={state === 'current' ? 'medium' : 'normal'}
                 variant={state === 'upcoming' ? 'muted' : 'default'}
+                lang={step.lang}
+                dir={step.dir}
                 className="min-w-0 [overflow-wrap:anywhere]"
               >
                 {step.label}

@@ -93,6 +93,8 @@ export const MAX_RECEIPT_PARTS = 20;
 export const MAX_CONTEXT_FIELDS = 20;
 /** Most characters of one link context field value, as Core checks on submit. */
 export const MAX_CONTEXT_VALUE_LENGTH = 200;
+/** Most languages one definition declares, as Core checks at save. */
+export const MAX_FORM_LANGUAGES = 20;
 /** Most problems returned by checkDefinition. */
 export const MAX_DRAFT_PROBLEMS = 100;
 const INTEGER_LITERAL_PATTERN = /^-?\d+$/;
@@ -390,47 +392,394 @@ export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
   ruleFailed: 'This answer is not valid.',
 };
 
+export interface LocalizedTextEntry {
+  text: string;
+  language: string;
+}
+
+export interface ChooseFormLanguageOptions {
+  link?: string | null;
+  preferred?: readonly string[];
+}
+
+const BCP47_CANDIDATE_PATTERN = /^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/;
+const RTL_SCRIPTS: ReadonlySet<string> = new Set([
+  'Arab',
+  'Hebr',
+  'Thaa',
+  'Syrc',
+  'Nkoo',
+  'Adlm',
+  'Rohg',
+]);
+
+function parseLanguageTag(tag: string): Intl.Locale | undefined {
+  if (!BCP47_CANDIDATE_PATTERN.test(tag)) return undefined;
+  try {
+    return new Intl.Locale(tag);
+  } catch {
+    return undefined;
+  }
+}
+
+function matchDeclaredLanguage(
+  languages: readonly string[],
+  candidate: string | null | undefined,
+): string | undefined {
+  if (!candidate) return undefined;
+  const lower = candidate.toLowerCase();
+  const declared =
+    languages.find((lang) => lang === candidate) ??
+    languages.find((lang) => lang.toLowerCase() === lower);
+  if (declared !== undefined) return declared;
+
+  const wanted = parseLanguageTag(candidate);
+  if (!wanted || wanted.language === 'und') return undefined;
+  const wantedScript = wanted.maximize().script;
+  return languages.find((lang) => {
+    const tag = parseLanguageTag(lang);
+    if (!tag || tag.language !== wanted.language) return false;
+    const script = tag.maximize().script;
+    return !wantedScript || !script || script === wantedScript;
+  });
+}
+
+/**
+ * Choose one of `definition.languages` for a respondent (F27): the `link` tag,
+ * else the first matching `preferred` tag, else `definition.defaultLanguage`.
+ * Each step tries an exact match, then a case-insensitive match against the
+ * declared tags; a well-formed tag then matches a declared tag of the same
+ * base language whose likely script does not differ. It always returns a
+ * declared tag.
+ */
+export function chooseFormLanguage(
+  definition: Pick<FormDefinition, 'languages' | 'defaultLanguage'>,
+  options: ChooseFormLanguageOptions = {},
+): string {
+  const { languages, defaultLanguage } = definition;
+  const fromLink = matchDeclaredLanguage(languages, options.link);
+  if (fromLink !== undefined) return fromLink;
+  if (options.preferred) {
+    for (const tag of options.preferred) {
+      const fromPreferred = matchDeclaredLanguage(languages, tag);
+      if (fromPreferred !== undefined) return fromPreferred;
+    }
+  }
+  return defaultLanguage;
+}
+
+/**
+ * Resolve localized text and the language it came from, falling back to the
+ * form's default language when the requested entry is missing or blank.
+ */
+export function textEntryFor(
+  text: FormText | undefined,
+  language: string | undefined,
+  defaultLanguage: string,
+): LocalizedTextEntry | undefined {
+  if (!text) return undefined;
+  if (language) {
+    const preferred = ownEntry(text, language);
+    if (typeof preferred === 'string' && hasNonWhitespace(preferred)) {
+      return { text: preferred, language };
+    }
+  }
+  if (defaultLanguage) {
+    const fallback = ownEntry(text, defaultLanguage);
+    if (typeof fallback === 'string' && hasNonWhitespace(fallback)) {
+      return { text: fallback, language: defaultLanguage };
+    }
+  }
+  return undefined;
+}
+
 /** Resolve localized text from a language map, falling back to the form's default language. */
 export function textFor(
   text: FormText | undefined,
   language: string | undefined,
   defaultLanguage: string,
 ): string {
-  if (!text) return '';
-  if (language) {
-    const preferred = ownEntry(text, language);
-    if (typeof preferred === 'string' && preferred.length > 0) {
-      return preferred;
-    }
-  }
-  const fallback = ownEntry(text, defaultLanguage);
-  return typeof fallback === 'string' ? fallback : '';
+  return textEntryFor(text, language, defaultLanguage)?.text ?? '';
 }
 
-function lookupOwnMessageText(
-  text: FormText | undefined,
-  language: string | undefined,
-  defaultLanguage: string | undefined,
+/** Writing direction for a BCP 47 language tag, defaulting to `ltr`. */
+export function formTextDirection(language: string): 'ltr' | 'rtl' {
+  if (!language) return 'ltr';
+  try {
+    const script = new Intl.Locale(language).maximize().script;
+    return script !== undefined && RTL_SCRIPTS.has(script) ? 'rtl' : 'ltr';
+  } catch {
+    return 'ltr';
+  }
+}
+
+function intlLanguageName(tag: string, locale: string): string | undefined {
+  try {
+    const name = new Intl.DisplayNames([locale], { type: 'language' }).of(tag);
+    if (!name || name.toLowerCase() === tag.toLowerCase()) return undefined;
+    const [first = '', ...rest] = Array.from(name);
+    return first.toLocaleUpperCase(locale) + rest.join('');
+  } catch {
+    return undefined;
+  }
+}
+
+function hasDisplayNamesData(locale: string): boolean {
+  try {
+    return Intl.DisplayNames.supportedLocalesOf([locale]).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Name of the language tag `tag` in `locale`, with its first letter upper-cased
+ * for that locale. Without `locale` it is the endonym, the name in the tag's
+ * own language. Undefined when the runtime has no name: it rejects the tag or
+ * locale, returns the tag itself, or has no data for `locale` (it would answer
+ * in its default locale instead).
+ */
+export function formLanguageDisplayName(
+  tag: string,
+  locale: string = tag,
 ): string | undefined {
-  if (!text) return undefined;
-  if (language) {
-    const preferred = ownEntry(text, language);
-    if (typeof preferred === 'string' && hasNonWhitespace(preferred)) {
-      return preferred;
-    }
-  }
-  if (defaultLanguage) {
-    const fallback = ownEntry(text, defaultLanguage);
-    if (typeof fallback === 'string' && hasNonWhitespace(fallback)) {
-      return fallback;
-    }
-  }
-  return undefined;
+  if (!tag || !hasDisplayNamesData(locale)) return undefined;
+  return intlLanguageName(tag, locale);
 }
 
 function hasNonWhitespace(text: string): boolean {
   // Match Core's Unicode whitespace definition.
   return /[^\p{White_Space}]/u.test(text);
+}
+
+/** Which respondent-visible text field a FormTextSlot locates. */
+export type FormTextSlotKind =
+  | 'label'
+  | 'help'
+  | 'option'
+  | 'scaleMin'
+  | 'scaleMax'
+  | 'pageTitle'
+  | 'ruleMessage'
+  | 'message'
+  | 'receiptTitle'
+  | 'receiptPart';
+
+/**
+ * One localized text slot in a form definition. `text` is the definition's own
+ * `FormText` object so callers operating on a clone can mutate it in place.
+ */
+export interface FormTextSlot {
+  kind: FormTextSlotKind;
+  location: string;
+  pageKey?: string;
+  itemKey?: string;
+  ruleKey?: string;
+  optionValue?: string;
+  messageCode?: string;
+  partKey?: string;
+  text: FormText;
+}
+
+/** One declared language whose entry is blank in an in-use FormTextSlot. */
+export interface FormMissingTranslation {
+  kind: FormTextSlotKind;
+  location: string;
+  language: string;
+  pageKey?: string;
+  itemKey?: string;
+  ruleKey?: string;
+  optionValue?: string;
+  messageCode?: string;
+  partKey?: string;
+}
+
+function hasAnyKey(text: FormText | undefined): text is FormText {
+  return text !== undefined && Object.keys(text).length > 0;
+}
+
+/**
+ * Walk `definition` in definition order and return every localized text slot,
+ * holding the definition's own `FormText` objects. Mirrors Core's `TextSlots`.
+ */
+export function formTextSlots(definition: FormDefinition): FormTextSlot[] {
+  const slots: FormTextSlot[] = [];
+
+  const walkItems = (
+    items: readonly FormItem[],
+    pageKey: string,
+    prefix: string,
+  ): void => {
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx]!;
+      const itemLoc = `${prefix}.items[${idx}]`;
+      if (item.label !== undefined) {
+        slots.push({
+          kind: 'label',
+          location: `${itemLoc}.label`,
+          pageKey,
+          itemKey: item.key,
+          text: item.label,
+        });
+      }
+      if (hasAnyKey(item.help)) {
+        slots.push({
+          kind: 'help',
+          location: `${itemLoc}.help`,
+          pageKey,
+          itemKey: item.key,
+          text: item.help,
+        });
+      }
+      const options = item.options ?? [];
+      for (let optIdx = 0; optIdx < options.length; optIdx++) {
+        const opt = options[optIdx]!;
+        if (opt.label !== undefined) {
+          slots.push({
+            kind: 'option',
+            location: `${itemLoc}.options[${optIdx}].label`,
+            pageKey,
+            itemKey: item.key,
+            optionValue: opt.value,
+            text: opt.label,
+          });
+        }
+      }
+      if (item.scale) {
+        if (hasAnyKey(item.scale.minLabel)) {
+          slots.push({
+            kind: 'scaleMin',
+            location: `${itemLoc}.scale.minLabel`,
+            pageKey,
+            itemKey: item.key,
+            text: item.scale.minLabel,
+          });
+        }
+        if (hasAnyKey(item.scale.maxLabel)) {
+          slots.push({
+            kind: 'scaleMax',
+            location: `${itemLoc}.scale.maxLabel`,
+            pageKey,
+            itemKey: item.key,
+            text: item.scale.maxLabel,
+          });
+        }
+      }
+      const rules = item.rules ?? [];
+      for (let ruleIdx = 0; ruleIdx < rules.length; ruleIdx++) {
+        const rule = rules[ruleIdx]!;
+        if (hasAnyKey(rule.message)) {
+          slots.push({
+            kind: 'ruleMessage',
+            location: `${itemLoc}.rules[${ruleIdx}].message`,
+            pageKey,
+            itemKey: item.key,
+            ruleKey: rule.key,
+            text: rule.message,
+          });
+        }
+      }
+      if (item.messages) {
+        for (const code of FORM_VALIDATION_CODES) {
+          const msg = ownEntry(item.messages, code);
+          if (hasAnyKey(msg)) {
+            slots.push({
+              kind: 'message',
+              location: `${itemLoc}.messages.${code}`,
+              pageKey,
+              itemKey: item.key,
+              messageCode: code,
+              text: msg,
+            });
+          }
+        }
+      }
+      if (item.items && item.items.length > 0) {
+        walkItems(item.items, pageKey, itemLoc);
+      }
+    }
+  };
+
+  for (let pageIdx = 0; pageIdx < definition.pages.length; pageIdx++) {
+    const page = definition.pages[pageIdx]!;
+    const pageLoc = `pages[${pageIdx}]`;
+    if (hasAnyKey(page.title)) {
+      slots.push({
+        kind: 'pageTitle',
+        location: `${pageLoc}.title`,
+        pageKey: page.key,
+        text: page.title,
+      });
+    }
+    walkItems(page.items, page.key, pageLoc);
+  }
+
+  if (definition.receipt) {
+    if (hasAnyKey(definition.receipt.title)) {
+      slots.push({
+        kind: 'receiptTitle',
+        location: 'receipt.title',
+        text: definition.receipt.title,
+      });
+    }
+    const parts = definition.receipt.parts ?? [];
+    for (let partIdx = 0; partIdx < parts.length; partIdx++) {
+      const part = parts[partIdx]!;
+      if (part.text !== undefined) {
+        slots.push({
+          kind: 'receiptPart',
+          location: `receipt.parts[${partIdx}].text`,
+          partKey: part.key,
+          text: part.text,
+        });
+      }
+    }
+  }
+
+  return slots;
+}
+
+/**
+ * Return every declared language with blank text in an in-use slot, in
+ * definition slot order and then `definition.languages` order. Mirrors Core's
+ * `MissingTranslations`.
+ */
+export function missingTranslations(
+  definition: FormDefinition,
+): FormMissingTranslation[] {
+  if (definition.languages.length <= 1) return [];
+  const missing: FormMissingTranslation[] = [];
+  for (const slot of formTextSlots(definition)) {
+    let inUse = false;
+    for (const lang of definition.languages) {
+      const value = ownEntry(slot.text, lang);
+      if (typeof value === 'string' && hasNonWhitespace(value)) {
+        inUse = true;
+        break;
+      }
+    }
+    if (!inUse) continue;
+    for (const lang of definition.languages) {
+      const value = ownEntry(slot.text, lang);
+      if (typeof value !== 'string' || !hasNonWhitespace(value)) {
+        const entry: FormMissingTranslation = {
+          kind: slot.kind,
+          location: slot.location,
+          language: lang,
+        };
+        if (slot.pageKey !== undefined) entry.pageKey = slot.pageKey;
+        if (slot.itemKey !== undefined) entry.itemKey = slot.itemKey;
+        if (slot.ruleKey !== undefined) entry.ruleKey = slot.ruleKey;
+        if (slot.optionValue !== undefined)
+          entry.optionValue = slot.optionValue;
+        if (slot.messageCode !== undefined)
+          entry.messageCode = slot.messageCode;
+        if (slot.partKey !== undefined) entry.partKey = slot.partKey;
+        missing.push(entry);
+      }
+    }
+  }
+  return missing;
 }
 
 /** Return the stored answer data type for a leaf item type, or undefined for groups. */
@@ -959,6 +1308,13 @@ export interface FormatValidationErrorContext {
   defaultLanguage?: string;
 }
 
+/** A formatted validation message and, for the form's own message, the language of its entry. */
+export interface FormValidationErrorEntry {
+  text: string;
+  /** Set when the text is a rule or field message from the definition; absent for catalog text. */
+  language?: string;
+}
+
 /**
  * Format a structured validation error into localized user-facing text.
  * Precedence: rule `message` → field `messages[code]` → overrides / English defaults.
@@ -968,25 +1324,44 @@ export function formatValidationError(
   overrides?: Partial<FormValidationMessages>,
   context?: FormatValidationErrorContext,
 ): string {
+  return formatValidationErrorEntry(error, overrides, context).text;
+}
+
+/**
+ * Format a structured validation error as `formatValidationError` does, and
+ * name the language of the definition entry when the text is the form's own
+ * message, so a caller can mark text that fell back to the default language.
+ */
+export function formatValidationErrorEntry(
+  error: FormValidationError | FormFieldError,
+  overrides?: Partial<FormValidationMessages>,
+  context?: FormatValidationErrorContext,
+): FormValidationErrorEntry {
   if (context?.item) {
     const { item, language, defaultLanguage } = context;
     if (error.code === 'rule_failed' && error.ruleKey && item.rules) {
       const matchingRule = item.rules.find((r) => r.key === error.ruleKey);
-      const ruleText = lookupOwnMessageText(
+      const ruleEntry = textEntryFor(
         matchingRule?.message,
         language,
-        defaultLanguage,
+        defaultLanguage ?? '',
       );
-      if (ruleText !== undefined) return ruleText;
+      if (ruleEntry !== undefined) return ruleEntry;
     }
-    const fieldMessage = lookupOwnMessageText(
+    const fieldEntry = textEntryFor(
       ownEntry(item.messages, error.code),
       language,
-      defaultLanguage,
+      defaultLanguage ?? '',
     );
-    if (fieldMessage !== undefined) return fieldMessage;
+    if (fieldEntry !== undefined) return fieldEntry;
   }
+  return { text: catalogValidationMessage(error, overrides) };
+}
 
+function catalogValidationMessage(
+  error: FormValidationError | FormFieldError,
+  overrides?: Partial<FormValidationMessages>,
+): string {
   const m = overrides
     ? { ...DEFAULT_FORM_VALIDATION_MESSAGES, ...overrides }
     : DEFAULT_FORM_VALIDATION_MESSAGES;

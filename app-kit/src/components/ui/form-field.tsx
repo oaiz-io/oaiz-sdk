@@ -18,7 +18,7 @@ export interface FormFieldProps {
   hint?: ReactNode;
   error?: ReactNode;
   required?: boolean;
-  requiredLabel?: string;
+  requiredLabel?: ReactNode;
   className?: string;
   children: (control: FieldControlProps) => ReactNode;
 }

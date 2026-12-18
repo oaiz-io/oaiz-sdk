@@ -10,7 +10,7 @@ import { Text } from './ui/text';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 
 export type DateInputProps = {
-  label: string;
+  label: ReactNode;
   /** A calendar day, YYYY-MM-DD. It is not an instant or a UTC timestamp. */
   value: string;
   onChange: (value: string) => void;
@@ -18,10 +18,10 @@ export type DateInputProps = {
   max?: string;
   required?: boolean;
   disabled?: boolean;
-  error?: string;
-  badInputMessage?: string;
+  error?: ReactNode;
+  badInputMessage?: ReactNode;
   hint?: ReactNode;
-  requiredLabel?: string;
+  requiredLabel?: ReactNode;
   className?: string;
 };
 
@@ -377,6 +377,10 @@ export type DateTimeFieldProps = DateInputProps & {
   disambiguation?: DateTimeDisambiguation;
   onDisambiguationChange?: (value: DateTimeDisambiguation | undefined) => void;
   messages?: Partial<DateTimeMessages>;
+  /** Language of `messages` when it differs from the surrounding text; set as `lang` on each message. */
+  messagesLang?: string;
+  /** Writing direction of `messages` when it differs from the surrounding text. */
+  messagesDir?: 'ltr' | 'rtl';
 };
 
 /** Call resolveDateTime before saving; only its valid result contains a storable instant. */
@@ -385,6 +389,8 @@ export function DateTimeField({
   disambiguation,
   onDisambiguationChange,
   messages: overrides,
+  messagesLang,
+  messagesDir,
   label,
   value,
   onChange,
@@ -401,19 +407,29 @@ export function DateTimeField({
   const { incomplete: badInput, events } = useIncompleteInput();
   const resolution = resolveDateTime(value, timeZone, disambiguation);
   const repeated = resolveDateTime(value, timeZone);
+  const message = (text: string | undefined): ReactNode =>
+    text && messagesLang ? (
+      <span lang={messagesLang} dir={messagesDir}>
+        {text}
+      </span>
+    ) : (
+      text
+    );
   const problem =
     error ??
-    (badInput || resolution.status === 'invalid'
-      ? messages.invalid
-      : resolution.status === 'gap'
-        ? messages.gap
-        : resolution.status === 'ambiguous'
-          ? messages.ambiguous
-          : value && min && value < min
-            ? messages.beforeMin(min)
-            : value && max && value > max
-              ? messages.afterMax(max)
-              : undefined);
+    message(
+      badInput || resolution.status === 'invalid'
+        ? messages.invalid
+        : resolution.status === 'gap'
+          ? messages.gap
+          : resolution.status === 'ambiguous'
+            ? messages.ambiguous
+            : value && min && value < min
+              ? messages.beforeMin(min)
+              : value && max && value > max
+                ? messages.afterMax(max)
+                : undefined,
+    );
   const id = useId();
   return (
     <div className={cn('flex flex-col gap-inline', className)}>
@@ -421,7 +437,7 @@ export function DateTimeField({
         label={label}
         hint={
           <>
-            {messages.zone(timeZone)}
+            {message(messages.zone(timeZone))}
             {hint && <> · {hint}</>}
           </>
         }
@@ -447,7 +463,7 @@ export function DateTimeField({
         )}
       </FormField>
       {repeated.status === 'ambiguous' && onDisambiguationChange && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5" lang={messagesLang} dir={messagesDir}>
           <Label htmlFor={id}>{messages.occurrence}</Label>
           <Select
             value={disambiguation ?? ''}
@@ -462,7 +478,7 @@ export function DateTimeField({
             <SelectTrigger id={id} aria-invalid={resolution.status === 'ambiguous' || undefined}>
               <SelectValue placeholder={messages.choose} />
             </SelectTrigger>
-            <SelectContent aria-label={messages.occurrence}>
+            <SelectContent aria-label={messages.occurrence} lang={messagesLang} dir={messagesDir}>
               <SelectItem value="earlier">{messages.earlier(repeated.earlier)}</SelectItem>
               <SelectItem value="later">{messages.later(repeated.later)}</SelectItem>
             </SelectContent>

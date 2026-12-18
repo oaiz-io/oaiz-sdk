@@ -1999,13 +1999,13 @@
           "type": "registry:lib"
         }
       ],
-      "docs": "Use textFor, resolveForm, formProgress, receiptParts, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition. FORM_VALIDATION_CODES lists every FormValidationCode."
+      "docs": "Use textFor, textEntryFor, chooseFormLanguage, formTextSlots, missingTranslations, formTextDirection, resolveForm, formProgress, receiptParts, validateAnswers, checkDefinition, validateItem, canAddInstance, canRemoveInstance and emptyInstance on a FormDefinition. MAX_FORM_LANGUAGES and FORM_VALIDATION_CODES list the language cap and every FormValidationCode."
     },
     {
       "name": "form-renderer",
       "type": "registry:component",
       "title": "Form renderer",
-      "description": "FormRenderer, FormReceipt and FormFieldItem, which render a structured FormDefinition from app-kit components with typed values, repeat groups, multi-page progress, submitting and server-error states, linked error summaries and confirmation receipts",
+      "description": "FormRenderer, FormReceipt, FormLanguagePicker and FormFieldItem, which render a structured FormDefinition from app-kit components with typed values, repeat groups, multi-page progress, language switching with lang/dir and fallback markup, submitting and server-error states, linked error summaries and confirmation receipts",
       "registryDependencies": [
         "form-logic",
         "utils",
@@ -2016,6 +2016,8 @@
         "heading",
         "input",
         "radio-group",
+        "segmented-control",
+        "select",
         "separator",
         "slider",
         "stepper",
@@ -2036,7 +2038,7 @@
           "type": "registry:component"
         }
       ],
-      "docs": "Pass a FormDefinition, controlled values, onChange, and optional submitting, serverErrors and onValidationFailed to FormRenderer; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
+      "docs": "Pass a FormDefinition, controlled values, onChange, and optional language, onLanguageChange, submitting, serverErrors and onValidationFailed to FormRenderer (which renders FormLanguagePicker when onLanguageChange is set on a multi-language form); formRendererCatalogFor selects the chrome catalog and language; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
     }
   ]
 }

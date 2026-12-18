@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useId,
   useImperativeHandle,
@@ -8,6 +9,7 @@ import {
   useState,
   type FormEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react';
 import { Check, Loader2, Printer, RotateCcw } from 'lucide-react';
@@ -18,11 +20,14 @@ import {
   parseDecimalUnbounded,
 } from '../lib/form-expression';
 import {
+  chooseFormLanguage,
   collectLeafItems,
   DEFAULT_FORM_VALIDATION_MESSAGES,
   definitionFieldInstances,
   fieldErrorsToMap,
+  formLanguageDisplayName,
   formProgress,
+  formTextDirection,
   inspectAnswers,
   MAX_FIELD_INSTANCES,
   MAX_DECIMAL_EXPONENT,
@@ -31,7 +36,7 @@ import {
   ownEntry,
   resolveForm,
   setOwnEntry,
-  textFor,
+  textEntryFor,
   validateAnswers,
   type FormDefinition,
   type FormFieldError,
@@ -49,15 +54,24 @@ import { cn } from '../lib/utils';
 import type { DateTimeMessages } from './date-input';
 import {
   fieldElementId,
+  fieldErrorNode,
   formatCalculatedDisplay,
-  fieldErrorText,
   FormFieldItem,
+  FormTextNode,
   type FormFieldMessages,
 } from './form-fields';
-import { Stepper } from './stepper';
+import { Stepper, type StepperStep } from './stepper';
 import { Button } from './ui/button';
 import { ErrorSummary } from './ui/form-field';
 import { Heading } from './ui/heading';
+import { SegmentedControl } from './ui/segmented-control';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select';
 import { Text } from './ui/text';
 
 export type FormRendererMode = 'preview' | 'answer' | 'readOnly';
@@ -95,6 +109,7 @@ export interface FormRendererMessages {
   emptyPage: string;
   tooLarge: string;
   ruleEvaluationFailed?: string;
+  languagePickerLabel?: string;
   validation: FormValidationMessages;
   dateTime?: Partial<DateTimeMessages>;
 }
@@ -136,6 +151,7 @@ export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   tooLarge: `This form needs more than ${MAX_FIELD_INSTANCES.toLocaleString('en')} fields, options and entries, so it cannot be shown. Reduce repeats or remove fields or options.`,
   ruleEvaluationFailed:
     'This form’s rules could not be checked. Contact the form owner.',
+  languagePickerLabel: 'Language',
   validation: DEFAULT_FORM_VALIDATION_MESSAGES,
 };
 
@@ -177,6 +193,7 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   tooLarge: `Formuläret behöver fler än ${MAX_FIELD_INSTANCES.toLocaleString('sv')} fält, alternativ och poster och kan inte visas. Minska antalet upprepningar eller ta bort fält eller alternativ.`,
   ruleEvaluationFailed:
     'Det gick inte att kontrollera formulärets regler. Kontakta formulärets ägare.',
+  languagePickerLabel: 'Språk',
   validation: {
     required: 'Fyll i det här fältet.',
     invalidType: 'Ange ett giltigt värde.',
@@ -234,13 +251,124 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   },
 };
 
+export interface FormRendererCatalog {
+  language: 'en' | 'sv';
+  messages: FormRendererMessages;
+}
+
+function baseLanguageSubtag(language: string | undefined): string {
+  if (!language) return '';
+  return language.toLowerCase().split('-')[0] ?? '';
+}
+
+function catalogForTag(
+  language: string | undefined,
+): FormRendererCatalog | undefined {
+  const base = baseLanguageSubtag(language);
+  if (base === 'sv') {
+    return { language: 'sv', messages: SWEDISH_FORM_RENDERER_MESSAGES };
+  }
+  if (base === 'en') {
+    return { language: 'en', messages: DEFAULT_FORM_RENDERER_MESSAGES };
+  }
+  return undefined;
+}
+
+/**
+ * Renderer chrome catalog for a form language: the kit catalog for `language`
+ * (`en` or `sv`), else for `defaultLanguage`, else English.
+ */
+export function formRendererCatalogFor(
+  language: string,
+  defaultLanguage?: string,
+): FormRendererCatalog {
+  return (
+    catalogForTag(language) ??
+    catalogForTag(defaultLanguage) ?? {
+      language: 'en',
+      messages: DEFAULT_FORM_RENDERER_MESSAGES,
+    }
+  );
+}
+
 /** Renderer chrome for a form language: Swedish for `sv`, English otherwise. */
 export function formRendererMessagesFor(
   language: string,
 ): FormRendererMessages {
-  return language.toLowerCase().split('-')[0] === 'sv'
-    ? SWEDISH_FORM_RENDERER_MESSAGES
-    : DEFAULT_FORM_RENDERER_MESSAGES;
+  return formRendererCatalogFor(language).messages;
+}
+
+export interface FormLanguagePickerProps {
+  definition: Pick<FormDefinition, 'languages' | 'defaultLanguage'>;
+  language: string;
+  onLanguageChange: (language: string) => void;
+  label?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+/**
+ * Respondent language selector for a multi-language form: a segmented control
+ * for up to three languages and a select above three, labelled with endonyms,
+ * else with the name in the active language, else with the tag.
+ */
+export function FormLanguagePicker({
+  definition,
+  language,
+  onLanguageChange,
+  label = DEFAULT_FORM_RENDERER_MESSAGES.languagePickerLabel!,
+  disabled = false,
+  className,
+}: FormLanguagePickerProps) {
+  const activeLanguage = chooseFormLanguage(definition, { link: language });
+  const options = useMemo(
+    () =>
+      definition.languages.map((tag) => ({
+        value: tag,
+        label:
+          formLanguageDisplayName(tag) ??
+          formLanguageDisplayName(tag, activeLanguage) ??
+          tag,
+      })),
+    [definition.languages, activeLanguage],
+  );
+
+  if (options.length <= 1) return null;
+
+  if (options.length <= 3) {
+    return (
+      <SegmentedControl
+        label={label}
+        value={activeLanguage}
+        onValueChange={onLanguageChange}
+        options={options}
+        disabled={disabled}
+        className={cn('min-h-11', className)}
+      />
+    );
+  }
+
+  return (
+    <Select
+      value={activeLanguage}
+      disabled={disabled}
+      onValueChange={onLanguageChange}
+    >
+      <SelectTrigger
+        aria-label={label}
+        className={cn('min-h-11 w-auto min-w-[9rem]', className)}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 export type FormRuleStateKind = 'visible' | 'required' | 'rule' | 'calculated';
@@ -285,6 +413,7 @@ export interface FormRendererProps {
   values: FormValues;
   onChange: (values: FormValues, editedKey: string) => void;
   language?: string;
+  onLanguageChange?: (language: string) => void;
   messages?: Partial<FormRendererMessages>;
   mode?: FormRendererMode;
   timeZone?: string;
@@ -321,8 +450,8 @@ export interface FormReceiptProps {
 
 interface SummaryEntry {
   id: string;
-  label: string;
-  message: string;
+  label: ReactNode;
+  message: ReactNode;
   pageKey: string;
 }
 
@@ -534,6 +663,7 @@ function buildErrorSummaryEntries(
   defaultLanguage: string,
   messages: FormRendererMessages,
   timeZone: string,
+  chromeLang?: string,
 ): SummaryEntry[] {
   const entries: SummaryEntry[] = [];
 
@@ -548,20 +678,26 @@ function buildErrorSummaryEntries(
 
       const error = ownEntry(errors, item.key);
       if (!error) continue;
-      const itemLabel =
-        textFor(item.label, language, defaultLanguage) || item.key;
 
       if (error.code !== 'invalid_instance' || !error.instanceErrors) {
         entries.push({
           id: fieldElementId(idPrefix, item.key),
-          label: itemLabel,
-          message: fieldErrorText(
+          label: (
+            <FormTextNode
+              text={item.label}
+              language={language}
+              defaultLanguage={defaultLanguage}
+              fallback={item.key}
+            />
+          ),
+          message: fieldErrorNode(
             item,
             error,
             messages.validation,
             timeZone,
             language,
             defaultLanguage,
+            chromeLang,
           ),
           pageKey,
         });
@@ -578,25 +714,42 @@ function buildErrorSummaryEntries(
           if (!rowErrors) continue;
           const instVisRow = instVisRows?.[idx];
           const instancePrefix = `${fieldElementId(idPrefix, item.key)}-${idx}`;
-          const instanceLabel = messages.instanceHeading(itemLabel, idx + 1);
           for (const leaf of childLeaves) {
             if (instVisRow && ownEntry(instVisRow, leaf.key) !== true) {
               continue;
             }
             const leafError = ownEntry(rowErrors, leaf.key);
             if (!leafError) continue;
-            const leafLabel =
-              textFor(leaf.label, language, defaultLanguage) || leaf.key;
             entries.push({
               id: fieldElementId(instancePrefix, leaf.key),
-              label: `${instanceLabel} — ${leafLabel}`,
-              message: fieldErrorText(
+              label: (
+                <>
+                  <FormTextNode
+                    text={item.label}
+                    language={language}
+                    defaultLanguage={defaultLanguage}
+                    fallback={item.key}
+                    format={(groupLabel) =>
+                      messages.instanceHeading(groupLabel, idx + 1)
+                    }
+                  />
+                  {' — '}
+                  <FormTextNode
+                    text={leaf.label}
+                    language={language}
+                    defaultLanguage={defaultLanguage}
+                    fallback={leaf.key}
+                  />
+                </>
+              ),
+              message: fieldErrorNode(
                 leaf,
                 leafError,
                 messages.validation,
                 timeZone,
                 language,
                 defaultLanguage,
+                chromeLang,
               ),
               pageKey,
             });
@@ -613,10 +766,9 @@ function buildErrorSummaryEntries(
 }
 
 function resolveFormRendererMessages(
-  language: string,
+  base: FormRendererMessages,
   overrides?: Partial<FormRendererMessages>,
 ): FormRendererMessages {
-  const base = formRendererMessagesFor(language);
   return {
     ...base,
     ...overrides,
@@ -633,6 +785,8 @@ function resolveFormRendererMessages(
     answerAgain: overrides?.answerAgain ?? base.answerAgain,
     ruleEvaluationFailed:
       overrides?.ruleEvaluationFailed ?? base.ruleEvaluationFailed,
+    languagePickerLabel:
+      overrides?.languagePickerLabel ?? base.languagePickerLabel,
     validation: {
       ...base.validation,
       ...overrides?.validation,
@@ -699,6 +853,7 @@ export function FormRenderer({
   values,
   onChange,
   language,
+  onLanguageChange,
   messages: messageOverrides,
   mode = 'preview',
   timeZone,
@@ -711,14 +866,27 @@ export function FormRenderer({
   className,
 }: FormRendererProps) {
   const idPrefix = useId();
-  const activeLanguage = language ?? definition.defaultLanguage;
+  const activeLanguage = chooseFormLanguage(definition, { link: language });
+  const activeDir = formTextDirection(activeLanguage);
   const resolvedTimeZone = useMemo(
     () => timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     [timeZone],
   );
+  const catalog = useMemo(
+    () => formRendererCatalogFor(activeLanguage, definition.defaultLanguage),
+    [activeLanguage, definition.defaultLanguage],
+  );
+  const chromeLang =
+    baseLanguageSubtag(catalog.language) !== baseLanguageSubtag(activeLanguage)
+      ? catalog.language
+      : undefined;
+  const chromeDir =
+    chromeLang && formTextDirection(chromeLang) !== activeDir
+      ? formTextDirection(chromeLang)
+      : undefined;
   const messages = useMemo<FormRendererMessages>(
-    () => resolveFormRendererMessages(activeLanguage, messageOverrides),
-    [activeLanguage, messageOverrides],
+    () => resolveFormRendererMessages(catalog.messages, messageOverrides),
+    [catalog.messages, messageOverrides],
   );
   const fieldInstances = useMemo(
     () => definitionFieldInstances(definition),
@@ -975,6 +1143,7 @@ export function FormRenderer({
         definition.defaultLanguage,
         messages,
         resolvedTimeZone,
+        chromeLang,
       ),
     [
       resolvedTimeZone,
@@ -985,6 +1154,7 @@ export function FormRenderer({
       activeLanguage,
       definition.defaultLanguage,
       messages,
+      chromeLang,
     ],
   );
 
@@ -1381,8 +1551,18 @@ export function FormRenderer({
 
   if (evaluationBlocked) {
     return (
-      <div lang={activeLanguage} className={cn('min-w-0', className)}>
-        <Text role="alert" size="sm" variant="destructive">
+      <div
+        lang={activeLanguage}
+        dir={activeDir}
+        className={cn('min-w-0', className)}
+      >
+        <Text
+          role="alert"
+          size="sm"
+          variant="destructive"
+          lang={chromeLang}
+          dir={chromeDir}
+        >
           {resolvedForm === null
             ? messages.ruleEvaluationFailed
             : messages.tooLarge}
@@ -1393,59 +1573,110 @@ export function FormRenderer({
 
   if (!currentPage) {
     return (
-      <div lang={activeLanguage} className={cn('min-w-0', className)}>
-        <Text size="sm" variant="muted">
+      <div
+        lang={activeLanguage}
+        dir={activeDir}
+        className={cn('min-w-0', className)}
+      >
+        <Text size="sm" variant="muted" lang={chromeLang} dir={chromeDir}>
           {messages.emptyPage}
         </Text>
       </div>
     );
   }
 
-  const pageTitle =
-    textFor(currentPage.title, activeLanguage, definition.defaultLanguage) ||
-    (hasMultiplePages ? messages.pageTitleFallback(pageIndex + 1) : '');
+  const pageTitleEntry = textEntryFor(
+    currentPage.title,
+    activeLanguage,
+    definition.defaultLanguage,
+  );
+  const pageTitleNode: ReactNode = pageTitleEntry ? (
+    <FormTextNode
+      text={currentPage.title}
+      language={activeLanguage}
+      defaultLanguage={definition.defaultLanguage}
+    />
+  ) : hasMultiplePages ? (
+    chromeLang ? (
+      <span lang={chromeLang} dir={chromeDir}>
+        {messages.pageTitleFallback(pageIndex + 1)}
+      </span>
+    ) : (
+      messages.pageTitleFallback(pageIndex + 1)
+    )
+  ) : null;
 
-  const steps = hasMultiplePages
-    ? visiblePages.map((page, index) => ({
-        key: page.key,
-        label:
-          textFor(page.title, activeLanguage, definition.defaultLanguage) ||
-          messages.pageTitleFallback(index + 1),
-      }))
+  const steps: StepperStep[] = hasMultiplePages
+    ? visiblePages.map((page, index) => {
+        const titleEntry = textEntryFor(
+          page.title,
+          activeLanguage,
+          definition.defaultLanguage,
+        );
+        // The stepper sits in the chrome container, so a title marks its own
+        // language whenever it differs from the chrome's.
+        const titleLang =
+          titleEntry && titleEntry.language !== (chromeLang ?? activeLanguage)
+            ? titleEntry.language
+            : undefined;
+        return {
+          key: page.key,
+          label: titleEntry?.text ?? messages.pageTitleFallback(index + 1),
+          lang: titleLang,
+          dir: titleLang ? formTextDirection(titleLang) : undefined,
+        };
+      })
     : [];
   const progress = formProgress(resolution, currentPage.key);
+  const showLanguagePicker =
+    onLanguageChange !== undefined && definition.languages.length > 1;
 
   return (
     <div
       lang={activeLanguage}
+      dir={activeDir}
       className={cn(
         'mx-auto flex w-full max-w-[720px] min-w-0 flex-col gap-section [overflow-wrap:anywhere]',
         className,
       )}
     >
+      {showLanguagePicker && (
+        <div lang={chromeLang} dir={chromeDir} className="flex justify-end">
+          <FormLanguagePicker
+            definition={definition}
+            language={activeLanguage}
+            onLanguageChange={onLanguageChange}
+            label={messages.languagePickerLabel}
+            disabled={submitting}
+          />
+        </div>
+      )}
+
       {hasMultiplePages && (
-        <Stepper
-          steps={steps}
-          current={currentPage.key}
-          percent={progress.percent}
-          label={messages.stepsLabel}
-          messages={{
-            position: messages.stepPosition,
-            done: messages.stepDone,
-          }}
-          onStepSelect={
-            submitting
-              ? undefined
-              : (stepKey) => {
-                  const target = visiblePages.findIndex(
-                    (page) => page.key === stepKey,
-                  );
-                  if (target >= 0 && target < pageIndex) {
-                    goToPage(target);
+        <div lang={chromeLang} dir={chromeDir} className="min-w-0">
+          <Stepper
+            steps={steps}
+            current={currentPage.key}
+            percent={progress.percent}
+            label={messages.stepsLabel}
+            messages={{
+              position: messages.stepPosition,
+              done: messages.stepDone,
+            }}
+            onStepSelect={
+              submitting
+                ? undefined
+                : (stepKey) => {
+                    const target = visiblePages.findIndex(
+                      (page) => page.key === stepKey,
+                    );
+                    if (target >= 0 && target < pageIndex) {
+                      goToPage(target);
+                    }
                   }
-                }
-          }
-        />
+            }
+          />
+        </div>
       )}
 
       <form
@@ -1472,32 +1703,46 @@ export function FormRenderer({
         onSubmit={handleFormSubmit}
         className="flex min-w-0 flex-col gap-section"
       >
-        {pageTitle && (
+        {pageTitleNode && (
           <Heading
             ref={headingRef}
             level={2}
             tabIndex={-1}
             className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {pageTitle}
+            {pageTitleNode}
           </Heading>
         )}
 
         <ErrorSummary
           ref={summaryRef}
-          title={messages.errorSummaryTitle}
+          title={
+            chromeLang ? (
+              <span lang={chromeLang} dir={chromeDir}>
+                {messages.errorSummaryTitle}
+              </span>
+            ) : (
+              messages.errorSummaryTitle
+            )
+          }
           errors={summaryEntries}
           onClick={handleSummaryClick}
         />
 
         {validationFailure !== null && (
-          <Text role="alert" size="sm" variant="destructive">
+          <Text
+            role="alert"
+            size="sm"
+            variant="destructive"
+            lang={chromeLang}
+            dir={chromeDir}
+          >
             {messages.ruleEvaluationFailed}
           </Text>
         )}
 
         {currentPage.items.length === 0 ? (
-          <Text size="sm" variant="muted">
+          <Text size="sm" variant="muted" lang={chromeLang} dir={chromeDir}>
             {messages.emptyPage}
           </Text>
         ) : (
@@ -1523,19 +1768,30 @@ export function FormRenderer({
                 instanceRequired={resolution.instanceRequired}
                 calculatedText={resolution.calculatedText}
                 announcedCalculated={announcedCalculated}
+                chromeLang={chromeLang}
               />
             ))}
           </div>
         )}
 
         {validatedDefinition === definition && mode === 'preview' && (
-          <Text role="status" size="sm" variant="muted">
+          <Text
+            role="status"
+            size="sm"
+            variant="muted"
+            lang={chromeLang}
+            dir={chromeDir}
+          >
             {messages.previewValidNotice}
           </Text>
         )}
 
         {(!readOnly || hasMultiplePages) && (
-          <div className="flex flex-wrap items-center justify-between gap-inline pt-inline">
+          <div
+            lang={chromeLang}
+            dir={chromeDir}
+            className="flex flex-wrap items-center justify-between gap-inline pt-inline"
+          >
             <div>
               {!isFirstPage && (
                 <Button
@@ -1595,8 +1851,8 @@ export function FormRenderer({
 
 interface ReceiptAnswerRow {
   key: string;
-  label: string;
-  value: string;
+  label: ReactNode;
+  value: ReactNode;
 }
 
 function isReceiptValueEmpty(value: unknown): boolean {
@@ -1604,6 +1860,22 @@ function isReceiptValueEmpty(value: unknown): boolean {
   if (typeof value === 'string') return value === '';
   if (Array.isArray(value)) return value.length === 0;
   return false;
+}
+
+/**
+ * Locales for Intl formatting in `language`: the tag when Intl accepts it,
+ * else its base language, else none (the runtime default). A declared tag such
+ * as `zh-cmn` is valid BCP 47 that Intl refuses.
+ */
+function intlFormattingLocales(language: string): string[] {
+  for (const candidate of [language, language.split('-')[0] ?? '']) {
+    try {
+      return Intl.getCanonicalLocales(candidate);
+    } catch {
+      // Try the next, shorter candidate.
+    }
+  }
+  return [];
 }
 
 function formatReceiptInstant(
@@ -1615,7 +1887,7 @@ function formatReceiptInstant(
   if (Number.isNaN(date.getTime())) {
     return { formatted: String(value) };
   }
-  const formatted = new Intl.DateTimeFormat(language, {
+  const formatted = new Intl.DateTimeFormat(intlFormattingLocales(language), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -1624,6 +1896,74 @@ function formatReceiptInstant(
     timeZone,
   }).format(date);
   return { formatted, dateTime: date.toISOString() };
+}
+
+/**
+ * One piece of a formatted answer value: kit chrome (Yes, No), an option label
+ * entry from the definition with its language, or plain text.
+ */
+interface AnswerValueSegment {
+  text: string;
+  language?: string;
+  chrome?: boolean;
+}
+
+function formAnswerValueSegments(
+  item: FormItem,
+  raw: unknown,
+  language: string,
+  defaultLanguage: string,
+  messages: Pick<FormRendererMessages, 'yes' | 'no'>,
+  timeZone: string,
+): AnswerValueSegment[] {
+  const optionSegment = (value: unknown): AnswerValueSegment => {
+    const str = String(value);
+    const option = item.options?.find((opt) => opt.value === str);
+    return (
+      (option && textEntryFor(option.label, language, defaultLanguage)) || {
+        text: str,
+      }
+    );
+  };
+  switch (item.type) {
+    case 'boolean':
+      if (raw === true) return [{ text: messages.yes, chrome: true }];
+      if (raw === false) return [{ text: messages.no, chrome: true }];
+      return [{ text: String(raw) }];
+    case 'choice':
+      return [optionSegment(raw)];
+    case 'choices':
+      if (!Array.isArray(raw)) return [{ text: String(raw) }];
+      return raw.flatMap((entry, idx) =>
+        idx > 0
+          ? [{ text: ', ' }, optionSegment(entry)]
+          : [optionSegment(entry)],
+      );
+    case 'datetime':
+      if (typeof raw === 'string') {
+        return [
+          { text: formatReceiptInstant(raw, language, timeZone).formatted },
+        ];
+      }
+      return [{ text: String(raw) }];
+    case 'integer':
+    case 'decimal':
+      return [{ text: plainNumberText(raw) }];
+    case 'calculated':
+      return [
+        {
+          text: formatCalculatedDisplay(
+            item.dataType === 'integer' || item.dataType === 'decimal'
+              ? plainNumberText(raw)
+              : String(raw),
+            item.decimals,
+            item.dataType,
+          ),
+        },
+      ];
+    default:
+      return [{ text: String(raw) }];
+  }
 }
 
 /**
@@ -1639,49 +1979,16 @@ export function formatFormAnswerValue(
   messages: Pick<FormRendererMessages, 'yes' | 'no'>,
   timeZone: string,
 ): string {
-  switch (item.type) {
-    case 'boolean':
-      if (raw === true) return messages.yes;
-      if (raw === false) return messages.no;
-      return String(raw);
-    case 'choice': {
-      const str = String(raw);
-      const option = item.options?.find((opt) => opt.value === str);
-      return option
-        ? textFor(option.label, language, defaultLanguage) || str
-        : str;
-    }
-    case 'choices': {
-      if (!Array.isArray(raw)) return String(raw);
-      return raw
-        .map((entry) => {
-          const str = String(entry);
-          const option = item.options?.find((opt) => opt.value === str);
-          return option
-            ? textFor(option.label, language, defaultLanguage) || str
-            : str;
-        })
-        .join(', ');
-    }
-    case 'datetime':
-      if (typeof raw === 'string') {
-        return formatReceiptInstant(raw, language, timeZone).formatted;
-      }
-      return String(raw);
-    case 'integer':
-    case 'decimal':
-      return plainNumberText(raw);
-    case 'calculated':
-      return formatCalculatedDisplay(
-        item.dataType === 'integer' || item.dataType === 'decimal'
-          ? plainNumberText(raw)
-          : String(raw),
-        item.decimals,
-        item.dataType,
-      );
-    default:
-      return String(raw);
-  }
+  return formAnswerValueSegments(
+    item,
+    raw,
+    language,
+    defaultLanguage,
+    messages,
+    timeZone,
+  )
+    .map((segment) => segment.text)
+    .join('');
 }
 
 /** Writes a stored number in plain decimal notation, never with an exponent. */
@@ -1691,6 +1998,46 @@ function plainNumberText(raw: unknown): string {
   return parsed ? formatDecimal(parsed) : text;
 }
 
+function renderReceiptAnswerValue(
+  item: FormItem,
+  raw: unknown,
+  language: string,
+  defaultLanguage: string,
+  messages: Pick<FormRendererMessages, 'yes' | 'no'>,
+  timeZone: string,
+  chromeLang?: string,
+  chromeDir?: 'ltr' | 'rtl',
+): ReactNode {
+  return formAnswerValueSegments(
+    item,
+    raw,
+    language,
+    defaultLanguage,
+    messages,
+    timeZone,
+  ).map((segment, idx) => {
+    if (segment.chrome && chromeLang) {
+      return (
+        <span key={idx} lang={chromeLang} dir={chromeDir}>
+          {segment.text}
+        </span>
+      );
+    }
+    if (segment.language !== undefined && segment.language !== language) {
+      return (
+        <span
+          key={idx}
+          lang={segment.language}
+          dir={formTextDirection(segment.language)}
+        >
+          {segment.text}
+        </span>
+      );
+    }
+    return <Fragment key={idx}>{segment.text}</Fragment>;
+  });
+}
+
 function buildReceiptAnswerRows(
   definition: FormDefinition,
   values: FormValues,
@@ -1698,6 +2045,8 @@ function buildReceiptAnswerRows(
   defaultLanguage: string,
   messages: FormRendererMessages,
   timeZone: string,
+  chromeLang?: string,
+  chromeDir?: 'ltr' | 'rtl',
 ): ReceiptAnswerRow[] {
   const rows: ReceiptAnswerRow[] = [];
 
@@ -1710,8 +2059,6 @@ function buildReceiptAnswerRows(
         }
         const rawGroup = ownEntry(values, item.key);
         if (!Array.isArray(rawGroup) || rawGroup.length === 0) continue;
-        const groupLabel =
-          textFor(item.label, language, defaultLanguage) || item.key;
         const leaves = collectLeafItems(item.items ?? []);
         for (let idx = 0; idx < rawGroup.length; idx++) {
           const entry = rawGroup[idx];
@@ -1723,22 +2070,40 @@ function buildReceiptAnswerRows(
             continue;
           }
           const rec = entry as Record<string, unknown>;
-          const instanceLabel = messages.instanceHeading(groupLabel, idx + 1);
           for (const leaf of leaves) {
             const rawVal = ownEntry(rec, leaf.key);
             if (isReceiptValueEmpty(rawVal)) continue;
-            const leafLabel =
-              textFor(leaf.label, language, defaultLanguage) || leaf.key;
             rows.push({
               key: `${item.key}-${idx}-${leaf.key}`,
-              label: `${instanceLabel} — ${leafLabel}`,
-              value: formatFormAnswerValue(
+              label: (
+                <>
+                  <FormTextNode
+                    text={item.label}
+                    language={language}
+                    defaultLanguage={defaultLanguage}
+                    fallback={item.key}
+                    format={(groupLabel) =>
+                      messages.instanceHeading(groupLabel, idx + 1)
+                    }
+                  />
+                  {' — '}
+                  <FormTextNode
+                    text={leaf.label}
+                    language={language}
+                    defaultLanguage={defaultLanguage}
+                    fallback={leaf.key}
+                  />
+                </>
+              ),
+              value: renderReceiptAnswerValue(
                 leaf,
                 rawVal,
                 language,
                 defaultLanguage,
                 messages,
                 timeZone,
+                chromeLang,
+                chromeDir,
               ),
             });
           }
@@ -1748,18 +2113,25 @@ function buildReceiptAnswerRows(
 
       const rawVal = ownEntry(values, item.key);
       if (isReceiptValueEmpty(rawVal)) continue;
-      const itemLabel =
-        textFor(item.label, language, defaultLanguage) || item.key;
       rows.push({
         key: item.key,
-        label: itemLabel,
-        value: formatFormAnswerValue(
+        label: (
+          <FormTextNode
+            text={item.label}
+            language={language}
+            defaultLanguage={defaultLanguage}
+            fallback={item.key}
+          />
+        ),
+        value: renderReceiptAnswerValue(
           item,
           rawVal,
           language,
           defaultLanguage,
           messages,
           timeZone,
+          chromeLang,
+          chromeDir,
         ),
       });
     }
@@ -1799,29 +2171,57 @@ export function FormReceipt({
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
-  const activeLanguage = language ?? definition.defaultLanguage;
+  const activeLanguage = chooseFormLanguage(definition, { link: language });
+  const activeDir = formTextDirection(activeLanguage);
   const resolvedTimeZone = useMemo(
     () => timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     [timeZone],
   );
+  const catalog = useMemo(
+    () => formRendererCatalogFor(activeLanguage, definition.defaultLanguage),
+    [activeLanguage, definition.defaultLanguage],
+  );
+  const chromeLang =
+    baseLanguageSubtag(catalog.language) !== baseLanguageSubtag(activeLanguage)
+      ? catalog.language
+      : undefined;
+  const chromeDir =
+    chromeLang && formTextDirection(chromeLang) !== activeDir
+      ? formTextDirection(chromeLang)
+      : undefined;
   const messages = useMemo<FormRendererMessages>(
-    () => resolveFormRendererMessages(activeLanguage, messageOverrides),
-    [activeLanguage, messageOverrides],
+    () => resolveFormRendererMessages(catalog.messages, messageOverrides),
+    [catalog.messages, messageOverrides],
   );
 
-  const resolvedTitle =
-    textFor(title, activeLanguage, definition.defaultLanguage) ||
-    messages.receiptTitle ||
-    DEFAULT_FORM_RENDERER_MESSAGES.receiptTitle!;
+  const titleEntry = textEntryFor(
+    title,
+    activeLanguage,
+    definition.defaultLanguage,
+  );
+  const fallbackReceiptTitle =
+    messages.receiptTitle || DEFAULT_FORM_RENDERER_MESSAGES.receiptTitle!;
+  const resolvedTitleNode: ReactNode = titleEntry ? (
+    <FormTextNode
+      text={title}
+      language={activeLanguage}
+      defaultLanguage={definition.defaultLanguage}
+    />
+  ) : chromeLang ? (
+    <span lang={chromeLang} dir={chromeDir}>
+      {fallbackReceiptTitle}
+    </span>
+  ) : (
+    fallbackReceiptTitle
+  );
 
   const resolvedParts = useMemo(
     () =>
-      parts
-        .map((part) => ({
-          key: part.key,
-          text: textFor(part.text, activeLanguage, definition.defaultLanguage),
-        }))
-        .filter((part) => part.text !== ''),
+      parts.filter(
+        (part) =>
+          textEntryFor(part.text, activeLanguage, definition.defaultLanguage) !==
+          undefined,
+      ),
     [activeLanguage, definition.defaultLanguage, parts],
   );
 
@@ -1833,13 +2233,15 @@ export function FormReceipt({
     [activeLanguage, resolvedTimeZone, submittedAt],
   );
 
-  const formSummary =
+  const versionText =
     version !== undefined && messages.receiptVersion
-      ? `${formName} · ${messages.receiptVersion(version)}`
-      : formName;
+      ? messages.receiptVersion(version)
+      : undefined;
 
   const hasMetadata =
-    Boolean(reference) || formattedSubmittedAt !== null || Boolean(formSummary);
+    Boolean(reference) ||
+    formattedSubmittedAt !== null ||
+    Boolean(formName);
 
   const answerRows = useMemo(
     () =>
@@ -1850,13 +2252,24 @@ export function FormReceipt({
         definition.defaultLanguage,
         messages,
         resolvedTimeZone,
+        chromeLang,
+        chromeDir,
       ),
-    [activeLanguage, definition, messages, resolvedTimeZone, values],
+    [
+      activeLanguage,
+      chromeDir,
+      chromeLang,
+      definition,
+      messages,
+      resolvedTimeZone,
+      values,
+    ],
   );
 
   return (
     <section
       lang={activeLanguage}
+      dir={activeDir}
       aria-labelledby={titleId}
       className={cn(
         'mx-auto flex w-full max-w-[720px] min-w-0 flex-col gap-section [overflow-wrap:anywhere]',
@@ -1877,13 +2290,17 @@ export function FormReceipt({
           tabIndex={-1}
           className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {resolvedTitle}
+          {resolvedTitleNode}
         </Heading>
         {resolvedParts.length > 0 && (
           <div className="flex flex-col gap-inline">
             {resolvedParts.map((part) => (
               <Text key={part.key} size="sm" className="whitespace-pre-line">
-                {part.text}
+                <FormTextNode
+                  text={part.text}
+                  language={activeLanguage}
+                  defaultLanguage={definition.defaultLanguage}
+                />
               </Text>
             ))}
           </div>
@@ -1894,7 +2311,11 @@ export function FormReceipt({
         <dl className="flex flex-col gap-3 border-y border-border py-stack text-sm">
           {reference && (
             <div className="flex flex-col gap-0.5 mobile:flex-row mobile:gap-stack">
-              <dt className="shrink-0 text-muted-foreground mobile:w-40">
+              <dt
+                lang={chromeLang}
+                dir={chromeDir}
+                className="shrink-0 text-muted-foreground mobile:w-40"
+              >
                 {messages.receiptReference}
               </dt>
               <dd
@@ -1907,7 +2328,11 @@ export function FormReceipt({
           )}
           {formattedSubmittedAt && (
             <div className="flex flex-col gap-0.5 mobile:flex-row mobile:gap-stack">
-              <dt className="shrink-0 text-muted-foreground mobile:w-40">
+              <dt
+                lang={chromeLang}
+                dir={chromeDir}
+                className="shrink-0 text-muted-foreground mobile:w-40"
+              >
                 {messages.receiptSubmitted}
               </dt>
               <dd className="min-w-0 flex-1 text-foreground">
@@ -1921,12 +2346,30 @@ export function FormReceipt({
               </dd>
             </div>
           )}
-          {formSummary && (
+          {formName && (
             <div className="flex flex-col gap-0.5 mobile:flex-row mobile:gap-stack">
-              <dt className="shrink-0 text-muted-foreground mobile:w-40">
+              <dt
+                lang={chromeLang}
+                dir={chromeDir}
+                className="shrink-0 text-muted-foreground mobile:w-40"
+              >
                 {messages.receiptForm}
               </dt>
-              <dd className="min-w-0 flex-1 text-foreground">{formSummary}</dd>
+              <dd className="min-w-0 flex-1 text-foreground">
+                {formName}
+                {versionText && (
+                  <>
+                    {' · '}
+                    {chromeLang ? (
+                      <span lang={chromeLang} dir={chromeDir}>
+                        {versionText}
+                      </span>
+                    ) : (
+                      versionText
+                    )}
+                  </>
+                )}
+              </dd>
             </div>
           )}
         </dl>
@@ -1934,7 +2377,13 @@ export function FormReceipt({
 
       {answerRows.length > 0 && (
         <div className="flex flex-col gap-inline">
-          <Heading level={3} size="sm" weight="semibold">
+          <Heading
+            level={3}
+            size="sm"
+            weight="semibold"
+            lang={chromeLang}
+            dir={chromeDir}
+          >
             {messages.yourAnswers}
           </Heading>
           <dl className="flex flex-col" data-testid="form-receipt-answers">
@@ -1956,7 +2405,11 @@ export function FormReceipt({
       )}
 
       {(onPrint || onAnswerAgain) && (
-        <div className="flex flex-wrap gap-inline print:hidden">
+        <div
+          lang={chromeLang}
+          dir={chromeDir}
+          className="flex flex-wrap gap-inline print:hidden"
+        >
           {onPrint && (
             <Button
               type="button"

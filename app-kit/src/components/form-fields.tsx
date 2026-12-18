@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Temporal } from 'temporal-polyfill';
 
@@ -8,16 +14,21 @@ import {
   effectiveRepeatMin,
   effectiveScaleStep,
   emptyInstance,
-  formatValidationError,
+  formatValidationErrorEntry,
+  formTextDirection,
   numberLiteralHoldsExactly,
   ownEntry,
   setOwnEntry,
+  textEntryFor,
   textFor,
   type FormItem,
   type FormRepeatInstance,
+  type FormText,
   type FormValidationError,
+  type FormValidationErrorEntry,
   type FormValidationMessages,
   type FormValues,
+  type LocalizedTextEntry,
 } from '../lib/form-logic';
 import { cn } from '../lib/utils';
 import {
@@ -75,6 +86,90 @@ export interface FormFieldItemProps {
   >;
   calculatedText?: Readonly<Record<string, string>>;
   announcedCalculated?: Readonly<Record<string, string>>;
+  chromeLang?: string;
+}
+
+/**
+ * Renders one localized text entry as a React text node. When the resolved
+ * entry fell back from `language` to `defaultLanguage`, wraps it in a `<span>`
+ * carrying the entry's own `lang` and `dir`. `format` builds the shown text
+ * from the entry or the fallback.
+ */
+export function FormTextNode({
+  text,
+  language,
+  defaultLanguage,
+  fallback,
+  format,
+}: {
+  text: FormText | undefined;
+  language: string;
+  defaultLanguage: string;
+  fallback?: string;
+  format?: (text: string) => string;
+}): ReactNode {
+  const entry = textEntryFor(text, language, defaultLanguage);
+  if (!entry) {
+    if (fallback === undefined) return null;
+    return format ? format(fallback) : fallback;
+  }
+  const shown = format ? format(entry.text) : entry.text;
+  if (entry.language !== language) {
+    return (
+      <span lang={entry.language} dir={formTextDirection(entry.language)}>
+        {shown}
+      </span>
+    );
+  }
+  return shown;
+}
+
+function chromeDirFor(
+  chromeLang: string | undefined,
+  activeLanguage: string,
+): 'ltr' | 'rtl' | undefined {
+  if (!chromeLang) return undefined;
+  const dir = formTextDirection(chromeLang);
+  return dir !== formTextDirection(activeLanguage) ? dir : undefined;
+}
+
+function wrapChromeText(
+  text: string,
+  chromeLang: string | undefined,
+  activeLanguage: string,
+): ReactNode {
+  if (!chromeLang) return text;
+  return (
+    <span lang={chromeLang} dir={chromeDirFor(chromeLang, activeLanguage)}>
+      {text}
+    </span>
+  );
+}
+
+const LABEL_SLOT = '\uE000';
+
+/**
+ * Kit text built around a definition label, such as "Add {label}". The kit
+ * text takes the language of the element it is in; the label keeps its own
+ * entry language when that differs from `textLanguage`.
+ */
+function chromeTextAroundLabel(
+  build: (label: string) => string,
+  label: LocalizedTextEntry | undefined,
+  textLanguage: string,
+): ReactNode {
+  if (!label || label.language === textLanguage) return build(label?.text ?? '');
+  const parts = build(LABEL_SLOT).split(LABEL_SLOT);
+  if (parts.length !== 2) return build(label.text);
+  return (
+    <>
+      {parts[0]}
+      <span lang={label.language} dir={formTextDirection(label.language)}>
+        {label.text}
+      </span>
+      {parts[1]}
+    </>
+  );
 }
 
 /**
@@ -201,14 +296,14 @@ function NumberFieldInput({
 }: {
   item: FormItem;
   fieldId: string;
-  label: string;
-  help: string;
-  error?: string;
+  label: ReactNode;
+  help?: ReactNode;
+  error?: ReactNode;
   value: unknown;
   onChange: (value: unknown) => void;
   onBlur: () => void;
   required: boolean;
-  requiredLabel: string;
+  requiredLabel: ReactNode;
   disabled?: boolean;
   integer: boolean;
 }) {
@@ -330,21 +425,27 @@ function DateTimeItemField({
   onChange,
   onBlur,
   required,
+  requiredLabel,
   messages,
   disabled,
   timeZone,
+  language,
+  chromeLang,
 }: {
   fieldId: string;
-  label: string;
-  help: string;
-  error?: string;
+  label: ReactNode;
+  help?: ReactNode;
+  error?: ReactNode;
   value: unknown;
   onChange: (value: unknown) => void;
   onBlur: () => void;
   required: boolean;
+  requiredLabel: ReactNode;
   messages: FormFieldMessages;
   disabled?: boolean;
   timeZone: string;
+  language: string;
+  chromeLang: string | undefined;
 }) {
   const [disambiguation, setDisambiguation] = useState<
     DateTimeDisambiguation | undefined
@@ -393,12 +494,14 @@ function DateTimeItemField({
             : error
         }
         required={required}
-        requiredLabel={messages.required}
+        requiredLabel={requiredLabel}
         disabled={disabled}
         value={wallValue}
         timeZone={timeZone}
         disambiguation={effectiveDisambiguation}
         messages={messages.dateTime}
+        messagesLang={chromeLang}
+        messagesDir={chromeDirFor(chromeLang, language)}
         onChange={(nextWall) => {
           setDisambiguation(undefined);
           emitWallValue(nextWall, undefined);
@@ -425,26 +528,26 @@ function ChoiceItemField({
   fieldId,
   label,
   help,
-  errorText,
+  errorNode,
   value,
   language,
   defaultLanguage,
   required,
-  messages,
+  requiredLabel,
   disabled,
   onFieldChange,
   onBlur,
 }: {
   item: FormItem;
   fieldId: string;
-  label: string;
-  help: string;
-  errorText: string | undefined;
+  label: ReactNode;
+  help?: ReactNode;
+  errorNode: ReactNode;
   value: unknown;
   language: string;
   defaultLanguage: string;
   required: boolean;
-  messages: FormFieldMessages;
+  requiredLabel: ReactNode;
   disabled: boolean | undefined;
   onFieldChange: (key: string, value: unknown) => void;
   onBlur: () => void;
@@ -460,7 +563,13 @@ function ChoiceItemField({
   const selected = selectedIndex >= 0 ? String(selectedIndex) : '';
   const options = choiceOptions.map((opt, index) => ({
     value: String(index),
-    label: textFor(opt.label, language, defaultLanguage),
+    label: (
+      <FormTextNode
+        text={opt.label}
+        language={language}
+        defaultLanguage={defaultLanguage}
+      />
+    ),
   }));
   return (
     <div
@@ -476,9 +585,9 @@ function ChoiceItemField({
         value={selected}
         options={options}
         description={help || undefined}
-        error={errorText}
+        error={errorNode}
         required={required}
-        requiredLabel={messages.required}
+        requiredLabel={requiredLabel}
         disabled={disabled}
         optionClassName="min-h-11 items-center"
         onValueChange={(next) => {
@@ -533,6 +642,7 @@ function RepeatGroupField({
   timeZone,
   instanceVisible,
   instanceRequired,
+  chromeLang,
 }: {
   item: FormItem;
   idPrefix: string;
@@ -549,9 +659,26 @@ function RepeatGroupField({
   timeZone: string;
   instanceVisible?: readonly Readonly<Record<string, boolean>>[];
   instanceRequired?: readonly Readonly<Record<string, boolean>>[];
+  chromeLang?: string;
 }) {
-  const label = textFor(item.label, language, defaultLanguage);
-  const help = textFor(item.help, language, defaultLanguage);
+  const labelEntry = textEntryFor(item.label, language, defaultLanguage);
+  const label = labelEntry?.text ?? '';
+  const labelNode = (
+    <FormTextNode
+      text={item.label}
+      language={language}
+      defaultLanguage={defaultLanguage}
+    />
+  );
+  const hasHelp = textEntryFor(item.help, language, defaultLanguage) !== undefined;
+  const helpNode = hasHelp ? (
+    <FormTextNode
+      text={item.help}
+      language={language}
+      defaultLanguage={defaultLanguage}
+    />
+  ) : undefined;
+  const chromeDir = chromeDirFor(chromeLang, language);
   const instances: FormRepeatInstance[] = Array.isArray(value)
     ? (value as FormRepeatInstance[])
     : [];
@@ -559,11 +686,15 @@ function RepeatGroupField({
   const isRequired = required || effectiveRepeatMin(item) > 0;
   const groupError =
     error && (error.code !== 'invalid_instance' || !error.instanceErrors)
-      ? formatValidationError(error, messages.validation, {
+      ? fieldErrorNode(
           item,
+          error,
+          messages.validation,
+          timeZone,
           language,
           defaultLanguage,
-        })
+          chromeLang,
+        )
       : undefined;
   const instanceKeys = useStableInstanceKeys(instances.length);
   const touched = useRef(new Map<string, Set<string>>());
@@ -576,7 +707,7 @@ function RepeatGroupField({
   const focusAfterAdd = useRef(false);
   const [announcement, setAnnouncement] = useState('');
   const describedBy = joinDescribedBy(
-    help ? `${fieldId}-hint` : undefined,
+    hasHelp ? `${fieldId}-hint` : undefined,
     groupError ? `${fieldId}-error` : undefined,
   );
 
@@ -644,10 +775,14 @@ function RepeatGroupField({
         legend={
           <>
             <span ref={legendRef} tabIndex={-1}>
-              {label}
+              {labelNode}
             </span>
             {isRequired && (
-              <span className="ml-1 text-xs font-normal text-muted-foreground">
+              <span
+                lang={chromeLang}
+                dir={chromeDir}
+                className="ml-1 text-xs font-normal text-muted-foreground"
+              >
                 ({messages.required})
               </span>
             )}
@@ -656,9 +791,9 @@ function RepeatGroupField({
         disabled={disabled}
         aria-describedby={describedBy}
       >
-        {help && (
+        {helpNode && (
           <Text id={`${fieldId}-hint`} size="sm" variant="muted">
-            {help}
+            {helpNode}
           </Text>
         )}
         <div className="flex flex-col gap-stack">
@@ -677,7 +812,17 @@ function RepeatGroupField({
               >
                 {index > 0 && <Separator />}
                 <FieldGroup
-                  legend={messages.instanceHeading(label, index + 1)}
+                  legend={
+                    <FormTextNode
+                      text={item.label}
+                      language={language}
+                      defaultLanguage={defaultLanguage}
+                      fallback=""
+                      format={(groupLabel) =>
+                        messages.instanceHeading(groupLabel, index + 1)
+                      }
+                    />
+                  }
                   disabled={disabled}
                 >
                   <div className="flex flex-col gap-stack">
@@ -707,6 +852,7 @@ function RepeatGroupField({
                         timeZone={timeZone}
                         visibleMap={instanceVisible?.[index]}
                         requiredMap={instanceRequired?.[index]}
+                        chromeLang={chromeLang}
                       />
                     ))}
                     <div className="flex justify-end">
@@ -714,12 +860,18 @@ function RepeatGroupField({
                         type="button"
                         variant="outline"
                         size="sm"
+                        lang={chromeLang}
+                        dir={chromeDir}
                         disabled={!allowRemove}
                         onClick={() => handleRemove(index)}
                         className="h-auto min-h-11 max-w-full whitespace-normal [overflow-wrap:anywhere]"
                       >
                         <Trash2 aria-hidden="true" />
-                        {messages.removeInstance(label, index + 1)}
+                        {chromeTextAroundLabel(
+                          (name) => messages.removeInstance(name, index + 1),
+                          labelEntry,
+                          chromeLang ?? language,
+                        )}
                       </Button>
                     </div>
                   </div>
@@ -737,18 +889,44 @@ function RepeatGroupField({
               ref={addButtonRef}
               type="button"
               variant="outline"
+              lang={chromeLang}
+              dir={chromeDir}
               disabled={!allowAdd}
               onClick={handleAdd}
               className="h-auto min-h-11 max-w-full whitespace-normal [overflow-wrap:anywhere]"
             >
               <Plus aria-hidden="true" />
-              {messages.addInstance(label)}
+              {chromeTextAroundLabel(
+                messages.addInstance,
+                labelEntry,
+                chromeLang ?? language,
+              )}
             </Button>
           </div>
         </div>
       </FieldGroup>
     </div>
   );
+}
+
+function fieldErrorEntry(
+  item: FormItem,
+  error: FormValidationError,
+  messages: FormValidationMessages,
+  timeZone: string,
+  language: string,
+  defaultLanguage: string,
+): FormValidationErrorEntry {
+  const context = { item, language, defaultLanguage };
+  if (item.type === 'datetime' && typeof error.limit === 'string') {
+    const local = Temporal.Instant.from(error.limit).toZonedDateTimeISO(
+      timeZone,
+    );
+    const limit =
+      local.toPlainDateTime().toString().replace('T', ' ') + ' ' + local.offset;
+    return formatValidationErrorEntry({ ...error, limit }, messages, context);
+  }
+  return formatValidationErrorEntry(error, messages, context);
 }
 
 export function fieldErrorText(
@@ -759,16 +937,49 @@ export function fieldErrorText(
   language: string,
   defaultLanguage: string,
 ): string {
-  const context = { item, language, defaultLanguage };
-  if (item.type === 'datetime' && typeof error.limit === 'string') {
-    const local = Temporal.Instant.from(error.limit).toZonedDateTimeISO(
-      timeZone,
-    );
-    const limit =
-      local.toPlainDateTime().toString().replace('T', ' ') + ' ' + local.offset;
-    return formatValidationError({ ...error, limit }, messages, context);
+  return fieldErrorEntry(
+    item,
+    error,
+    messages,
+    timeZone,
+    language,
+    defaultLanguage,
+  ).text;
+}
+
+/**
+ * Resolve a field validation error to a ReactNode carrying `lang` and `dir`
+ * when an author-written message fell back to `defaultLanguage`, or `lang`
+ * when a kit-default message comes from a catalog in another language.
+ */
+export function fieldErrorNode(
+  item: FormItem,
+  error: FormValidationError,
+  messages: FormValidationMessages,
+  timeZone: string,
+  language: string,
+  defaultLanguage: string,
+  chromeLang?: string,
+): ReactNode {
+  const entry = fieldErrorEntry(
+    item,
+    error,
+    messages,
+    timeZone,
+    language,
+    defaultLanguage,
+  );
+  if (entry.language === undefined) {
+    return wrapChromeText(entry.text, chromeLang, language);
   }
-  return formatValidationError(error, messages, context);
+  if (entry.language !== language) {
+    return (
+      <span lang={entry.language} dir={formTextDirection(entry.language)}>
+        {entry.text}
+      </span>
+    );
+  }
+  return entry.text;
 }
 
 /** Render one form definition item using existing app-kit controls. */
@@ -791,27 +1002,46 @@ export function FormFieldItem({
   instanceRequired,
   calculatedText,
   announcedCalculated,
+  chromeLang,
 }: FormFieldItemProps) {
   if (visibleMap !== undefined && ownEntry(visibleMap, item.key) === false) {
     return null;
   }
 
   const fieldId = fieldElementId(idPrefix, item.key);
-  const label = textFor(item.label, language, defaultLanguage);
-  const help = textFor(item.help, language, defaultLanguage);
+  const labelText = textFor(item.label, language, defaultLanguage);
+  const labelNode = (
+    <FormTextNode
+      text={item.label}
+      language={language}
+      defaultLanguage={defaultLanguage}
+    />
+  );
+  const hasHelp =
+    textEntryFor(item.help, language, defaultLanguage) !== undefined;
+  const helpNode = hasHelp ? (
+    <FormTextNode
+      text={item.help}
+      language={language}
+      defaultLanguage={defaultLanguage}
+    />
+  ) : undefined;
+  const chromeDir = chromeDirFor(chromeLang, language);
+  const requiredNode = wrapChromeText(messages.required, chromeLang, language);
   const isRequired =
     requiredMap !== undefined
       ? ownEntry(requiredMap, item.key) === true
       : Boolean(item.required);
   const rawError = ownEntry(errors, item.key);
-  const errorText = rawError
-    ? fieldErrorText(
+  const errorNode = rawError
+    ? fieldErrorNode(
         item,
         rawError,
         messages.validation,
         timeZone,
         language,
         defaultLanguage,
+        chromeLang,
       )
     : undefined;
   const value = ownEntry(values, item.key);
@@ -834,11 +1064,11 @@ export function FormFieldItem({
             weight="medium"
             leading="none"
           >
-            {label}
+            {labelNode}
           </Text>
-          {help && (
+          {helpNode && (
             <Text id={`${fieldId}-hint`} size="sm" variant="muted">
-              {help}
+              {helpNode}
             </Text>
           )}
           <Text
@@ -856,7 +1086,7 @@ export function FormFieldItem({
             className="sr-only"
           >
             {announcedValue !== undefined && announcedValue !== ''
-              ? `${label}: ${announcedValue}`
+              ? `${labelText}: ${announcedValue}`
               : ''}
           </span>
         </div>
@@ -882,13 +1112,14 @@ export function FormFieldItem({
             timeZone={timeZone}
             instanceVisible={ownEntry(instanceVisible, item.key)}
             instanceRequired={ownEntry(instanceRequired, item.key)}
+            chromeLang={chromeLang}
           />
         );
       }
       return (
         <FieldGroup
-          legend={label}
-          description={help || undefined}
+          legend={labelNode}
+          description={helpNode}
           disabled={disabled}
         >
           <div className="flex flex-col gap-stack">
@@ -913,6 +1144,7 @@ export function FormFieldItem({
                 instanceRequired={instanceRequired}
                 calculatedText={calculatedText}
                 announcedCalculated={announcedCalculated}
+                chromeLang={chromeLang}
               />
             ))}
           </div>
@@ -926,11 +1158,11 @@ export function FormFieldItem({
       return (
         <FormField
           id={fieldId}
-          label={label}
-          hint={help || undefined}
-          error={errorText}
+          label={labelNode}
+          hint={helpNode}
+          error={errorNode}
           required={isRequired}
-          requiredLabel={messages.required}
+          requiredLabel={requiredNode}
         >
           {(control) =>
             item.multiline ? (
@@ -972,14 +1204,14 @@ export function FormFieldItem({
         <NumberFieldInput
           item={item}
           fieldId={fieldId}
-          label={label}
-          help={help}
-          error={errorText}
+          label={labelNode}
+          help={helpNode}
+          error={errorNode}
           value={value}
           onChange={(next) => onFieldChange(item.key, next)}
           onBlur={handleBlur}
           required={isRequired}
-          requiredLabel={messages.required}
+          requiredLabel={requiredNode}
           disabled={disabled}
           integer
         />
@@ -990,14 +1222,14 @@ export function FormFieldItem({
         <NumberFieldInput
           item={item}
           fieldId={fieldId}
-          label={label}
-          help={help}
-          error={errorText}
+          label={labelNode}
+          help={helpNode}
+          error={errorNode}
           value={value}
           onChange={(next) => onFieldChange(item.key, next)}
           onBlur={handleBlur}
           required={isRequired}
-          requiredLabel={messages.required}
+          requiredLabel={requiredNode}
           disabled={disabled}
           integer={false}
         />
@@ -1015,12 +1247,16 @@ export function FormFieldItem({
           className="outline-none [&_input]:min-h-11"
         >
           <DateInput
-            badInputMessage={messages.validation.invalidDate}
-            label={label}
-            hint={help || undefined}
-            error={errorText}
+            badInputMessage={wrapChromeText(
+              messages.validation.invalidDate,
+              chromeLang,
+              language,
+            )}
+            label={labelNode}
+            hint={helpNode}
+            error={errorNode}
             required={isRequired}
-            requiredLabel={messages.required}
+            requiredLabel={requiredNode}
             disabled={disabled}
             value={dateValue}
             min={typeof item.min === 'string' ? item.min : undefined}
@@ -1045,12 +1281,16 @@ export function FormFieldItem({
           className="outline-none [&_input]:min-h-11"
         >
           <TimeInput
-            badInputMessage={messages.validation.invalidTime}
-            label={label}
-            hint={help || undefined}
-            error={errorText}
+            badInputMessage={wrapChromeText(
+              messages.validation.invalidTime,
+              chromeLang,
+              language,
+            )}
+            label={labelNode}
+            hint={helpNode}
+            error={errorNode}
             required={isRequired}
-            requiredLabel={messages.required}
+            requiredLabel={requiredNode}
             disabled={disabled}
             value={timeValue}
             min={typeof item.min === 'string' ? item.min : undefined}
@@ -1071,16 +1311,19 @@ export function FormFieldItem({
       return (
         <DateTimeItemField
           fieldId={fieldId}
-          label={label}
-          help={help}
-          error={errorText}
+          label={labelNode}
+          help={helpNode}
+          error={errorNode}
           value={value}
           onChange={(next) => onFieldChange(item.key, next)}
           onBlur={handleBlur}
           required={isRequired}
+          requiredLabel={requiredNode}
           messages={messages}
           disabled={disabled}
           timeZone={timeZone}
+          language={language}
+          chromeLang={chromeLang}
         />
       );
 
@@ -1095,17 +1338,23 @@ export function FormFieldItem({
           className="outline-none"
         >
           <RadioGroup
-            label={label}
+            label={labelNode}
             name={fieldId}
             value={selected}
             options={[
-              { value: 'true', label: messages.yes },
-              { value: 'false', label: messages.no },
+              {
+                value: 'true',
+                label: wrapChromeText(messages.yes, chromeLang, language),
+              },
+              {
+                value: 'false',
+                label: wrapChromeText(messages.no, chromeLang, language),
+              },
             ]}
-            description={help || undefined}
-            error={errorText}
+            description={helpNode}
+            error={errorNode}
             required={isRequired}
-            requiredLabel={messages.required}
+            requiredLabel={requiredNode}
             disabled={disabled}
             optionClassName="min-h-11 items-center"
             onValueChange={(next) => onFieldChange(item.key, next === 'true')}
@@ -1119,14 +1368,14 @@ export function FormFieldItem({
         <ChoiceItemField
           item={item}
           fieldId={fieldId}
-          label={label}
-          help={help}
-          errorText={errorText}
+          label={labelNode}
+          help={helpNode}
+          errorNode={errorNode}
           value={value}
           language={language}
           defaultLanguage={defaultLanguage}
           required={isRequired}
-          messages={messages}
+          requiredLabel={requiredNode}
           disabled={disabled}
           onFieldChange={onFieldChange}
           onBlur={handleBlur}
@@ -1139,8 +1388,8 @@ export function FormFieldItem({
         : [];
       const options = item.options ?? [];
       const describedBy = joinDescribedBy(
-        help ? `${fieldId}-hint` : undefined,
-        errorText ? `${fieldId}-error` : undefined,
+        hasHelp ? `${fieldId}-hint` : undefined,
+        errorNode ? `${fieldId}-error` : undefined,
       );
 
       function toggleOption(optionValue: string, checked: boolean) {
@@ -1157,9 +1406,13 @@ export function FormFieldItem({
         <FieldGroup
           legend={
             <>
-              {label}
+              {labelNode}
               {isRequired && (
-                <span className="ml-1 text-xs font-normal text-muted-foreground">
+                <span
+                  lang={chromeLang}
+                  dir={chromeDir}
+                  className="ml-1 text-xs font-normal text-muted-foreground"
+                >
                   ({messages.required})
                 </span>
               )}
@@ -1169,15 +1422,14 @@ export function FormFieldItem({
           aria-describedby={describedBy}
           onBlur={(event) => handleContainerBlur(event, handleBlur)}
         >
-          {help && (
+          {helpNode && (
             <Text id={`${fieldId}-hint`} size="sm" variant="muted">
-              {help}
+              {helpNode}
             </Text>
           )}
           <div className="grid gap-inline">
             {options.map((opt, index) => {
               const optionId = index === 0 ? fieldId : `${fieldId}-${index}`;
-              const optionLabel = textFor(opt.label, language, defaultLanguage);
               const isChecked = selected.includes(opt.value);
               return (
                 <label
@@ -1191,20 +1443,26 @@ export function FormFieldItem({
                     id={optionId}
                     checked={isChecked}
                     disabled={disabled}
-                    aria-invalid={errorText ? true : undefined}
+                    aria-invalid={errorNode ? true : undefined}
                     aria-describedby={describedBy}
                     onCheckedChange={(state) =>
                       toggleOption(opt.value, state === true)
                     }
                   />
-                  <span className="text-sm font-medium">{optionLabel}</span>
+                  <span className="text-sm font-medium">
+                    <FormTextNode
+                      text={opt.label}
+                      language={language}
+                      defaultLanguage={defaultLanguage}
+                    />
+                  </span>
                 </label>
               );
             })}
           </div>
-          {errorText && (
+          {errorNode && (
             <Text id={`${fieldId}-error`} size="sm" variant="destructive">
-              {errorText}
+              {errorNode}
             </Text>
           )}
         </FieldGroup>
@@ -1217,7 +1475,8 @@ export function FormFieldItem({
       if (scale.min >= scale.max || step <= 0 || step > scale.max - scale.min) {
         return (
           <Text id={fieldId} variant="destructive">
-            {label} — {messages.invalidScale}
+            {labelNode} —{' '}
+            {wrapChromeText(messages.invalidScale, chromeLang, language)}
           </Text>
         );
       }
@@ -1230,17 +1489,19 @@ export function FormFieldItem({
       );
       const hasValue = typeof value === 'number' && Number.isFinite(value);
       const sliderValue = hasValue ? value : scale.min;
-      const minLabel = textFor(scale.minLabel, language, defaultLanguage);
-      const maxLabel = textFor(scale.maxLabel, language, defaultLanguage);
+      const hasMinLabel =
+        textEntryFor(scale.minLabel, language, defaultLanguage) !== undefined;
+      const hasMaxLabel =
+        textEntryFor(scale.maxLabel, language, defaultLanguage) !== undefined;
 
       return (
         <FormField
           id={fieldId}
-          label={label}
-          hint={help || undefined}
-          error={errorText}
+          label={labelNode}
+          hint={helpNode}
+          error={errorNode}
           required={isRequired}
-          requiredLabel={messages.required}
+          requiredLabel={requiredNode}
         >
           {(control) => (
             <div
@@ -1308,26 +1569,51 @@ export function FormFieldItem({
               </div>
               <div className="flex items-baseline justify-between gap-inline text-xs text-muted-foreground tabular-nums">
                 {isRequired && (
-                  <span id={fieldId + '-required'} className="sr-only">
+                  <span
+                    id={fieldId + '-required'}
+                    lang={chromeLang}
+                    dir={chromeDir}
+                    className="sr-only"
+                  >
                     {messages.required}
                   </span>
                 )}
                 <span id={fieldId + '-minimum'}>
                   {scale.min}
-                  {minLabel ? ` · ${minLabel}` : ''}
+                  {hasMinLabel && (
+                    <>
+                      {' · '}
+                      <FormTextNode
+                        text={scale.minLabel}
+                        language={language}
+                        defaultLanguage={defaultLanguage}
+                      />
+                    </>
+                  )}
                 </span>
                 <Text
                   as="span"
                   size="sm"
                   weight="medium"
                   variant={hasValue ? 'default' : 'muted'}
+                  lang={!hasValue ? chromeLang : undefined}
+                  dir={!hasValue ? chromeDir : undefined}
                   className="tabular-nums"
                 >
                   {hasValue ? String(value) : messages.scaleNotSelected}
                 </Text>
                 <span id={fieldId + '-maximum'}>
                   {lastOnGrid}
-                  {maxLabel ? ` · ${maxLabel}` : ''}
+                  {hasMaxLabel && (
+                    <>
+                      {' · '}
+                      <FormTextNode
+                        text={scale.maxLabel}
+                        language={language}
+                        defaultLanguage={defaultLanguage}
+                      />
+                    </>
+                  )}
                 </span>
               </div>
             </div>

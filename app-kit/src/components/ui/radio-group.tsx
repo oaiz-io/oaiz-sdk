@@ -20,7 +20,7 @@ export interface RadioGroupProps {
   description?: ReactNode;
   error?: ReactNode;
   required?: boolean;
-  requiredLabel?: string;
+  requiredLabel?: ReactNode;
   disabled?: boolean;
   className?: string;
   optionClassName?: string;
