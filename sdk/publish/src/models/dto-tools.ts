@@ -7,6 +7,7 @@ export const DtoTools = {
   CompareWorkflowVersions: "compare_workflow_versions",
   CreateCustomIntegration: "create_custom_integration",
   Decide: "decide",
+  DeclareDefinition: "declare_definition",
   DemoEvent: "demo_event",
   DescribeDefinition: "describe_definition",
   EventCreate: "event_create",
@@ -49,6 +50,7 @@ export const DtoTools = {
   ListDefinitions: "list_definitions",
   PeopleAndTeamsChange: "people_and_teams_change",
   PeopleAndTeamsGet: "people_and_teams_get",
+  RemoveDefinition: "remove_definition",
   RequestToolAccess: "request_tool_access",
   ResourceAccessChange: "resource_access_change",
   ResourceAccessGet: "resource_access_get",
@@ -68,5 +70,6 @@ export const DtoTools = {
   StorageQuery: "storage_query",
   StorageSchemaInspect: "storage_schema_inspect",
   StructuredQuestion: "structured_question",
+  UpdateDefinition: "update_definition",
 } as const;
 export type DtoTools = (typeof DtoTools)[keyof typeof DtoTools];
