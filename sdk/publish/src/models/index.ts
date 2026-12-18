@@ -164,6 +164,8 @@ export * from "./dto-knowledge-reference-dto";
 export * from "./dto-knowledge-version-body-output";
 export * from "./dto-llm";
 export * from "./dto-llm-call-usage-dto";
+export * from "./dto-library-move-tool-output";
+export * from "./dto-library-search-item-kind";
 export * from "./dto-list-storage-bucket-objects-input";
 export * from "./dto-list-storage-bucket-objects-output";
 export * from "./dto-lookup-storage-bucket-input";

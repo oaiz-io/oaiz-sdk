@@ -258,6 +258,8 @@ export type {
   DtoKnowledgeVersionBodyOutput,
   DtoLLM,
   DtoLLMCallUsageDTO,
+  DtoLibraryMoveToolOutput,
+  DtoLibrarySearchItemKind,
   DtoMessageRole,
   DtoMessageType,
   DtoOperationOutput,

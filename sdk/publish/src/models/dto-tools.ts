@@ -44,6 +44,7 @@ export const DtoTools = {
   KnowledgeGet: "knowledge_get",
   KnowledgeSearch: "knowledge_search",
   KnowledgeUpdate: "knowledge_update",
+  LibraryMove: "library_move",
   LibrarySearch: "library_search",
   ListDefinitions: "list_definitions",
   PeopleAndTeamsChange: "people_and_teams_change",
