@@ -29,6 +29,8 @@ export const DtoLLM = {
   GoogleGemini4Hydrogen: "google/gemini-4-hydrogen",
   GoogleGemini4Neon: "google/gemini-4-neon",
   GroqGptOss20b: "groq/gpt-oss-20b",
+  MistralMistral5Flash: "mistral/mistral-5-flash",
+  MistralMistral5Nano: "mistral/mistral-5-nano",
   MistralMistralLarge4: "mistral/mistral-large-4",
   OpenaiGpt41: "openai/gpt-4.1",
   OpenaiGpt41Mini: "openai/gpt-4.1-mini",
