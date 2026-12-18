@@ -38,7 +38,7 @@ const sheetVariants = cva(
       side: {
         top: 'inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
         bottom:
-          'inset-x-0 bottom-0 border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
+          'inset-x-0 bottom-0 max-h-[90dvh] rounded-t-lg border-t px-stack pb-[max(1rem,var(--safe-area-bottom))] [&>[data-slot=sheet-header]]:pr-10 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
         left: 'inset-y-0 left-0 h-full border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
         right:
           'inset-y-0 right-0 h-full border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
@@ -75,6 +75,8 @@ interface SheetContentProps
     VariantProps<typeof sheetVariants> {
   /** Name of the close button. Defaults to the `UiLabelsProvider` label. */
   closeLabel?: string;
+  /** Show the decorative handle on a bottom sheet. */
+  showHandle?: boolean;
 }
 
 const SheetContent = React.forwardRef<
@@ -88,6 +90,7 @@ const SheetContent = React.forwardRef<
       className,
       children,
       closeLabel,
+      showHandle = true,
       onPointerDownCapture,
       onPointerUpCapture,
       onClickCapture,
@@ -121,8 +124,22 @@ const SheetContent = React.forwardRef<
           {...pointerCloseFocus}
           {...props}
         >
+          {side === 'bottom' && showHandle && (
+            <span
+              aria-hidden="true"
+              data-slot="sheet-handle"
+              className="absolute top-inline left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30"
+            />
+          )}
           {children}
-          <SheetPrimitive.Close className="absolute right-stack top-stack flex h-6 w-6 items-center justify-center rounded-sm opacity-70 outline-none ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-muted">
+          <SheetPrimitive.Close
+            className={cn(
+              'absolute flex items-center justify-center rounded-sm opacity-70 outline-none ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-muted',
+              side === 'bottom'
+                ? 'right-inline top-inset size-11'
+                : 'right-stack top-stack h-6 w-6',
+            )}
+          >
             <X className="h-4 w-4" />
             <span className="sr-only">{closeLabel ?? labels.close}</span>
           </SheetPrimitive.Close>
@@ -138,6 +155,7 @@ const SheetHeader = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
+    data-slot="sheet-header"
     className={cn(
       'flex flex-col space-y-2 text-center mobile:text-left',
       className,

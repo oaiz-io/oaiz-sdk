@@ -784,6 +784,7 @@
       ],
       "registryDependencies": [
         "utils",
+        "badge",
         "text"
       ],
       "files": [
