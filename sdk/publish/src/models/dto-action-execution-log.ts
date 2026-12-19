@@ -26,4 +26,5 @@ export interface DtoActionExecutionLog {
   workflowTraceId?: string;
   workflowUuid?: string;
   workflowVersionId?: string;
+  workflowVersionNumber?: number;
 }

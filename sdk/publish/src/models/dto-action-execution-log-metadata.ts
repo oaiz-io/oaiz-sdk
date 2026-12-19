@@ -20,5 +20,6 @@ export interface DtoActionExecutionLogMetadata {
   uuid: string;
   workflowTraceId?: string;
   workflowVersionId?: string;
+  workflowVersionNumber?: number;
   workflows: models.DtoWorkflowMinimalMetadata[] | null;
 }
