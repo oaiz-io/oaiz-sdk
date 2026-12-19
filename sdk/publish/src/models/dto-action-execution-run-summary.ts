@@ -7,6 +7,7 @@ export interface DtoActionExecutionRunSummary {
   emittedOutput: boolean;
   executionUuids: string[] | null;
   jobs: models.DtoActionExecutionRunJobSummary[] | null;
+  movedFromWorkflowVersionNumber?: number;
   organisationUuid: string;
   sourceExecutionUuid?: string;
   startedAt?: string;
@@ -15,4 +16,5 @@ export interface DtoActionExecutionRunSummary {
   stoppedAtJobUuid?: string;
   totalSteps: number;
   workflowTraceId: string;
+  workflowVersionNumber?: number;
 }

@@ -7,6 +7,10 @@ export interface DtoActionExecutionLogMetadata {
   initiationOrigin?: models.DtoExecutionInitiationOrigin;
   jobName: string;
   jobUuid: string;
+  movedAt?: string;
+  movedByUserId?: string;
+  movedToWorkflowVersionId?: string;
+  movedToWorkflowVersionNumber?: number;
   organisationUuid: string;
   publishedEvents: models.DtoEventMinimalMetadata[] | null;
   sourceExecutionUuid?: string;

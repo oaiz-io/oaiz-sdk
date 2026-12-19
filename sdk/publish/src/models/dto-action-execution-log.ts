@@ -12,6 +12,10 @@ export interface DtoActionExecutionLog {
   jobVersionId?: string;
   llmCalls?: models.DtoActionExecutionLLMCall[];
   logs: models.DtoActionLogOutput[] | null;
+  movedAt?: string;
+  movedByUserId?: string;
+  movedToWorkflowVersionId?: string;
+  movedToWorkflowVersionNumber?: number;
   organisationUuid: string;
   publishedEventUuids?: string[];
   publishedEvents?: models.DtoEventMinimalMetadata[];
