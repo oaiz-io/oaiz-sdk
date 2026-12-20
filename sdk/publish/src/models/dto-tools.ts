@@ -58,7 +58,6 @@ export const DtoTools = {
   SetWorkflowStatus: "set_workflow_status",
   ShareSubjectSearch: "share_subject_search",
   StorageBucketCreate: "storage_bucket_create",
-  StorageBucketShare: "storage_bucket_share",
   StorageDatabaseCreate: "storage_database_create",
   StorageDatabaseList: "storage_database_list",
   StorageExecute: "storage_execute",

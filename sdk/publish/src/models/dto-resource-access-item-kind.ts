@@ -1,5 +1,6 @@
 export const DtoResourceAccessItemKind = {
   App: "app",
+  Bucket: "bucket",
   Database: "database",
   EventType: "eventType",
   Folder: "folder",
