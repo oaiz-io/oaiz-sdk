@@ -66,7 +66,7 @@
      these are not Tailwind's values: the scale is shifted up one notch from its
      4/6/8. A genuine one-off corner still has `rounded-[…]`. */
   --radius-md: 0.5rem;
-  --radius-sm: calc(var(--radius-md) - 0.125rem);
+  --radius-sm: max(0rem, calc(var(--radius-md) - 0.125rem));
   --radius-lg: calc(var(--radius-md) + 0.25rem);
   --radius: initial;
   --radius-xs: initial;
@@ -79,8 +79,10 @@
 /* Heading's family. An app theme sets --role-heading-font; without it, headings
    use --font-sans. `inline` resolves the role where the heading sits, so a
    scoped override applies; `static` keeps --font-heading readable on :root. */
-:root {
-  --role-heading-font: initial;
+@layer base {
+  :root {
+    --role-heading-font: initial;
+  }
 }
 
 @theme static inline {
@@ -94,8 +96,9 @@
    Named for WHAT they are (color + shade)
    */
 
-:root {
-  /*
+@layer base {
+  :root {
+    /*
      5-STEP OKLCH PRIMITIVE PALETTE
 
      Every family shares step lightness and sets chroma per family. Each
@@ -106,160 +109,160 @@
        Step 4: Solid / Action (L=0.54)
        Step 5: High-Contrast Text (L=0.41)
      */
-  --palette-white: oklch(1 0 0);
+    --palette-white: oklch(1 0 0);
 
-  --palette-zinc-1: oklch(0.97 0.001 260);
-  --palette-zinc-2: oklch(0.92 0.003 260);
-  --palette-zinc-3: oklch(0.8 0.007 260);
-  --palette-zinc-4: oklch(0.5 0.01 260);
-  --palette-zinc-5: oklch(0.41 0.005 260);
-  /* Dark-theme surfaces, darker than the five-step ladder. */
-  --palette-zinc-6: oklch(0.29 0.005 260);
-  --palette-zinc-7: oklch(0.22 0.005 260);
+    --palette-zinc-1: oklch(0.97 0.001 260);
+    --palette-zinc-2: oklch(0.92 0.003 260);
+    --palette-zinc-3: oklch(0.8 0.007 260);
+    --palette-zinc-4: oklch(0.5 0.01 260);
+    --palette-zinc-5: oklch(0.41 0.005 260);
+    /* Dark-theme surfaces, darker than the five-step ladder. */
+    --palette-zinc-6: oklch(0.29 0.005 260);
+    --palette-zinc-7: oklch(0.22 0.005 260);
 
-  --palette-blue-1: oklch(0.97 0.014 253);
-  --palette-blue-2: oklch(0.92 0.039 253);
-  --palette-blue-3: oklch(0.8 0.103 253);
-  --palette-blue-4: oklch(0.54 0.166 253);
-  --palette-blue-5: oklch(0.41 0.126 253);
+    --palette-blue-1: oklch(0.97 0.014 253);
+    --palette-blue-2: oklch(0.92 0.039 253);
+    --palette-blue-3: oklch(0.8 0.103 253);
+    --palette-blue-4: oklch(0.54 0.166 253);
+    --palette-blue-5: oklch(0.41 0.126 253);
 
-  --palette-green-1: oklch(0.97 0.015 149);
-  --palette-green-2: oklch(0.92 0.038 149);
-  --palette-green-3: oklch(0.8 0.092 149);
-  --palette-green-4: oklch(0.54 0.152 149);
-  --palette-green-5: oklch(0.41 0.115 149);
+    --palette-green-1: oklch(0.97 0.015 149);
+    --palette-green-2: oklch(0.92 0.038 149);
+    --palette-green-3: oklch(0.8 0.092 149);
+    --palette-green-4: oklch(0.54 0.152 149);
+    --palette-green-5: oklch(0.41 0.115 149);
 
-  --palette-red-1: oklch(0.97 0.014 24);
-  --palette-red-2: oklch(0.92 0.04 24);
-  --palette-red-3: oklch(0.8 0.114 24);
-  --palette-red-4: oklch(0.54 0.218 24);
-  --palette-red-5: oklch(0.41 0.166 24);
+    --palette-red-1: oklch(0.97 0.014 24);
+    --palette-red-2: oklch(0.92 0.04 24);
+    --palette-red-3: oklch(0.8 0.114 24);
+    --palette-red-4: oklch(0.54 0.218 24);
+    --palette-red-5: oklch(0.41 0.166 24);
 
-  --palette-amber-1: oklch(0.97 0.031 85);
-  --palette-amber-2: oklch(0.92 0.083 85);
-  --palette-amber-3: oklch(0.8 0.125 85);
-  --palette-amber-4: oklch(0.78 0.158 92);
-  --palette-amber-5: oklch(0.41 0.083 85);
+    --palette-amber-1: oklch(0.97 0.031 85);
+    --palette-amber-2: oklch(0.92 0.083 85);
+    --palette-amber-3: oklch(0.8 0.125 85);
+    --palette-amber-4: oklch(0.78 0.158 92);
+    --palette-amber-5: oklch(0.41 0.083 85);
 
-  /* Chart series hues. Each has one shade per theme and no other use: the status
+    /* Chart series hues. Each has one shade per theme and no other use: the status
      families above keep their meaning. Light shades stay just above the 3:1
      graphic contrast floor; dark shades are softened. Lightness varies a little
      between series so neighbours still differ for colour-blind readers. */
-  --palette-chart-violet-light: oklch(0.64 0.17 285);
-  --palette-chart-violet-dark: oklch(0.7 0.13 285);
-  --palette-chart-orange-light: oklch(0.64 0.14 60);
-  --palette-chart-orange-dark: oklch(0.7 0.12 60);
-  --palette-chart-sky-light: oklch(0.64 0.108 225);
-  --palette-chart-sky-dark: oklch(0.7 0.1 225);
-  --palette-chart-pink-light: oklch(0.68 0.17 335);
-  --palette-chart-pink-dark: oklch(0.74 0.14 335);
-  --palette-chart-neutral-light: oklch(0.64 0.01 260);
-  --palette-chart-neutral-dark: oklch(0.7 0.007 260);
+    --palette-chart-violet-light: oklch(0.64 0.17 285);
+    --palette-chart-violet-dark: oklch(0.7 0.13 285);
+    --palette-chart-orange-light: oklch(0.64 0.14 60);
+    --palette-chart-orange-dark: oklch(0.7 0.12 60);
+    --palette-chart-sky-light: oklch(0.64 0.108 225);
+    --palette-chart-sky-dark: oklch(0.7 0.1 225);
+    --palette-chart-pink-light: oklch(0.68 0.17 335);
+    --palette-chart-pink-dark: oklch(0.74 0.14 335);
+    --palette-chart-neutral-light: oklch(0.64 0.01 260);
+    --palette-chart-neutral-dark: oklch(0.7 0.007 260);
 
-  /* Semantic role mappings (light theme) */
-  /* Neutral roles share anchors; interaction surfaces derive from the scale. */
-  --role-background: var(--palette-white);
-  --role-foreground: var(--palette-zinc-5);
-  --role-card: var(--role-background);
-  --role-popover: var(--role-background);
-  --role-primary: var(--role-foreground);
-  --role-primary-foreground: var(--palette-zinc-1);
-  --role-muted: var(--palette-zinc-1);
-  --role-muted-foreground: var(--palette-zinc-4);
-  /* Highlighted rows and hovered controls; differs from card and popover. */
-  --role-accent: var(--role-muted);
-  --role-ring: var(--palette-blue-4);
-  --role-warning-foreground: oklch(
-    from var(--palette-zinc-5) calc(l * 0.78) c h
-  );
-  --role-canvas-edge: var(--palette-zinc-4);
-  --role-text-shimmer-base: var(--palette-zinc-6);
-  --role-text-shimmer-highlight: var(--palette-zinc-4);
-  --role-border: var(--palette-zinc-2);
-  /* The boundary or off-state fill of a control: at least 3:1 against the
+    /* Semantic role mappings (light theme) */
+    /* Neutral roles share anchors; interaction surfaces derive from the scale. */
+    --role-background: var(--palette-white);
+    --role-foreground: var(--palette-zinc-5);
+    --role-card: var(--role-background);
+    --role-popover: var(--role-background);
+    --role-primary: var(--role-foreground);
+    --role-primary-foreground: var(--palette-zinc-1);
+    --role-muted: var(--palette-zinc-1);
+    --role-muted-foreground: var(--palette-zinc-4);
+    /* Highlighted rows and hovered controls; differs from card and popover. */
+    --role-accent: var(--role-muted);
+    --role-ring: var(--palette-blue-4);
+    --role-warning-foreground: oklch(
+      from var(--palette-zinc-5) calc(l * 0.78) c h
+    );
+    --role-canvas-edge: var(--palette-zinc-4);
+    --role-text-shimmer-base: var(--palette-zinc-6);
+    --role-text-shimmer-highlight: var(--palette-zinc-4);
+    --role-border: var(--palette-zinc-2);
+    /* The boundary or off-state fill of a control: at least 3:1 against the
      page, card, popover and muted surfaces. */
-  --role-input: oklch(from var(--palette-zinc-4) 0.63 c h);
-  --role-input-fill: var(--role-muted);
-  --role-input-fill-hover: var(--palette-zinc-2);
-  --role-surface-hover: var(--palette-zinc-1);
-  --role-sidebar: var(--role-background);
-  --role-sidebar-foreground: var(--role-muted-foreground);
-  --role-sidebar-primary: var(--role-primary);
-  --role-sidebar-primary-foreground: var(--role-primary-foreground);
-  --role-sidebar-accent: var(--role-muted);
-  --role-sidebar-accent-foreground: var(--role-foreground);
-  --role-sidebar-border: var(--role-border);
-  --role-sidebar-ring: var(--role-ring);
-  --role-sidebar-selected: var(--role-surface-hover);
-  --role-sidebar-selected-pressed: var(--palette-zinc-2);
-  --role-nav-rail: var(--palette-zinc-1);
-  --role-library-preview: var(--role-nav-rail);
-  /* A selected segment takes the primary fill, at least 3:1 against the track. */
-  --role-segmented-track: var(--role-background);
-  --role-segmented-hover: var(--role-muted);
-  --role-segmented-selected: var(--role-primary);
-  --role-segmented-selected-foreground: var(--role-primary-foreground);
+    --role-input: oklch(from var(--palette-zinc-4) 0.63 c h);
+    --role-input-fill: var(--role-muted);
+    --role-input-fill-hover: var(--role-border);
+    --role-surface-hover: var(--role-muted);
+    --role-sidebar: var(--role-background);
+    --role-sidebar-foreground: var(--role-muted-foreground);
+    --role-sidebar-primary: var(--role-primary);
+    --role-sidebar-primary-foreground: var(--role-primary-foreground);
+    --role-sidebar-accent: var(--role-muted);
+    --role-sidebar-accent-foreground: var(--role-foreground);
+    --role-sidebar-border: var(--role-border);
+    --role-sidebar-ring: var(--role-ring);
+    --role-sidebar-selected: var(--role-surface-hover);
+    --role-sidebar-selected-pressed: var(--role-border);
+    --role-nav-rail: var(--palette-zinc-1);
+    --role-library-preview: var(--role-nav-rail);
+    /* A selected segment takes the primary fill, at least 3:1 against the track. */
+    --role-segmented-track: var(--role-background);
+    --role-segmented-hover: var(--role-muted);
+    --role-segmented-selected: var(--role-primary);
+    --role-segmented-selected-foreground: var(--role-primary-foreground);
 
-  /* Status pills sit between pale feedback surfaces and solid actions. */
-  --role-badge-success: var(--palette-green-3);
-  --role-badge-success-foreground: var(--palette-green-5);
-  --role-badge-warning: var(--palette-amber-3);
-  --role-badge-warning-foreground: var(--palette-amber-5);
-  --role-badge-neutral: var(--palette-zinc-3);
-  --role-badge-neutral-foreground: var(--palette-zinc-5);
+    /* Status pills sit between pale feedback surfaces and solid actions. */
+    --role-badge-success: var(--palette-green-3);
+    --role-badge-success-foreground: var(--palette-green-5);
+    --role-badge-warning: var(--palette-amber-3);
+    --role-badge-warning-foreground: var(--palette-amber-5);
+    --role-badge-neutral: var(--palette-zinc-3);
+    --role-badge-neutral-foreground: var(--palette-zinc-5);
 
-  /* Soft feedback pairs reverse with the theme; solid pairs retain light ink. */
-  --role-info-bg: var(--palette-blue-2);
-  --role-info-text: var(--palette-blue-5);
-  --role-success-bg-subtle: var(--palette-green-2);
-  --role-success-text: var(--palette-green-5);
-  --role-destructive-bg-subtle: var(--palette-red-2);
-  --role-destructive-text: var(--palette-red-5);
-  --role-warning-bg-subtle: var(--palette-amber-2);
-  --role-warning-text: var(--palette-amber-5);
-  --role-knowledge-bg: var(--palette-amber-1);
-  --role-favourite: var(--palette-amber-5);
-  --role-recording: var(--palette-red-5);
-  --role-chart-1: var(--palette-chart-violet-light);
-  --role-chart-2: var(--palette-chart-orange-light);
-  --role-chart-3: var(--palette-chart-sky-light);
-  --role-chart-4: var(--palette-chart-pink-light);
-  --role-chart-5: var(--palette-chart-neutral-light);
+    /* Soft feedback pairs reverse with the theme; solid pairs retain light ink. */
+    --role-info-bg: var(--palette-blue-2);
+    --role-info-text: var(--palette-blue-5);
+    --role-success-bg-subtle: var(--palette-green-2);
+    --role-success-text: var(--palette-green-5);
+    --role-destructive-bg-subtle: var(--palette-red-2);
+    --role-destructive-text: var(--palette-red-5);
+    --role-warning-bg-subtle: var(--palette-amber-2);
+    --role-warning-text: var(--palette-amber-5);
+    --role-knowledge-bg: var(--palette-amber-1);
+    --role-favourite: var(--palette-amber-5);
+    --role-recording: var(--palette-red-5);
+    --role-chart-1: var(--palette-chart-violet-light);
+    --role-chart-2: var(--palette-chart-orange-light);
+    --role-chart-3: var(--palette-chart-sky-light);
+    --role-chart-4: var(--palette-chart-pink-light);
+    --role-chart-5: var(--palette-chart-neutral-light);
 
-  /* Parser roles share four inks, independent of feedback semantics. */
-  --role-code-key-text: var(--palette-red-4);
-  --role-code-string-text: var(--palette-green-5);
-  --role-code-number-text: var(--role-code-key-text);
-  --role-code-null-text: var(--role-muted-foreground);
-  --role-code-punctuation-text: var(--palette-blue-5);
+    /* Parser roles share four inks, independent of feedback semantics. */
+    --role-code-key-text: var(--palette-red-4);
+    --role-code-string-text: var(--palette-green-5);
+    --role-code-number-text: var(--role-code-key-text);
+    --role-code-null-text: var(--role-muted-foreground);
+    --role-code-punctuation-text: var(--palette-blue-5);
 
-  /* Brand marks keep their fixed physical colors. */
-  --role-logo-yellow: hsl(47 100% 51%);
-  --role-logo-petal: #d1529d;
+    /* Brand marks keep their fixed physical colors. */
+    --role-logo-yellow: hsl(47 100% 51%);
+    --role-logo-petal: #d1529d;
 
-  /* The flower loading mark keeps its artwork colors in both themes. */
-  --role-orb-blue: #308aea;
-  --role-orb-lime: #9fdf40;
-  --role-orb-green: #75bf0c;
-  --role-orb-lime-bright: #9ae530;
-  --role-orb-gold: #ebc550;
-  --role-orb-blue-muted: #6193b3;
-  --role-orb-cream: #f3d588;
-  --role-orb-red: #ea3030;
-  --role-orb-orange: #ea7730;
-  --role-orb-amber: #eab830;
-  --role-orb-center-light: #fff471;
-  --role-orb-center: #ffeb00;
+    /* The flower loading mark keeps its artwork colors in both themes. */
+    --role-orb-blue: #308aea;
+    --role-orb-lime: #9fdf40;
+    --role-orb-green: #75bf0c;
+    --role-orb-lime-bright: #9ae530;
+    --role-orb-gold: #ebc550;
+    --role-orb-blue-muted: #6193b3;
+    --role-orb-cream: #f3d588;
+    --role-orb-red: #ea3030;
+    --role-orb-orange: #ea7730;
+    --role-orb-amber: #eab830;
+    --role-orb-center-light: #fff471;
+    --role-orb-center: #ffeb00;
 
-  /* Motion Primitives — the raw millisecond scale the semantic
+    /* Motion Primitives — the raw millisecond scale the semantic
      `--transition-duration-*` tokens below are built from. */
-  --duration-150: 150ms;
-  --duration-200: 200ms;
-  --duration-300: 300ms;
-  --duration-350: 350ms;
-  --duration-500: 500ms;
+    --duration-150: 150ms;
+    --duration-200: 200ms;
+    --duration-300: 300ms;
+    --duration-350: 350ms;
+    --duration-500: 500ms;
 
-  /* Elevation tint (Light Mode)
+    /* Elevation tint (Light Mode)
 
      Shadow *geometry* lives in the `@theme` block below and is identical in
      both themes; only the ink changes. Splitting them this way is what lets a
@@ -268,51 +271,72 @@
      read. Indirecting through a colour keeps the utility theme-reactive and
      keeps Tailwind's `--tw-shadow-color` hook intact, so `shadow-primary/20`
      and friends still tint the shadow. */
-  --shadow-tint-weak: rgb(0 0 0 / 0.05);
-  --shadow-tint: rgb(0 0 0 / 0.1);
-  --shadow-tint-strong: rgb(0 0 0 / 0.25);
+    --shadow-tint-weak: rgb(0 0 0 / 0.05);
+    --shadow-tint: rgb(0 0 0 / 0.1);
+    --shadow-tint-strong: rgb(0 0 0 / 0.25);
 
-  /* Layout Dimensions */
-  --layout-header-height: 3rem;
-  --layout-sidebar-width: 16rem;
-  --layout-sidebar-collapsed: 3rem;
-  --layout-container-max: 96rem;
+    /* Layout Dimensions */
+    --layout-header-height: 3rem;
+    --layout-sidebar-width: 16rem;
+    --layout-sidebar-collapsed: 3rem;
+    --layout-container-max: 96rem;
 
-  /* Touch Targets (Ergonomics) */
-  --touch-target-min: 2.75rem; /* 44px - WCAG 2.5.5 / Apple HIG minimum */
-  --touch-target-compact: 2.25rem; /* 36px - dense touch target */
-  --touch-target-comfortable: 3rem; /* 48px - comfortable touch target (Android) */
+    /* Touch Targets (Ergonomics) */
+    --touch-target-min: 2.75rem; /* 44px - WCAG 2.5.5 / Apple HIG minimum */
+    --touch-target-compact: 2.25rem; /* 36px - dense touch target */
+    --touch-target-comfortable: 3rem; /* 48px - comfortable touch target (Android) */
 
-  /* Safe Area Insets (Mobile viewport) */
-  --safe-area-top: env(safe-area-inset-top, 0px);
-  --safe-area-right: env(safe-area-inset-right, 0px);
-  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-area-left: env(safe-area-inset-left, 0px);
+    /* Safe Area Insets (Mobile viewport) */
+    --safe-area-top: env(safe-area-inset-top, 0px);
+    --safe-area-right: env(safe-area-inset-right, 0px);
+    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-area-left: env(safe-area-inset-left, 0px);
 
-  /* Mobile Shell Heights */
-  --mobile-header-height: 3.5rem;
-  --mobile-nav-height: 4rem;
+    /* Mobile Shell Heights */
+    --mobile-header-height: 3.5rem;
+    --mobile-nav-height: 4rem;
 
-  /* The page gutter steps up with the viewport. It is a primitive rather than
+    /* Brand kit logo image URLs; overridden by unlayered brand kit theme.css. */
+    --brand-logo-light: none;
+    --brand-logo-dark: none;
+
+    /* The page gutter steps up with the viewport. It is a primitive rather than
      a literal in `@theme` so it stays reactive: `--spacing-page` below points
      at it, the `*-page` utilities emit `var(--spacing-page)`, and redefining
      this one value under a media query retunes every `px-page` on the page.
      Same trick as `--shadow-tint-*` for dark mode. */
-  --layout-page-gutter: 1rem;
-}
+    --layout-page-gutter: 1rem;
+  }
 
-/* --breakpoint-half */
-@media (min-width: 56.25rem) {
-  :root {
-    --layout-page-gutter: 1.5rem;
+  /* --breakpoint-half */
+  @media (min-width: 56.25rem) {
+    :root {
+      --layout-page-gutter: 1.5rem;
+    }
+  }
+
+  /* --breakpoint-normal */
+  @media (min-width: 75rem) {
+    :root {
+      --layout-page-gutter: 2rem;
+    }
   }
 }
 
-/* --breakpoint-normal */
-@media (min-width: 75rem) {
-  :root {
-    --layout-page-gutter: 2rem;
-  }
+/* A brand kit stylesheet sets its logo URLs relative to its own address.
+   Registered as `<url>`, each URL resolves against the stylesheet that
+   declares it rather than the one whose `var()` reads it, so app.css loads
+   the kit's asset. */
+@property --brand-logo-light {
+  syntax: '<url> | none';
+  inherits: true;
+  initial-value: none;
+}
+
+@property --brand-logo-dark {
+  syntax: '<url> | none';
+  inherits: true;
+  initial-value: none;
 }
 
 /*
@@ -675,89 +699,93 @@
 }
 
 /* Light surface scope for a light tile inside a .dark tree. The theme provider
-   also sets .light on <html>, so these must equal the :root light roles. */
-.light {
-  --role-background: var(--palette-white);
-  --role-card: var(--role-background);
-  --role-popover: var(--role-background);
-  --role-foreground: var(--palette-zinc-5);
-  --role-muted: var(--palette-zinc-1);
-  --role-muted-foreground: var(--palette-zinc-4);
-  --role-border: var(--palette-zinc-2);
-}
+   also sets .light on <html>, so these must equal the :root light roles.
+   Layered in @layer base so unlayered brand kit theme.css and app-theme.css
+   always take precedence over default role tokens. */
+@layer base {
+  .light {
+    --role-background: var(--palette-white);
+    --role-card: var(--role-background);
+    --role-popover: var(--role-background);
+    --role-foreground: var(--palette-zinc-5);
+    --role-muted: var(--palette-zinc-1);
+    --role-muted-foreground: var(--palette-zinc-4);
+    --role-border: var(--palette-zinc-2);
+  }
 
-/* Dark Mode Overrides */
-.dark {
-  --role-background: var(--palette-zinc-7);
-  --role-card: var(--palette-zinc-6);
-  --role-popover: var(--palette-zinc-6);
-  --role-foreground: var(--palette-zinc-1);
-  --role-primary: var(--palette-zinc-1);
-  --role-primary-foreground: var(--palette-zinc-5);
-  --role-text-shimmer-base: var(--palette-zinc-3);
-  --role-ring: var(--palette-blue-3);
-  --role-canvas-edge: var(--palette-zinc-3);
-  --role-text-shimmer-highlight: var(--palette-white);
-  --role-muted: color-mix(
-    in oklab,
-    var(--palette-zinc-6) 65%,
-    var(--palette-zinc-5)
-  );
-  --role-muted-foreground: var(--palette-zinc-2);
-  --role-accent: var(--palette-zinc-5);
-  --role-border: var(--palette-zinc-5);
-  --role-input: oklch(from var(--palette-zinc-4) 0.61 c h);
-  --role-input-fill-hover: var(--palette-zinc-5);
-  --role-surface-hover: var(--role-muted);
-  --role-sidebar: var(--role-background);
-  --role-sidebar-foreground: var(--role-muted-foreground);
-  --role-sidebar-primary: var(--role-primary);
-  --role-sidebar-primary-foreground: var(--role-primary-foreground);
-  --role-sidebar-accent: var(--role-muted);
-  --role-sidebar-accent-foreground: var(--role-foreground);
-  --role-sidebar-border: var(--role-border);
-  --role-sidebar-ring: var(--role-ring);
-  --role-sidebar-selected: var(--role-surface-hover);
-  --role-sidebar-selected-pressed: var(--palette-zinc-5);
-  --role-nav-rail: var(--palette-zinc-6);
-  --role-library-preview: var(--palette-zinc-6);
-  --role-segmented-track: var(--palette-zinc-5);
-  --role-segmented-hover: var(--palette-zinc-4);
-  --role-segmented-selected: var(--role-primary);
-  --role-segmented-selected-foreground: var(--role-primary-foreground);
+  /* Dark Mode Overrides */
+  .dark {
+    --role-background: var(--palette-zinc-7);
+    --role-card: var(--palette-zinc-6);
+    --role-popover: var(--palette-zinc-6);
+    --role-foreground: var(--palette-zinc-1);
+    --role-primary: var(--palette-zinc-1);
+    --role-primary-foreground: var(--palette-zinc-5);
+    --role-text-shimmer-base: var(--palette-zinc-3);
+    --role-ring: var(--palette-blue-3);
+    --role-canvas-edge: var(--palette-zinc-3);
+    --role-text-shimmer-highlight: var(--palette-white);
+    --role-muted: color-mix(
+      in oklab,
+      var(--palette-zinc-6) 65%,
+      var(--palette-zinc-5)
+    );
+    --role-muted-foreground: var(--palette-zinc-2);
+    --role-accent: var(--role-border);
+    --role-border: var(--palette-zinc-5);
+    --role-input: oklch(from var(--palette-zinc-4) 0.61 c h);
+    --role-input-fill-hover: var(--role-border);
+    --role-surface-hover: var(--role-muted);
+    --role-sidebar: var(--role-background);
+    --role-sidebar-foreground: var(--role-muted-foreground);
+    --role-sidebar-primary: var(--role-primary);
+    --role-sidebar-primary-foreground: var(--role-primary-foreground);
+    --role-sidebar-accent: var(--role-muted);
+    --role-sidebar-accent-foreground: var(--role-foreground);
+    --role-sidebar-border: var(--role-border);
+    --role-sidebar-ring: var(--role-ring);
+    --role-sidebar-selected: var(--role-surface-hover);
+    --role-sidebar-selected-pressed: var(--role-border);
+    --role-nav-rail: var(--palette-zinc-6);
+    --role-library-preview: var(--palette-zinc-6);
+    --role-segmented-track: var(--palette-zinc-5);
+    --role-segmented-hover: var(--palette-zinc-4);
+    --role-segmented-selected: var(--role-primary);
+    --role-segmented-selected-foreground: var(--role-primary-foreground);
 
-  --role-info-bg: var(--palette-blue-5);
-  --role-badge-success: var(--palette-green-5);
-  --role-badge-success-foreground: var(--palette-green-1);
-  --role-badge-warning: var(--palette-amber-4);
-  --role-badge-warning-foreground: var(--role-warning-foreground);
-  --role-badge-neutral: var(--palette-zinc-5);
-  --role-badge-neutral-foreground: var(--palette-zinc-1);
-  --role-info-text: var(--palette-blue-1);
-  --role-success-bg-subtle: var(--palette-green-5);
-  --role-success-text: var(--palette-green-1);
-  --role-destructive-bg-subtle: var(--palette-red-5);
-  --role-destructive-text: var(--palette-red-2);
-  --role-warning-bg-subtle: var(--palette-amber-5);
-  --role-warning-text: var(--palette-amber-1);
-  --role-favourite: var(--role-logo-yellow);
-  --role-knowledge-bg: var(--palette-amber-5);
-  --role-recording: var(--palette-red-1);
-  --role-chart-1: var(--palette-chart-violet-dark);
-  --role-chart-2: var(--palette-chart-orange-dark);
-  --role-chart-3: var(--palette-chart-sky-dark);
-  --role-chart-4: var(--palette-chart-pink-dark);
-  --role-chart-5: var(--palette-chart-neutral-dark);
-  --role-code-key-text: var(--palette-red-2);
-  --role-code-string-text: var(--palette-green-2);
-  --role-code-null-text: var(--role-muted-foreground);
-  --role-code-punctuation-text: var(--palette-blue-2);
+    --role-info-bg: var(--palette-blue-5);
+    --role-badge-success: var(--palette-green-5);
+    --role-badge-success-foreground: var(--palette-green-1);
+    --role-badge-warning: var(--palette-amber-4);
+    --role-badge-warning-foreground: var(--role-warning-foreground);
+    --role-badge-neutral: var(--palette-zinc-5);
+    --role-badge-neutral-foreground: var(--palette-zinc-1);
+    --role-info-text: var(--palette-blue-1);
+    --role-success-bg-subtle: var(--palette-green-5);
+    --role-success-text: var(--palette-green-1);
+    --role-destructive-bg-subtle: var(--palette-red-5);
+    --role-destructive-text: var(--palette-red-2);
+    --role-warning-bg-subtle: var(--palette-amber-5);
+    --role-warning-text: var(--palette-amber-1);
+    --role-favourite: var(--role-logo-yellow);
+    --role-knowledge-bg: var(--palette-amber-5);
+    --role-recording: var(--palette-red-1);
+    --role-chart-1: var(--palette-chart-violet-dark);
+    --role-chart-2: var(--palette-chart-orange-dark);
+    --role-chart-3: var(--palette-chart-sky-dark);
+    --role-chart-4: var(--palette-chart-pink-dark);
+    --role-chart-5: var(--palette-chart-neutral-dark);
+    --role-code-key-text: var(--palette-red-2);
+    --role-code-string-text: var(--palette-green-2);
+    --role-code-null-text: var(--role-muted-foreground);
+    --role-code-punctuation-text: var(--palette-blue-2);
 
-  /* Elevation tint (Dark Mode) — a 10% black shadow is invisible on a near-black
+    /* Elevation tint (Dark Mode) — a 10% black shadow is invisible on a near-black
      ground, so the ink deepens while the geometry stays put. */
-  --shadow-tint-weak: rgb(0 0 0 / 0.3);
-  --shadow-tint: rgb(0 0 0 / 0.5);
-  --shadow-tint-strong: rgb(0 0 0 / 0.7);
+    --shadow-tint-weak: rgb(0 0 0 / 0.3);
+    --shadow-tint: rgb(0 0 0 / 0.5);
+    --shadow-tint-strong: rgb(0 0 0 / 0.7);
+  }
 }
 
 /* Collapsed navigation uses the warm rail and neutral item surfaces.

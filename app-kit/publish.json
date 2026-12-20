@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/app-kit",
-  "version": "0.1.4835",
+  "version": "0.1.4863",
   "description": "Source components, hooks and theme for apps built on OAIZ, to copy and change",
   "keywords": [
     "oaiz",
@@ -60,6 +60,7 @@
     "src/components/grouped-picker.tsx",
     "src/components/line-items.tsx",
     "src/components/list-view.tsx",
+    "src/components/logo.tsx",
     "src/components/metrics.tsx",
     "src/components/page-header.tsx",
     "src/components/people-picker.tsx",

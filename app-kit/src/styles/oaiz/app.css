@@ -19,3 +19,20 @@
   animation-duration: var(--duration-200);
   animation-timing-function: var(--ease-move);
 }
+
+/* Organisation brand kit logo mark; switches light/dark strictly by .dark class. */
+.oaiz-brand-logo {
+  display: inline-block;
+  background-image: var(--brand-logo, var(--brand-logo-light, none));
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: contain;
+}
+
+.dark .oaiz-brand-logo,
+.oaiz-brand-logo.dark {
+  background-image: var(
+    --brand-logo,
+    var(--brand-logo-dark, var(--brand-logo-light, none))
+  );
+}

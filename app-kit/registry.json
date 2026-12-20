@@ -2039,6 +2039,23 @@
         }
       ],
       "docs": "Pass a FormDefinition, controlled values, onChange, and optional language, onLanguageChange, submitting, serverErrors and onValidationFailed to FormRenderer (which renders FormLanguagePicker when onLanguageChange is set on a multi-language form); formRendererCatalogFor selects the chrome catalog and language; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
+    },
+    {
+      "name": "logo",
+      "type": "registry:component",
+      "title": "Logo",
+      "description": "Organisation brand logo that switches between light and dark variants from the brand kit stylesheet or explicit image URLs",
+      "registryDependencies": [
+        "theme",
+        "utils"
+      ],
+      "files": [
+        {
+          "path": "src/components/logo.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "docs": "Place <Logo alt=\"Organisation name\" /> in the app shell header or sign-in screen. It reads --brand-logo-light and --brand-logo-dark from the organisation brand kit stylesheet and switches on the .dark class, falling back to fallback text when no logo is configured."
     }
   ]
 }
