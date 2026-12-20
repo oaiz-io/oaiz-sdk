@@ -14,6 +14,7 @@ export interface DtoActionExecutionLog {
   logs: models.DtoActionLogOutput[] | null;
   movedAt?: string;
   movedByUserId?: string;
+  movedToJobId?: string;
   movedToWorkflowVersionId?: string;
   movedToWorkflowVersionNumber?: number;
   organisationUuid: string;

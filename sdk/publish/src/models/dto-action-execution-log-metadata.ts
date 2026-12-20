@@ -9,6 +9,7 @@ export interface DtoActionExecutionLogMetadata {
   jobUuid: string;
   movedAt?: string;
   movedByUserId?: string;
+  movedToJobId?: string;
   movedToWorkflowVersionId?: string;
   movedToWorkflowVersionNumber?: number;
   organisationUuid: string;
