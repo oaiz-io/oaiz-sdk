@@ -205,6 +205,7 @@ export * from "./dto-resource-access-integration-scope";
 export * from "./dto-resource-access-item-error";
 export * from "./dto-resource-access-item-kind";
 export * from "./dto-resource-access-native-tool-preview";
+export * from "./dto-rust-code-draft";
 export * from "./dto-saved-goal-response";
 export * from "./dto-saved-job-account-access";
 export * from "./dto-search-storage-bucket-input";

@@ -14,6 +14,7 @@ export interface DtoChatTimelineArtifact {
   knowledgeEdit?: models.DtoEditedKnowledgeArtifact;
   navigateUser?: boolean;
   plan?: models.DtoPlanArtifact;
+  rustCodeDraft?: models.DtoRustCodeDraft;
   savedEntityUuid?: string;
   testResult?: models.DtoTestRunResult;
   toolAccessRequest?: models.DtoToolAccessRequest;

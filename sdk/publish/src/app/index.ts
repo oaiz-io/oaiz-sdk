@@ -294,6 +294,7 @@ export type {
   DtoResourceAccessItemError,
   DtoResourceAccessItemKind,
   DtoResourceAccessNativeToolPreview,
+  DtoRustCodeDraft,
   DtoSavedGoalResponse,
   DtoSavedJobAccountAccess,
   DtoSelectStorageDatabaseRowsInput,
