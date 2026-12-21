@@ -2,6 +2,7 @@ export const DtoExecutionStatus = {
   AwaitingApproval: "awaiting-approval",
   AwaitingDelay: "awaiting-delay",
   AwaitingEvent: "awaiting-event",
+  AwaitingHumanWork: "awaiting-human-work",
   BudgetExceeded: "budget-exceeded",
   Executing: "executing",
   Failure: "failure",

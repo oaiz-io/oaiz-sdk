@@ -912,7 +912,7 @@ export type ListActionExecutionLogsParams = {
   jobUuid?: string;
   pageSize?: number;
   startTime?: string;
-  statuses?: ("awaiting-approval" | "awaiting-delay" | "awaiting-event" | "budget-exceeded" | "executing" | "failure" | "not-executed" | "rejected" | "success" | "timeout")[];
+  statuses?: ("awaiting-approval" | "awaiting-delay" | "awaiting-event" | "awaiting-human-work" | "budget-exceeded" | "executing" | "failure" | "not-executed" | "rejected" | "success" | "timeout")[];
   testRunUuid?: string;
   triggeringEventUuid?: string;
   updatedAfter?: string;

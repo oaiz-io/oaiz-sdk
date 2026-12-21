@@ -26,6 +26,7 @@ export const DtoActionType = {
   GoogleSearchConsole: "google-search-console",
   Grafana: "grafana",
   HumanApproval: "human-approval",
+  HumanWork: "human-work",
   ImageGeneration: "image-generation",
   Klang: "klang",
   Linear: "linear",

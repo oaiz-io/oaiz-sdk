@@ -1,6 +1,7 @@
 export const DtoWorkflowRunStatus = {
   AwaitingApproval: "awaiting-approval",
   AwaitingDelay: "awaiting-delay",
+  AwaitingHumanWork: "awaiting-human-work",
   Failure: "failure",
   NotTriggered: "not-triggered",
   Running: "running",
