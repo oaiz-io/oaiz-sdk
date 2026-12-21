@@ -8,21 +8,23 @@ import { Button } from './ui/button';
 
 type Status = { label: string; tone: StatusDotTone };
 
-const RUN_STATUS: Record<OaizRunState['status'], Status> = {
+const RUN_STATUS: Record<OaizRunState['status'] | 'awaiting-human-work', Status> = {
   idle: { label: 'Not started', tone: 'neutral' },
   running: { label: 'Running', tone: 'info' },
   success: { label: 'Succeeded', tone: 'success' },
   failure: { label: 'Failed', tone: 'danger' },
   'not-triggered': { label: 'Did not run', tone: 'neutral' },
   'awaiting-approval': { label: 'Waiting for approval', tone: 'warning' },
+  'awaiting-human-work': { label: 'Waiting for a person', tone: 'warning' },
   'awaiting-delay': { label: 'Waiting for delay', tone: 'warning' },
 };
 
-const JOB_STATUS: Record<DtoExecutionStatus, Status> = {
+const JOB_STATUS: Record<DtoExecutionStatus | 'awaiting-human-work', Status> = {
   executing: RUN_STATUS.running,
   success: RUN_STATUS.success,
   failure: RUN_STATUS.failure,
   'awaiting-approval': RUN_STATUS['awaiting-approval'],
+  'awaiting-human-work': RUN_STATUS['awaiting-human-work'],
   'awaiting-delay': RUN_STATUS['awaiting-delay'],
   'awaiting-event': { label: 'Waiting for event', tone: 'warning' },
   'not-executed': RUN_STATUS['not-triggered'],
