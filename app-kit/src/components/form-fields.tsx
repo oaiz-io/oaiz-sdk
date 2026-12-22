@@ -1048,6 +1048,8 @@ export function FormFieldItem({
   const handleBlur = () => onFieldBlur?.(item.key);
 
   switch (item.type) {
+    case 'part':
+      return null;
     case 'calculated': {
       const displayValue = formatCalculatedDisplay(
         ownEntry(calculatedText, item.key),

@@ -133,7 +133,13 @@ export type FormItemType =
   | 'choices'
   | 'scale'
   | 'group'
-  | 'calculated';
+  | 'calculated'
+  | 'part';
+
+export interface FormPartRef {
+  formId: string;
+  version: number;
+}
 
 export type FormCalculatedDataType = 'integer' | 'decimal';
 
@@ -180,6 +186,8 @@ export interface FormItem {
   required?: boolean;
   multiline?: boolean;
   options?: FormItemOption[];
+  optionsFrom?: FormPartRef;
+  part?: FormPartRef;
   default?: unknown;
   min?: unknown;
   max?: unknown;
@@ -224,6 +232,7 @@ export interface FormDefinition {
   defaultLanguage: string;
   languages: string[];
   pages: FormPage[];
+  options?: FormItemOption[];
   receipt?: FormReceiptDefinition;
   contextFields?: FormContextField[];
 }
@@ -612,6 +621,9 @@ export function formTextSlots(definition: FormDefinition): FormTextSlot[] {
   ): void => {
     for (let idx = 0; idx < items.length; idx++) {
       const item = items[idx]!;
+      if (item.type === 'part' || item.part !== undefined) {
+        continue;
+      }
       const itemLoc = `${prefix}.items[${idx}]`;
       if (item.label !== undefined) {
         slots.push({
@@ -631,18 +643,20 @@ export function formTextSlots(definition: FormDefinition): FormTextSlot[] {
           text: item.help,
         });
       }
-      const options = item.options ?? [];
-      for (let optIdx = 0; optIdx < options.length; optIdx++) {
-        const opt = options[optIdx]!;
-        if (opt.label !== undefined) {
-          slots.push({
-            kind: 'option',
-            location: `${itemLoc}.options[${optIdx}].label`,
-            pageKey,
-            itemKey: item.key,
-            optionValue: opt.value,
-            text: opt.label,
-          });
+      if (item.optionsFrom === undefined) {
+        const options = item.options ?? [];
+        for (let optIdx = 0; optIdx < options.length; optIdx++) {
+          const opt = options[optIdx]!;
+          if (opt.label !== undefined) {
+            slots.push({
+              kind: 'option',
+              location: `${itemLoc}.options[${optIdx}].label`,
+              pageKey,
+              itemKey: item.key,
+              optionValue: opt.value,
+              text: opt.label,
+            });
+          }
         }
       }
       if (item.scale) {
@@ -712,6 +726,19 @@ export function formTextSlots(definition: FormDefinition): FormTextSlot[] {
       });
     }
     walkItems(page.items, page.key, pageLoc);
+  }
+
+  const topOptions = definition.options ?? [];
+  for (let optIdx = 0; optIdx < topOptions.length; optIdx++) {
+    const opt = topOptions[optIdx]!;
+    if (opt.label !== undefined) {
+      slots.push({
+        kind: 'option',
+        location: `options[${optIdx}].label`,
+        optionValue: opt.value,
+        text: opt.label,
+      });
+    }
   }
 
   if (definition.receipt) {
@@ -805,6 +832,7 @@ export function dataTypeFor(type: FormItemType): FormDataType | undefined {
       return 'choice';
     case 'group':
     case 'calculated':
+    case 'part':
       return undefined;
   }
 }
@@ -1092,7 +1120,7 @@ export function validateItem(
         return { code: `invalid_${item.type}` };
     }
   }
-  if (item.type === 'calculated') {
+  if (item.type === 'calculated' || item.type === 'part') {
     return null;
   }
 
@@ -2867,7 +2895,7 @@ function validateAnswersInternal(
         continue;
       }
 
-      if (item.type === 'calculated') continue;
+      if (item.type === 'calculated' || item.type === 'part') continue;
 
       const compiledRules = graph.nodes.get(item.key)?.compiledRules ?? [];
       const fe = validateLeafAnswer(
@@ -2958,7 +2986,9 @@ export type FormDraftProblemCode =
   | 'cycle'
   | 'regex_refused'
   | 'missing_rule_message'
-  | 'work_limit_exceeded';
+  | 'work_limit_exceeded'
+  | 'part_unavailable'
+  | 'duplicate_key';
 
 export interface FormDraftProblem {
   code: FormDraftProblemCode;
@@ -2997,6 +3027,8 @@ function exprDataTypeForItem(item: FormItem): ExprDataType | null {
       return null;
     case 'group':
       return item.repeat ? 'repeat' : null;
+    case 'part':
+      return null;
   }
 }
 
@@ -3031,7 +3063,8 @@ function buildFieldTable(definition: FormDefinition): FieldTable {
       setOwnEntry(fields, item.key, {
         dataType: dt,
         optionValues:
-          dt === 'choice' || dt === 'choices'
+          (dt === 'choice' || dt === 'choices') &&
+          (item.optionsFrom === undefined || (item.options?.length ?? 0) > 0)
             ? new Set((item.options ?? []).map((option) => option.value))
             : undefined,
         pageIndex,
@@ -3274,6 +3307,13 @@ function hasValidPublishBounds(item: FormItem): boolean {
         max == null ? Number.MAX_SAFE_INTEGER : parseStrictInteger(max);
       if (lower === null || upper === null || lower > upper) return false;
       if (item.type === 'integer') return true;
+      if (
+        item.type === 'choices' &&
+        item.optionsFrom !== undefined &&
+        (item.options?.length ?? 0) === 0
+      ) {
+        return (min == null || lower >= 0) && (max == null || upper > 0);
+      }
       const cap =
         item.type === 'choices'
           ? (item.options?.length ?? 0)
@@ -3370,6 +3410,7 @@ function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
       if (totalItems > MAX_FORM_FIELDS) return false;
       if (!validKey(item.key) || seenItems.has(item.key)) return false;
       seenItems.add(item.key);
+      if (item.type === 'part') return false;
       if (!validText(item.label, true) || !validText(item.help)) return false;
       if (!checkExprCap(item.visibleWhen)) return false;
       if (!checkExprCap(item.requiredWhen)) return false;
@@ -3408,10 +3449,16 @@ function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
       }
 
       if (item.type === 'choice' || item.type === 'choices') {
-        if (!item.options?.length || item.options.length > MAX_OPTIONS_PER_ITEM)
+        const hasExternalOptions =
+          item.optionsFrom !== undefined && (item.options?.length ?? 0) === 0;
+        if (
+          !hasExternalOptions &&
+          (!item.options?.length || item.options.length > MAX_OPTIONS_PER_ITEM)
+        ) {
           return false;
+        }
         const values = new Set<string>();
-        for (const option of item.options) {
+        for (const option of item.options ?? []) {
           const bytes = utf8ByteLength(option.value);
           if (
             bytes < 1 ||
@@ -3602,6 +3649,10 @@ export function checkDefinition(
   ): void => {
     for (const item of items) {
       if (problems.length >= MAX_DRAFT_PROBLEMS) return;
+
+      if (item.type === 'part') {
+        continue;
+      }
 
       const nodeKey = item.key;
       if (nodeKey !== '') {
@@ -3818,6 +3869,25 @@ export function checkDefinition(
       }
     }
   };
+
+  if (definition.options !== undefined) {
+    if (definition.options.length > MAX_OPTIONS_PER_ITEM) {
+      addProblem({
+        code: 'definition_invalid',
+        reason: `definition exceeds ${MAX_OPTIONS_PER_ITEM} options`,
+        location: 'options',
+      });
+    }
+    for (let i = 0; i < definition.options.length; i++) {
+      if (problems.length >= MAX_DRAFT_PROBLEMS) break;
+      const opt = definition.options[i]!;
+      checkOptionalTextMap(
+        opt.label,
+        `options[${i}].label`,
+        `options[${i}].label`,
+      );
+    }
+  }
 
   if (definition.receipt !== undefined) {
     checkOptionalTextMap(

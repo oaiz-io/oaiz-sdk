@@ -188,6 +188,7 @@ function Field<Row>({
   } else if (editing) {
     const shared = {
       id,
+      'data-record-editor': '',
       autoFocus: true,
       value: draft,
       disabled: saving,
@@ -380,7 +381,18 @@ export function RecordDetailDialog<Row>({
   const labels = { ...defaultLabels, ...suppliedLabels };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent closeLabel={labels.close}>
+      <DialogContent
+        closeLabel={labels.close}
+        onEscapeKeyDown={(event) => {
+          // Radix handles Escape in capture, before the editor cancels its draft.
+          if (
+            event.target instanceof HTMLElement &&
+            event.target.hasAttribute('data-record-editor')
+          ) {
+            event.preventDefault();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="truncate pr-section">{title}</DialogTitle>
           {subtitle ? (
