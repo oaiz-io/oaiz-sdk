@@ -5,6 +5,7 @@ import { createClient } from "../../index";
 const URL = "https://api.oaiz.test";
 const KEY = "oai_server_key";
 const DATABASE = "db-1";
+const DEFINITION = "7e570000-0000-4000-8000-000000000003";
 
 type Answer = { status: number; body: unknown; contentType?: string };
 
@@ -37,10 +38,11 @@ function db() {
   return createClient({ url: URL, key: KEY, database: DATABASE });
 }
 
-function sent(index = 0): { url: string; body: unknown; headers: Record<string, string> } {
+function sent(index = 0): { url: string; method: string; body: unknown; headers: Record<string, string> } {
   const [url, init] = fetchMock.mock.calls[index] as [string, RequestInit];
   return {
     url,
+    method: init.method ?? "GET",
     body: JSON.parse(init.body as string),
     headers: init.headers as Record<string, string>,
   };
@@ -485,6 +487,169 @@ describe("rpc", () => {
       error: { message, code: slug, hints: [] },
       count: null,
       status,
+    });
+  });
+});
+
+describe("record", () => {
+  function clientWithoutDatabase() {
+    return createClient({ url: URL, key: KEY });
+  }
+
+  function applySelectChain(entry: ReturnType<ReturnType<typeof clientWithoutDatabase>["record"]>) {
+    return entry
+      .select(" id, name ", { count: "exact" })
+      .eq("stage", "open")
+      .neq("name", "Archived")
+      .gt("amount", 10)
+      .gte("amount", 1.5)
+      .lt("created_at", "2026-01-01")
+      .lte("closed", false)
+      .like("name", "Ac*e%")
+      .ilike("name", "*corp")
+      .in("tier", ["gold", "silver"])
+      .is("deleted_at", null)
+      .not("status", "eq", "blocked")
+      .or("region.eq.eu,region.eq.us")
+      .order("name", { ascending: false, nullsFirst: true })
+      .order("id")
+      .range(2, 4)
+      .single();
+  }
+
+  it("exposes only select at runtime without write or get methods, including inherited ones", () => {
+    const entry = clientWithoutDatabase().record(DEFINITION) as unknown as Record<string, unknown>;
+    expect(typeof entry.select).toBe("function");
+    for (const forbidden of ["insert", "upsert", "update", "delete", "get"]) {
+      expect(forbidden in entry).toBe(false);
+    }
+  });
+
+  it("executes lazily and posts default and compacted selections without table, database or definitionId in body", async () => {
+    const client = clientWithoutDatabase();
+    const defaultQuery = client.record(DEFINITION).select();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await defaultQuery;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const first = sent(0);
+    expect(first.method).toBe("POST");
+    expect(first.url).toBe(`${URL}/storage/definitions/${DEFINITION}/rows/select`);
+    expect(first.body).toEqual({ select: "*" });
+
+    await defaultQuery;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await client
+      .record("def/with space")
+      .select(' id, name,\n "display name" ', { count: "exact" });
+    const second = sent(2);
+    expect(second.method).toBe("POST");
+    expect(second.url).toBe(`${URL}/storage/definitions/def%2Fwith%20space/rows/select`);
+    expect(second.body).toEqual({
+      select: 'id,name,"display name"',
+      count: "exact",
+    });
+  });
+
+  it("compiles filters, descending order, inclusive range, limit, count and single identically to from minus table", async () => {
+    await applySelectChain(db().from("open_deals"));
+    await applySelectChain(clientWithoutDatabase().record(DEFINITION));
+
+    const dbRequest = sent(0);
+    const recordRequest = sent(1);
+    const { table: _table, ...expectedBody } = dbRequest.body as Record<string, unknown>;
+    expect(recordRequest.method).toBe("POST");
+    expect(recordRequest.url).toBe(`${URL}/storage/definitions/${DEFINITION}/rows/select`);
+    expect(recordRequest.body).toEqual(expectedBody);
+    expect(recordRequest.body).toEqual({
+      select: "id,name",
+      count: "exact",
+      single: true,
+      filters: [
+        { column: "stage", operator: "eq", value: "open" },
+        { column: "name", operator: "neq", value: "Archived" },
+        { column: "amount", operator: "gt", value: "10" },
+        { column: "amount", operator: "gte", value: "1.5" },
+        { column: "created_at", operator: "lt", value: "2026-01-01" },
+        { column: "closed", operator: "lte", value: "false" },
+        { column: "name", operator: "like", value: "Ac%e%" },
+        { column: "name", operator: "ilike", value: "%corp" },
+        { column: "tier", operator: "in", values: ["gold", "silver"] },
+        { column: "deleted_at", operator: "is", value: "null" },
+        { column: "status", operator: "eq", value: "blocked", not: true },
+        {
+          or: [
+            { column: "region", operator: "eq", value: "eu" },
+            { column: "region", operator: "eq", value: "us" },
+          ],
+        },
+      ],
+      order: [{ column: "name", ascending: false, nullsFirst: true }, { column: "id" }],
+      offset: 2,
+      limit: 3,
+    });
+
+    await clientWithoutDatabase().record(DEFINITION).select("id").limit(5);
+    expect(sent(2).body).toEqual({ select: "id", limit: 5 });
+  });
+
+  it("preserves the definition target across single() copies and returns list and singular shapes", async () => {
+    const list = clientWithoutDatabase().record(DEFINITION).select("id, name", { count: "exact" });
+    const one = list.single();
+    answers.push(
+      json(200, { rows: [{ id: "c-1", name: "Ada" }, { id: "c-2", name: "Grace" }], count: 2 }),
+      json(200, { rows: [{ id: "c-1", name: "Ada" }] }),
+    );
+
+    expect(await list).toEqual({
+      data: [{ id: "c-1", name: "Ada" }, { id: "c-2", name: "Grace" }],
+      error: null,
+      count: 2,
+      status: 200,
+    });
+    expect(await one).toEqual({
+      data: { id: "c-1", name: "Ada" },
+      error: null,
+      count: null,
+      status: 200,
+    });
+    expect(sent(0).url).toBe(`${URL}/storage/definitions/${DEFINITION}/rows/select`);
+    expect(sent(0).body).toEqual({ select: "id,name", count: "exact" });
+    expect(sent(1).url).toBe(`${URL}/storage/definitions/${DEFINITION}/rows/select`);
+    expect(sent(1).body).toEqual({ select: "id,name", count: "exact", single: true });
+  });
+
+  it("refuses an invalid range without sending any request", async () => {
+    const results = [
+      await clientWithoutDatabase().record(DEFINITION).select("id").range(5, 2),
+      await clientWithoutDatabase().record(DEFINITION).select("id").range(-1, 2),
+    ];
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (const result of results) {
+      expect(result.status).toBe(400);
+      expect(result.data).toBeNull();
+      expect(result.count).toBeNull();
+      expect(result.error?.code).toBe("storage-table-request-invalid");
+    }
+  });
+
+  it("maps an unknown-column refusal to status 400, code, message, null data and null count", async () => {
+    answers.push(
+      json(400, {
+        message: "column missing_col does not exist in this definition",
+        slug: "storage-table-request-invalid",
+      }),
+    );
+    expect(await clientWithoutDatabase().record(DEFINITION).select("id, missing_col")).toEqual({
+      data: null,
+      error: {
+        message: "column missing_col does not exist in this definition",
+        code: "storage-table-request-invalid",
+        hints: [],
+      },
+      count: null,
+      status: 400,
     });
   });
 });

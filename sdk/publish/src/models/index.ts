@@ -211,6 +211,7 @@ export * from "./dto-saved-job-account-access";
 export * from "./dto-search-storage-bucket-input";
 export * from "./dto-search-storage-bucket-output";
 export * from "./dto-select-storage-database-rows-input";
+export * from "./dto-select-storage-definition-rows-input";
 export * from "./dto-start-storage-bucket-upload-input";
 export * from "./dto-start-storage-bucket-upload-output";
 export * from "./dto-status";

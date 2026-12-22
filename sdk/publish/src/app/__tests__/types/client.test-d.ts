@@ -13,6 +13,8 @@ import {
   type OaizEventFiles,
   type OaizSession,
 } from "../../index";
+import type { Database } from "../fixtures/database";
+import { type DataOf, db } from "./helpers";
 
 describe("createClient", () => {
   it("gives an app client auth on every database and a key client none", () => {
@@ -86,5 +88,71 @@ describe("createClient", () => {
     createClient({ url: "https://api.oaiz.test", app: "app-1", database: "db-1" });
     // @ts-expect-error the session carries no credential
     expectTypeOf<OaizSession>().toHaveProperty("accessToken");
+  });
+
+  it("types record(id).select like untyped from on both no-database app and typed database clients", () => {
+    const untyped = createClient({ url: "https://api.oaiz.test", key: "oai_server_key", database: "db-1" });
+    const untypedList = untyped.from("anything").select("name, city");
+    const untypedSingle = untyped.from("anything").select("name, city").eq("id", "1").single();
+
+    const app = createClient({ app: "app-1" });
+    const appDefault = app.record("def-1").select();
+    const appList = app
+      .record("def-1")
+      .select("name, city", { count: "exact" })
+      .eq("arbitrary_field", "val")
+      .neq("other", 42)
+      .order("any_column", { ascending: false })
+      .range(1, 2)
+      .limit(1);
+    const appSingle = app.record("def-1").select("id, name").eq("id", "c-1").single();
+    expectTypeOf<DataOf<typeof appDefault>>().toEqualTypeOf<DataOf<typeof untypedList>>();
+    expectTypeOf<DataOf<typeof appList>>().toEqualTypeOf<DataOf<typeof untypedList>>();
+    expectTypeOf<DataOf<typeof appSingle>>().toEqualTypeOf<DataOf<typeof untypedSingle>>();
+
+    const typedApp = createClient<Database>({ app: "app-1", database: "db-1" });
+    const typedAppList = typedApp
+      .record("def-1")
+      .select("arbitrary_field, another")
+      .eq("not_a_db_column", "ok")
+      .order("custom_order", { ascending: false })
+      .range(0, 9);
+    const typedAppSingle = typedApp.record("def-1").select("id, name").eq("id", "c-1").single();
+    expectTypeOf<DataOf<typeof typedAppList>>().toEqualTypeOf<DataOf<typeof untypedList>>();
+    expectTypeOf<DataOf<typeof typedAppSingle>>().toEqualTypeOf<DataOf<typeof untypedSingle>>();
+
+    const typedKeyList = db
+      .record("def-1")
+      .select("arbitrary_field, another")
+      .eq("not_a_db_column", 123)
+      .order("custom_order", { ascending: false })
+      .limit(5);
+    const typedKeySingle = db.record("def-1").select("id, name").eq("id", "c-1").single();
+    expectTypeOf<DataOf<typeof typedKeyList>>().toEqualTypeOf<DataOf<typeof untypedList>>();
+    expectTypeOf<DataOf<typeof typedKeySingle>>().toEqualTypeOf<DataOf<typeof untypedSingle>>();
+
+    const record = app.record("def-1");
+    // @ts-expect-error record entries only read
+    record.insert({ name: "Acme" });
+    // @ts-expect-error record entries only read
+    record.upsert({ name: "Acme" });
+    // @ts-expect-error record entries only read
+    record.update({ name: "Acme" });
+    // @ts-expect-error record entries only read
+    record.delete();
+    // @ts-expect-error record entries have no get helper
+    record.get("c-1");
+
+    // @ts-expect-error typed database clients keep rejecting unknown tables
+    db.from("dealz");
+    // @ts-expect-error typed database clients keep rejecting unknown columns
+    db.from("deals").select("id, nme");
+
+    const conversationOnly = createClient({
+      url: "https://api.oaiz.test",
+      getConversationToken: async () => "token",
+    });
+    // @ts-expect-error conversation-only clients do not expose record
+    conversationOnly.record("def-1");
   });
 });

@@ -854,6 +854,12 @@ export class StorageApi {
   ): ReturnType<Client["upsertStorageDatabaseRows"]> {
     return this.client.upsertStorageDatabaseRows(...args);
   }
+
+  selectStorageDefinitionRows(
+    ...args: Parameters<Client["selectStorageDefinitionRows"]>
+  ): ReturnType<Client["selectStorageDefinitionRows"]> {
+    return this.client.selectStorageDefinitionRows(...args);
+  }
 }
 
 export class ToolsApi {
@@ -1039,6 +1045,7 @@ import { insertStorageDatabaseRows as operation6_18 } from "./apis/api_storage";
 import { selectStorageDatabaseRows as operation6_19 } from "./apis/api_storage";
 import { updateStorageDatabaseRows as operation6_20 } from "./apis/api_storage";
 import { upsertStorageDatabaseRows as operation6_21 } from "./apis/api_storage";
+import { selectStorageDefinitionRows as operation6_22 } from "./apis/api_storage";
 import { listTools as operation7_0 } from "./apis/api_tools";
 import { getNativeTools as operation7_1 } from "./apis/api_tools";
 import { runTool as operation7_2 } from "./apis/api_tools";
@@ -1093,6 +1100,7 @@ export interface Client {
   selectStorageDatabaseRows: typeof operation6_19;
   updateStorageDatabaseRows: typeof operation6_20;
   upsertStorageDatabaseRows: typeof operation6_21;
+  selectStorageDefinitionRows: typeof operation6_22;
   listTools: typeof operation7_0;
   getNativeTools: typeof operation7_1;
   runTool: typeof operation7_2;
@@ -1147,6 +1155,7 @@ Client.prototype.insertStorageDatabaseRows = operation6_18;
 Client.prototype.selectStorageDatabaseRows = operation6_19;
 Client.prototype.updateStorageDatabaseRows = operation6_20;
 Client.prototype.upsertStorageDatabaseRows = operation6_21;
+Client.prototype.selectStorageDefinitionRows = operation6_22;
 Client.prototype.listTools = operation7_0;
 Client.prototype.getNativeTools = operation7_1;
 Client.prototype.runTool = operation7_2;

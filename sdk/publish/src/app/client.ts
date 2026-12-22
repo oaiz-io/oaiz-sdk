@@ -9,7 +9,7 @@ import { OaizEmbeddings } from "./embeddings";
 import { OaizEvents } from "./events";
 import { OaizEventFiles } from "./event-files";
 import { OaizLLM } from "./llm";
-import { OaizQueryBuilder } from "./query";
+import { createRecordQueryBuilder, OaizQueryBuilder } from "./query";
 import { OaizRuns } from "./runs";
 import { sendRaw } from "./raw-request";
 import type { OpenStream } from "./sse-stream";
@@ -77,8 +77,8 @@ export type OaizClientOptions =
 type OaizDatabaseMembers = keyof { from: never; rpc: never; files: never };
 
 /**
- * An app client without a database: buckets, events, tools, models, runs, chat and sign-in work, and
- * `database(id)` returns the client that reads and writes that database.
+ * An app client without a database: records, buckets, events, tools, models, runs, chat and sign-in
+ * work, and `database(id)` returns the client that reads and writes that database.
  */
 export type OaizAppClientWithoutDatabase<Database extends GenericDatabase = any> = Omit<
   OaizAppClient<Database>,
@@ -130,6 +130,11 @@ export class OaizClient<Database extends GenericDatabase = any> {
   /** Starts a request on a table or a view of this client's database. A view only reads. */
   from<Table extends RelationName<Database>>(table: Table): OaizQueryBuilder<Database, Table> {
     return new OaizQueryBuilder(this.client, this.selectedDatabase(), table);
+  }
+
+  /** Starts a read on one definition's records by ID. */
+  record(id: string): Pick<OaizQueryBuilder<any, string>, "select"> {
+    return createRecordQueryBuilder(this.client, id);
   }
 
   /**

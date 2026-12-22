@@ -3,6 +3,7 @@ import type {
   DtoDeleteStorageDatabaseRowsInput,
   DtoInsertStorageDatabaseRowsInput,
   DtoSelectStorageDatabaseRowsInput,
+  DtoSelectStorageDefinitionRowsInput,
   DtoStorageDatabaseRows,
   DtoStorageRowCount,
   DtoStorageRowFilter,
@@ -86,9 +87,13 @@ export interface OaizOrderOptions {
   nullsFirst?: boolean;
 }
 
+type RequestTarget =
+  | { readonly kind: "database"; readonly database: string; readonly table: string }
+  | { readonly kind: "definition"; readonly definitionId: string };
+
 interface Request {
   action: Action;
-  table: string;
+  target: RequestTarget;
   select?: string;
   count?: DtoStorageRowCount;
   rows?: Row[];
@@ -98,9 +103,54 @@ interface Request {
   ignoreDuplicates?: boolean;
 }
 
+function selectRequest(
+  target: RequestTarget,
+  columns: string | undefined,
+  options: OaizSelectOptions,
+): Request {
+  return {
+    action: "select",
+    target,
+    select: compactSelect(columns ?? "*"),
+    count: options.count,
+  };
+}
+
 /** A delete's arguments: none or its options on a table, and none that type-check on a view. */
 type DeleteArgs<Database extends GenericDatabase, Table extends string> =
   Table extends TableName<Database> ? [options?: OaizDeleteOptions] : [view: never];
+
+class RecordQueryBuilder implements Pick<OaizQueryBuilder<any, string>, "select"> {
+  constructor(
+    private readonly client: Client,
+    private readonly definitionId: string,
+  ) {}
+
+  select<Query extends string = "*">(
+    columns?: SelectQuery<any, string, Query>,
+    options: OaizSelectOptions = {},
+  ): OaizFilterBuilder<
+    any,
+    string,
+    SelectFilters<any, string, Query>,
+    SelectRow<any, string, Query>,
+    "rows",
+    SelectOrder<any, string, Query>
+  > {
+    return new OaizFilterBuilder(
+      this.client,
+      selectRequest({ kind: "definition", definitionId: this.definitionId }, columns, options),
+    );
+  }
+}
+
+/** @internal */
+export function createRecordQueryBuilder(
+  client: Client,
+  definitionId: string,
+): Pick<OaizQueryBuilder<any, string>, "select"> {
+  return new RecordQueryBuilder(client, definitionId);
+}
 
 /** Starts a request on one table or view of one database. A view only reads. */
 export class OaizQueryBuilder<
@@ -129,12 +179,7 @@ export class OaizQueryBuilder<
     "rows",
     SelectOrder<Database, Table, Query>
   > {
-    return this.builder({
-      action: "select",
-      table: this.table,
-      select: compactSelect(columns ?? "*"),
-      count: options.count,
-    });
+    return this.builder(selectRequest(this.target(), columns, options));
   }
 
   /** Inserts one row or a list of rows. Add `.select()` to answer the inserted rows. */
@@ -144,7 +189,7 @@ export class OaizQueryBuilder<
   ): OaizWriteBuilder<Database, Table> {
     return this.builder({
       action: "insert",
-      table: this.table,
+      target: this.target(),
       rows: Array.isArray(values) ? values : [values],
       count: options.count,
       defaultToNull: options.defaultToNull,
@@ -161,7 +206,7 @@ export class OaizQueryBuilder<
   ): OaizWriteBuilder<Database, Table> {
     return this.builder({
       action: "upsert",
-      table: this.table,
+      target: this.target(),
       rows: Array.isArray(values) ? values : [values],
       count: options.count,
       defaultToNull: options.defaultToNull,
@@ -180,7 +225,7 @@ export class OaizQueryBuilder<
   ): OaizFilteredWriteBuilder<Database, Table> {
     return this.builder({
       action: "update",
-      table: this.table,
+      target: this.target(),
       values,
       count: options.count,
     });
@@ -191,13 +236,17 @@ export class OaizQueryBuilder<
     const [options = {}] = args;
     return this.builder({
       action: "delete",
-      table: this.table,
+      target: this.target(),
       count: options.count,
     });
   }
 
+  private target(): RequestTarget {
+    return { kind: "database", database: this.database, table: this.table };
+  }
+
   private builder(request: Request): OaizFilterBuilder<any, any, any, any, any> {
-    return new OaizFilterBuilder(this.client, this.database, request);
+    return new OaizFilterBuilder(this.client, request);
   }
 }
 
@@ -293,7 +342,6 @@ export class OaizFilterBuilder<
   /** @internal */
   constructor(
     private readonly client: Client,
-    private readonly database: string,
     private readonly request: Request,
   ) {}
 
@@ -432,7 +480,7 @@ export class OaizFilterBuilder<
   }
 
   private copy(): OaizFilterBuilder<any, any, any, any, any> {
-    const next = new OaizFilterBuilder(this.client, this.database, { ...this.request });
+    const next = new OaizFilterBuilder(this.client, { ...this.request });
     next.filters.push(...this.filters);
     next.orderTerms.push(...this.orderTerms);
     next.limitValue = this.limitValue;
@@ -527,16 +575,15 @@ export class OaizFilterBuilder<
   }
 
   private send(): Promise<DtoStorageDatabaseRows> {
-    const { action, table, select, count } = this.request;
+    const { action, target, select, count } = this.request;
     const shared = {
-      table,
       ...(select === undefined ? {} : { select }),
       ...(count === undefined ? {} : { count }),
-      ...(this.singleValue ? { single: true } : {}),
+      ...(this.singleValue ? { single: true as const } : {}),
     };
     switch (action) {
       case "select": {
-        const body: DtoSelectStorageDatabaseRowsInput = { ...shared };
+        const body: DtoSelectStorageDefinitionRowsInput = { ...shared };
         if (this.filters.length > 0) {
           body.filters = this.filters;
         }
@@ -549,20 +596,28 @@ export class OaizFilterBuilder<
         if (this.offsetValue !== undefined) {
           body.offset = this.offsetValue;
         }
-        return this.client.selectStorageDatabaseRows(this.database, body);
+        if (target.kind === "definition") {
+          return this.client.selectStorageDefinitionRows(target.definitionId, body);
+        }
+        const databaseBody: DtoSelectStorageDatabaseRowsInput = { table: target.table, ...body };
+        return this.client.selectStorageDatabaseRows(target.database, databaseBody);
       }
       case "insert": {
+        const { database, table } = databaseTarget(target);
         const body: DtoInsertStorageDatabaseRowsInput = {
+          table,
           ...shared,
           rows: this.request.rows ?? [],
         };
         if (this.request.defaultToNull !== undefined) {
           body.defaultToNull = this.request.defaultToNull;
         }
-        return this.client.insertStorageDatabaseRows(this.database, body);
+        return this.client.insertStorageDatabaseRows(database, body);
       }
       case "upsert": {
+        const { database, table } = databaseTarget(target);
         const body: DtoUpsertStorageDatabaseRowsInput = {
+          table,
           ...shared,
           rows: this.request.rows ?? [],
         };
@@ -575,25 +630,38 @@ export class OaizFilterBuilder<
         if (this.request.ignoreDuplicates !== undefined) {
           body.ignoreDuplicates = this.request.ignoreDuplicates;
         }
-        return this.client.upsertStorageDatabaseRows(this.database, body);
+        return this.client.upsertStorageDatabaseRows(database, body);
       }
       case "update": {
+        const { database, table } = databaseTarget(target);
         const body: DtoUpdateStorageDatabaseRowsInput = {
+          table,
           ...shared,
           values: this.request.values ?? {},
           filters: this.filters,
         };
-        return this.client.updateStorageDatabaseRows(this.database, body);
+        return this.client.updateStorageDatabaseRows(database, body);
       }
       case "delete": {
+        const { database, table } = databaseTarget(target);
         const body: DtoDeleteStorageDatabaseRowsInput = {
+          table,
           ...shared,
           filters: this.filters,
         };
-        return this.client.deleteStorageDatabaseRows(this.database, body);
+        return this.client.deleteStorageDatabaseRows(database, body);
       }
     }
   }
+}
+
+function databaseTarget(
+  target: RequestTarget,
+): Extract<RequestTarget, { kind: "database" }> {
+  if (target.kind !== "database") {
+    throw new TypeError("A record only reads.");
+  }
+  return target;
 }
 
 /** Removes whitespace outside double-quoted names, in which a backslash escapes the next character. */

@@ -6,6 +6,7 @@ const ORIGIN = "https://notes.oaiz.test";
 const API = `${ORIGIN}/__oaiz/api`;
 const APP = "7e570000-0000-4000-8000-000000000001";
 const DATABASE = "db-1";
+const DEFINITION = "7e570000-0000-4000-8000-000000000002";
 const EXPIRES_AT = "2026-11-28T12:00:00Z";
 const TOOL_REQUEST = {
   arguments: { databaseUuid: DATABASE, sql: "SELECT * FROM notes" },
@@ -94,6 +95,9 @@ beforeEach(() => {
       return respond(signOutAnswer);
     }
     if (url.startsWith(`${API}/storage/databases/`)) {
+      return respond(admitted(() => ({ status: 200, body: { rows: [] } })));
+    }
+    if (url.startsWith(`${API}/storage/definitions/`)) {
       return respond(admitted(() => ({ status: 200, body: { rows: [] } })));
     }
     if (url === `${API}/ingest/tools/storage_query/run`) {
@@ -270,6 +274,21 @@ describe("requests", () => {
       expect(call.headers.get("X-OAIZ-Request")).toBe("1");
       expect(call.headers.has("Authorization")).toBe(false);
     }
+  });
+
+  it("sends record selects from a no-database app client to same-origin /__oaiz/api with cookie transport", async () => {
+    const client = createClient({ app: APP });
+    const result = await client.record(DEFINITION).select("id, name");
+    expect(result.error).toBeNull();
+    const calls = sent();
+    expect(calls).toHaveLength(1);
+    const [call] = calls;
+    expect(call?.url).toBe(`${API}/storage/definitions/${DEFINITION}/rows/select`);
+    expect(call?.method).toBe("POST");
+    expect(call?.init.credentials).toBe("same-origin");
+    expect(call?.headers.get("X-OAIZ-Request")).toBe("1");
+    expect(call?.headers.has("Authorization")).toBe(false);
+    expect(JSON.parse(call?.init.body as string)).toEqual({ select: "id,name" });
   });
 
   it("renew once on 401 token-expired and are sent once more", async () => {
