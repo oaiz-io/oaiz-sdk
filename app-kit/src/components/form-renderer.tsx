@@ -25,6 +25,7 @@ import {
   DEFAULT_FORM_VALIDATION_MESSAGES,
   definitionFieldInstances,
   fieldErrorsToMap,
+  formatValidationError,
   formLanguageDisplayName,
   formProgress,
   formTextDirection,
@@ -34,6 +35,7 @@ import {
   MAX_DECIMAL_SIGNIFICANT_DIGITS,
   MAX_DECIMAL_SCALE,
   ownEntry,
+  parseImageMarks,
   resolveForm,
   setOwnEntry,
   textEntryFor,
@@ -60,6 +62,13 @@ import {
   FormTextNode,
   type FormFieldMessages,
 } from './form-fields';
+import {
+  DEFAULT_FORM_IMAGE_MARK_MESSAGES,
+  FormImageMarkField,
+  SWEDISH_FORM_IMAGE_MARK_MESSAGES,
+  type FormImageMarkFieldMessages,
+  type FormImageMarkFieldProps,
+} from './form-image-mark-field';
 import { Stepper, type StepperStep } from './stepper';
 import { Button } from './ui/button';
 import { ErrorSummary } from './ui/form-field';
@@ -73,6 +82,14 @@ import {
   SelectValue,
 } from './ui/select';
 import { Text } from './ui/text';
+
+export {
+  DEFAULT_FORM_IMAGE_MARK_MESSAGES,
+  FormImageMarkField,
+  SWEDISH_FORM_IMAGE_MARK_MESSAGES,
+  type FormImageMarkFieldMessages,
+  type FormImageMarkFieldProps,
+};
 
 export type FormRendererMode = 'preview' | 'answer' | 'readOnly';
 
@@ -110,8 +127,10 @@ export interface FormRendererMessages {
   tooLarge: string;
   ruleEvaluationFailed?: string;
   languagePickerLabel?: string;
+  marksCount?: (count: number) => string;
   validation: FormValidationMessages;
   dateTime?: Partial<DateTimeMessages>;
+  imageMarks?: Partial<FormImageMarkFieldMessages>;
 }
 
 export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
@@ -152,7 +171,9 @@ export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   ruleEvaluationFailed:
     'This form’s rules could not be checked. Contact the form owner.',
   languagePickerLabel: 'Language',
+  marksCount: (count) => (count === 1 ? '1 mark' : `${count} marks`),
   validation: DEFAULT_FORM_VALIDATION_MESSAGES,
+  imageMarks: DEFAULT_FORM_IMAGE_MARK_MESSAGES,
 };
 
 /** Swedish renderer chrome; the form's own texts come from its definition. */
@@ -194,6 +215,7 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   ruleEvaluationFailed:
     'Det gick inte att kontrollera formulärets regler. Kontakta formulärets ägare.',
   languagePickerLabel: 'Språk',
+  marksCount: (count) => (count === 1 ? '1 markering' : `${count} markeringar`),
   validation: {
     required: 'Fyll i det här fältet.',
     invalidType: 'Ange ett giltigt värde.',
@@ -236,6 +258,12 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
     },
     patternMismatch: 'Ange ett värde som följer mönstret.',
     ruleFailed: 'Det här svaret är inte giltigt.',
+    invalidImageMark: 'En eller flera markeringar är ogiltiga.',
+    markOutOfBounds: 'Håll alla markeringar innanför bilden.',
+    maxMarks: (max) =>
+      max === 1
+        ? 'Placera högst 1 markering.'
+        : `Placera högst ${max} markeringar.`,
   },
   dateTime: {
     zone: (zone) => `Tidszon: ${zone}`,
@@ -249,6 +277,7 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
     beforeMin: (min) => `Välj ett datum och en tid från och med ${min}.`,
     afterMax: (max) => `Välj ett datum och en tid till och med ${max}.`,
   },
+  imageMarks: SWEDISH_FORM_IMAGE_MARK_MESSAGES,
 };
 
 export interface FormRendererCatalog {
@@ -384,6 +413,7 @@ export interface FormRuleState {
 
 export interface FormRendererState {
   pageIndex: number;
+  pageKey?: string;
   pageCount: number;
   visibleKeys: string[];
   requiredKeys: string[];
@@ -415,6 +445,9 @@ export interface FormRendererProps {
   language?: string;
   onLanguageChange?: (language: string) => void;
   messages?: Partial<FormRendererMessages>;
+  imageUrls?: Readonly<Record<string, string>>;
+  failedImageAssetIds?: ReadonlySet<string>;
+  onRetryImageAsset?: (assetId: string) => void;
   mode?: FormRendererMode;
   timeZone?: string;
   submitting?: boolean;
@@ -442,6 +475,9 @@ export interface FormReceiptProps {
   definition: FormDefinition;
   language?: string;
   messages?: Partial<FormRendererMessages>;
+  imageUrls?: Readonly<Record<string, string>>;
+  failedImageAssetIds?: ReadonlySet<string>;
+  onRetryImageAsset?: (assetId: string) => void;
   timeZone?: string;
   onPrint?: () => void;
   onAnswerAgain?: () => void;
@@ -787,11 +823,13 @@ function resolveFormRendererMessages(
       overrides?.ruleEvaluationFailed ?? base.ruleEvaluationFailed,
     languagePickerLabel:
       overrides?.languagePickerLabel ?? base.languagePickerLabel,
+    marksCount: overrides?.marksCount ?? base.marksCount,
     validation: {
       ...base.validation,
       ...overrides?.validation,
     },
     dateTime: { ...base.dateTime, ...overrides?.dateTime },
+    imageMarks: { ...base.imageMarks, ...overrides?.imageMarks },
   };
 }
 
@@ -855,6 +893,9 @@ export function FormRenderer({
   language,
   onLanguageChange,
   messages: messageOverrides,
+  imageUrls,
+  failedImageAssetIds,
+  onRetryImageAsset,
   mode = 'preview',
   timeZone,
   submitting = false,
@@ -904,6 +945,7 @@ export function FormRenderer({
       invalidScale: messages.invalidScale,
       validation: messages.validation,
       dateTime: messages.dateTime,
+      imageMarks: messages.imageMarks,
     }),
     [messages],
   );
@@ -1161,6 +1203,7 @@ export function FormRenderer({
   const rendererState = useMemo<FormRendererState>(
     () => ({
       pageIndex,
+      pageKey: currentPage?.key,
       pageCount: visiblePages.length,
       visibleKeys: resolution.visibleKeys,
       requiredKeys: resolution.requiredKeys,
@@ -1169,6 +1212,7 @@ export function FormRenderer({
       rules: buildRuleStates(definition, resolution, ruleOutcomes),
     }),
     [
+      currentPage?.key,
       definition,
       ruleOutcomes,
       pageIndex,
@@ -1761,6 +1805,10 @@ export function FormRenderer({
                 errors={visibleErrors}
                 messages={fieldMessages}
                 disabled={controlsDisabled}
+                readOnly={readOnly}
+                imageUrls={imageUrls}
+                failedImageAssetIds={failedImageAssetIds}
+                onRetryImageAsset={onRetryImageAsset}
                 timeZone={resolvedTimeZone}
                 visibleMap={resolution.visible}
                 requiredMap={resolution.required}
@@ -1913,7 +1961,8 @@ function formAnswerValueSegments(
   raw: unknown,
   language: string,
   defaultLanguage: string,
-  messages: Pick<FormRendererMessages, 'yes' | 'no'>,
+  messages: Pick<FormRendererMessages, 'yes' | 'no'> &
+    Partial<Pick<FormRendererMessages, 'marksCount'>>,
   timeZone: string,
 ): AnswerValueSegment[] {
   const optionSegment = (value: unknown): AnswerValueSegment => {
@@ -1961,6 +2010,13 @@ function formAnswerValueSegments(
           ),
         },
       ];
+    case 'imageMarks': {
+      if (!Array.isArray(raw) || raw.length === 0) return [];
+      const formatCount =
+        messages.marksCount ??
+        formRendererCatalogFor(language, defaultLanguage).messages.marksCount!;
+      return [{ text: formatCount(raw.length), chrome: true }];
+    }
     default:
       return [{ text: String(raw) }];
   }
@@ -1976,7 +2032,8 @@ export function formatFormAnswerValue(
   raw: unknown,
   language: string,
   defaultLanguage: string,
-  messages: Pick<FormRendererMessages, 'yes' | 'no'>,
+  messages: Pick<FormRendererMessages, 'yes' | 'no'> &
+    Partial<Pick<FormRendererMessages, 'marksCount'>>,
   timeZone: string,
 ): string {
   return formAnswerValueSegments(
@@ -2003,11 +2060,38 @@ function renderReceiptAnswerValue(
   raw: unknown,
   language: string,
   defaultLanguage: string,
-  messages: Pick<FormRendererMessages, 'yes' | 'no'>,
+  messages: FormRendererMessages,
   timeZone: string,
+  imageUrls?: Readonly<Record<string, string>>,
+  failedImageAssetIds?: ReadonlySet<string>,
+  onRetryImageAsset?: (assetId: string) => void,
   chromeLang?: string,
   chromeDir?: 'ltr' | 'rtl',
 ): ReactNode {
+  if (item.type === 'imageMarks') {
+    const parsed = parseImageMarks(raw, item.imageMarks);
+    if (!parsed.ok) return formatValidationError(parsed.error, messages.validation);
+    const assetId = item.imageMarks?.assetId;
+    return (
+      <FormImageMarkField
+        readOnly
+        item={item}
+        value={parsed.marks}
+        imageUrl={assetId ? ownEntry(imageUrls, assetId) : undefined}
+        imageLoadFailed={Boolean(assetId && failedImageAssetIds?.has(assetId))}
+        onRetryImage={
+          assetId && onRetryImageAsset
+            ? () => onRetryImageAsset(assetId)
+            : undefined
+        }
+        language={language}
+        defaultLanguage={defaultLanguage}
+        messages={messages.imageMarks}
+        chromeLang={chromeLang}
+        chromeDir={chromeDir}
+      />
+    );
+  }
   return formAnswerValueSegments(
     item,
     raw,
@@ -2045,6 +2129,9 @@ function buildReceiptAnswerRows(
   defaultLanguage: string,
   messages: FormRendererMessages,
   timeZone: string,
+  imageUrls?: Readonly<Record<string, string>>,
+  failedImageAssetIds?: ReadonlySet<string>,
+  onRetryImageAsset?: (assetId: string) => void,
   chromeLang?: string,
   chromeDir?: 'ltr' | 'rtl',
 ): ReceiptAnswerRow[] {
@@ -2102,6 +2189,9 @@ function buildReceiptAnswerRows(
                 defaultLanguage,
                 messages,
                 timeZone,
+                imageUrls,
+                failedImageAssetIds,
+                onRetryImageAsset,
                 chromeLang,
                 chromeDir,
               ),
@@ -2130,6 +2220,9 @@ function buildReceiptAnswerRows(
           defaultLanguage,
           messages,
           timeZone,
+          imageUrls,
+          failedImageAssetIds,
+          onRetryImageAsset,
           chromeLang,
           chromeDir,
         ),
@@ -2161,6 +2254,9 @@ export function FormReceipt({
   definition,
   language,
   messages: messageOverrides,
+  imageUrls,
+  failedImageAssetIds,
+  onRetryImageAsset,
   timeZone,
   onPrint,
   onAnswerAgain,
@@ -2252,6 +2348,9 @@ export function FormReceipt({
         definition.defaultLanguage,
         messages,
         resolvedTimeZone,
+        imageUrls,
+        failedImageAssetIds,
+        onRetryImageAsset,
         chromeLang,
         chromeDir,
       ),
@@ -2260,7 +2359,10 @@ export function FormReceipt({
       chromeDir,
       chromeLang,
       definition,
+      failedImageAssetIds,
+      imageUrls,
       messages,
+      onRetryImageAsset,
       resolvedTimeZone,
       values,
     ],

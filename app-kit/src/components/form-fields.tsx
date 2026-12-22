@@ -18,6 +18,7 @@ import {
   formTextDirection,
   numberLiteralHoldsExactly,
   ownEntry,
+  parseImageMarks,
   setOwnEntry,
   textEntryFor,
   textFor,
@@ -40,6 +41,10 @@ import {
   type DateTimeDisambiguation,
   type DateTimeMessages,
 } from './date-input';
+import {
+  FormImageMarkField,
+  type FormImageMarkFieldMessages,
+} from './form-image-mark-field';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { FieldGroup, FormField } from './ui/form-field';
@@ -61,6 +66,7 @@ export interface FormFieldMessages {
   invalidScale: string;
   validation: FormValidationMessages;
   dateTime?: Partial<DateTimeMessages>;
+  imageMarks?: Partial<FormImageMarkFieldMessages>;
 }
 
 export interface FormFieldItemProps {
@@ -75,6 +81,10 @@ export interface FormFieldItemProps {
   errors: Record<string, FormValidationError>;
   messages: FormFieldMessages;
   disabled?: boolean;
+  readOnly?: boolean;
+  imageUrls?: Readonly<Record<string, string>>;
+  failedImageAssetIds?: ReadonlySet<string>;
+  onRetryImageAsset?: (assetId: string) => void;
   timeZone: string;
   visibleMap?: Readonly<Record<string, boolean>>;
   requiredMap?: Readonly<Record<string, boolean>>;
@@ -216,7 +226,7 @@ function textInputFormatAttributes(format: FormItem['format']): {
 }
 
 const FOCUSABLE_CONTROL_SELECTOR =
-  'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [role="slider"]:not([aria-disabled="true"]), [role="checkbox"]:not(:disabled)';
+  'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [role="slider"]:not([aria-disabled="true"]), [role="checkbox"]:not(:disabled), [role="application"][tabindex="0"]';
 
 /** Focus the first interactive control inside a composite field when ErrorSummary targets its id. */
 function focusInnerControl(event: FocusEvent<HTMLDivElement>) {
@@ -639,6 +649,10 @@ function RepeatGroupField({
   error,
   messages,
   disabled,
+  readOnly,
+  imageUrls,
+  failedImageAssetIds,
+  onRetryImageAsset,
   timeZone,
   instanceVisible,
   instanceRequired,
@@ -656,6 +670,10 @@ function RepeatGroupField({
   error?: FormValidationError;
   messages: FormFieldMessages;
   disabled?: boolean;
+  readOnly?: boolean;
+  imageUrls?: Readonly<Record<string, string>>;
+  failedImageAssetIds?: ReadonlySet<string>;
+  onRetryImageAsset?: (assetId: string) => void;
   timeZone: string;
   instanceVisible?: readonly Readonly<Record<string, boolean>>[];
   instanceRequired?: readonly Readonly<Record<string, boolean>>[];
@@ -849,6 +867,10 @@ function RepeatGroupField({
                         errors={instanceErrors}
                         messages={messages}
                         disabled={disabled}
+                        readOnly={readOnly}
+                        imageUrls={imageUrls}
+                        failedImageAssetIds={failedImageAssetIds}
+                        onRetryImageAsset={onRetryImageAsset}
                         timeZone={timeZone}
                         visibleMap={instanceVisible?.[index]}
                         requiredMap={instanceRequired?.[index]}
@@ -995,6 +1017,10 @@ export function FormFieldItem({
   errors,
   messages,
   disabled,
+  readOnly,
+  imageUrls,
+  failedImageAssetIds,
+  onRetryImageAsset,
   timeZone,
   visibleMap,
   requiredMap,
@@ -1111,6 +1137,10 @@ export function FormFieldItem({
             error={rawError}
             messages={messages}
             disabled={disabled}
+            readOnly={readOnly}
+            imageUrls={imageUrls}
+            failedImageAssetIds={failedImageAssetIds}
+            onRetryImageAsset={onRetryImageAsset}
             timeZone={timeZone}
             instanceVisible={ownEntry(instanceVisible, item.key)}
             instanceRequired={ownEntry(instanceRequired, item.key)}
@@ -1139,6 +1169,10 @@ export function FormFieldItem({
                 errors={errors}
                 messages={messages}
                 disabled={disabled}
+                readOnly={readOnly}
+                imageUrls={imageUrls}
+                failedImageAssetIds={failedImageAssetIds}
+                onRetryImageAsset={onRetryImageAsset}
                 timeZone={timeZone}
                 visibleMap={visibleMap}
                 requiredMap={requiredMap}
@@ -1618,6 +1652,58 @@ export function FormFieldItem({
                   )}
                 </span>
               </div>
+            </div>
+          )}
+        </FormField>
+      );
+    }
+
+    case 'imageMarks': {
+      const parsed = parseImageMarks(value, item.imageMarks);
+      const assetId = item.imageMarks?.assetId;
+      const imageUrl = assetId ? ownEntry(imageUrls, assetId) : undefined;
+      return (
+        <FormField
+          id={fieldId}
+          label={labelNode}
+          hint={helpNode}
+          error={errorNode}
+          required={isRequired}
+          requiredLabel={requiredNode}
+        >
+          {(control) => (
+            <div
+              id={control.id}
+              tabIndex={-1}
+              onFocus={focusInnerControl}
+              onBlur={(event) => handleContainerBlur(event, handleBlur)}
+              className="outline-none"
+            >
+              <FormImageMarkField
+                id={`${control.id}-marks`}
+                item={item}
+                value={parsed.ok ? parsed.marks : []}
+                onChange={(next) =>
+                  onFieldChange(item.key, next.length > 0 ? next : undefined)
+                }
+                imageUrl={imageUrl}
+                imageLoadFailed={Boolean(assetId && failedImageAssetIds?.has(assetId))}
+                onRetryImage={
+                  assetId && onRetryImageAsset
+                    ? () => onRetryImageAsset(assetId)
+                    : undefined
+                }
+                language={language}
+                defaultLanguage={defaultLanguage}
+                readOnly={readOnly}
+                disabled={disabled}
+                invalid={Boolean(control['aria-invalid'])}
+                describedBy={control['aria-describedby']}
+                labelledBy={`${control.id}-label`}
+                messages={messages.imageMarks}
+                chromeLang={chromeLang}
+                chromeDir={chromeDir}
+              />
             </div>
           )}
         </FormField>

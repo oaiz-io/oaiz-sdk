@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/app-kit",
-  "version": "0.1.4887",
+  "version": "0.1.4892",
   "description": "Source components, hooks and theme for apps built on OAIZ, to copy and change",
   "keywords": [
     "oaiz",
@@ -56,6 +56,7 @@
     "src/components/file-upload.tsx",
     "src/components/filter-bar.tsx",
     "src/components/form-fields.tsx",
+    "src/components/form-image-mark-field.tsx",
     "src/components/form-renderer.tsx",
     "src/components/grouped-picker.tsx",
     "src/components/line-items.tsx",

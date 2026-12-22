@@ -24,6 +24,7 @@ import {
   ExpressionBudget,
   ExpressionError,
   formatDecimal,
+  imageMarksValue,
   isValidDateString,
   isValidTimeString,
   matchRegexWithBudget,
@@ -97,7 +98,24 @@ export const MAX_CONTEXT_VALUE_LENGTH = 200;
 export const MAX_FORM_LANGUAGES = 20;
 /** Most problems returned by checkDefinition. */
 export const MAX_DRAFT_PROBLEMS = 100;
+/** Default maximum number of marks allowed on an imageMarks field. */
+export const DEFAULT_MAX_IMAGE_MARKS = 20;
+/** Upper bound on configurable maxMarks for an imageMarks field. */
+export const MAX_IMAGE_MARKS = 100;
+/** Minimum number of vertices in a polygon image mark. */
+export const MIN_POLYGON_VERTICES = 3;
+/** Maximum number of vertices in a polygon image mark. */
+export const MAX_POLYGON_VERTICES = 50;
+/** Maximum intrinsic pixel dimension on an imageMarks asset. */
+export const MAX_IMAGE_ASSET_DIMENSION = 8_192;
+const MIN_POLYGON_TWICE_AREA = 1e-12;
+const CANONICAL_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INTEGER_LITERAL_PATTERN = /^-?\d+$/;
+
+function isValidNonNilUuid(id: string): boolean {
+  return CANONICAL_UUID_PATTERN.test(id) && /[1-9a-f]/i.test(id);
+}
 const FORM_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
 const RESERVED_CONTEXT_FIELD_KEYS: ReadonlySet<string> = new Set([
   'lang',
@@ -132,6 +150,7 @@ export type FormItemType =
   | 'choice'
   | 'choices'
   | 'scale'
+  | 'imageMarks'
   | 'group'
   | 'calculated'
   | 'part';
@@ -158,7 +177,29 @@ export type FormDataType =
   | 'time'
   | 'datetime'
   | 'choice'
-  | 'boolean';
+  | 'boolean'
+  | 'imageMarks';
+
+export type FormImageMarkKind = 'point' | 'rect' | 'polygon';
+
+export interface FormImageMarksConfig {
+  assetId?: string;
+  alt?: FormText;
+  width?: number;
+  height?: number;
+  allowedKinds?: FormImageMarkKind[];
+  maxMarks?: number;
+}
+
+export interface FormImageMarkPoint {
+  x: number;
+  y: number;
+}
+
+export type FormImageMark =
+  | { kind: 'point'; x: number; y: number }
+  | { kind: 'rect'; x: number; y: number; width: number; height: number }
+  | { kind: 'polygon'; points: FormImageMarkPoint[] };
 
 export interface FormItemOption {
   value: string;
@@ -192,6 +233,7 @@ export interface FormItem {
   min?: unknown;
   max?: unknown;
   scale?: FormItemScale;
+  imageMarks?: FormImageMarksConfig;
   repeat?: FormRepeatGroup;
   items?: FormItem[];
   visibleWhen?: unknown;
@@ -299,6 +341,9 @@ export const FORM_VALIDATION_CODES = [
   'invalid_format',
   'pattern_mismatch',
   'rule_failed',
+  'invalid_image_mark',
+  'mark_out_of_bounds',
+  'max_marks',
 ] as const;
 
 export type FormValidationCode = (typeof FORM_VALIDATION_CODES)[number];
@@ -355,6 +400,9 @@ export interface FormValidationMessages {
   invalidFormat: (format?: string) => string;
   patternMismatch: string;
   ruleFailed: string;
+  invalidImageMark: string;
+  markOutOfBounds: string;
+  maxMarks: (max: number) => string;
 }
 
 export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
@@ -399,6 +447,10 @@ export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
   },
   patternMismatch: 'Enter a value that matches the required pattern.',
   ruleFailed: 'This answer is not valid.',
+  invalidImageMark: 'One or more image marks are not valid.',
+  markOutOfBounds: 'Keep every mark inside the image.',
+  maxMarks: (max) =>
+    max === 1 ? 'Place at most 1 mark.' : `Place at most ${max} marks.`,
 };
 
 export interface LocalizedTextEntry {
@@ -568,6 +620,7 @@ export type FormTextSlotKind =
   | 'option'
   | 'scaleMin'
   | 'scaleMax'
+  | 'imageAlt'
   | 'pageTitle'
   | 'ruleMessage'
   | 'message'
@@ -678,6 +731,15 @@ export function formTextSlots(definition: FormDefinition): FormTextSlot[] {
             text: item.scale.maxLabel,
           });
         }
+      }
+      if (item.imageMarks && hasAnyKey(item.imageMarks.alt)) {
+        slots.push({
+          kind: 'imageAlt',
+          location: `${itemLoc}.imageMarks.alt`,
+          pageKey,
+          itemKey: item.key,
+          text: item.imageMarks.alt,
+        });
       }
       const rules = item.rules ?? [];
       for (let ruleIdx = 0; ruleIdx < rules.length; ruleIdx++) {
@@ -830,11 +892,184 @@ export function dataTypeFor(type: FormItemType): FormDataType | undefined {
     case 'choice':
     case 'choices':
       return 'choice';
+    case 'imageMarks':
+      return 'imageMarks';
     case 'group':
     case 'calculated':
     case 'part':
       return undefined;
   }
+}
+
+const ALL_IMAGE_MARK_KINDS: readonly FormImageMarkKind[] = [
+  'point',
+  'rect',
+  'polygon',
+];
+
+function isValidImageMarkKind(kind: unknown): kind is FormImageMarkKind {
+  return kind === 'point' || kind === 'rect' || kind === 'polygon';
+}
+
+/** Configured allowed mark kinds, defaulting to all three shapes when omitted. */
+export function effectiveImageMarkKinds(
+  config?: FormImageMarksConfig,
+): FormImageMarkKind[] {
+  if (!config?.allowedKinds || config.allowedKinds.length === 0) {
+    return [...ALL_IMAGE_MARK_KINDS];
+  }
+  return [...config.allowedKinds];
+}
+
+/** Configured maximum mark count, defaulting to DEFAULT_MAX_IMAGE_MARKS. */
+export function effectiveMaxImageMarks(config?: FormImageMarksConfig): number {
+  return config?.maxMarks ?? DEFAULT_MAX_IMAGE_MARKS;
+}
+
+function parseFiniteImageCoord(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
+  return Object.is(raw, -0) ? 0 : raw;
+}
+
+export function hasImagePolygonArea(points: readonly FormImageMarkPoint[]): boolean {
+  if (points.length < MIN_POLYGON_VERTICES) return false;
+  const p0 = points[0]!;
+  let twiceArea = 0;
+  for (let i = 1; i + 1 < points.length; i++) {
+    const pi = points[i]!;
+    const pj = points[i + 1]!;
+    twiceArea +=
+      (pi.x - p0.x) * (pj.y - p0.y) - (pj.x - p0.x) * (pi.y - p0.y);
+  }
+  return Math.abs(twiceArea) > MIN_POLYGON_TWICE_AREA;
+}
+
+export function parseImageMarks(
+  raw: unknown,
+  config?: FormImageMarksConfig,
+):
+  | { ok: true; marks: FormImageMark[] }
+  | { ok: false; error: FormValidationError } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: { code: 'invalid_type' } };
+  }
+  const maxMarks = effectiveMaxImageMarks(config);
+  if (raw.length > maxMarks) {
+    return { ok: false, error: { code: 'max_marks', limit: maxMarks } };
+  }
+  const allowedKinds = new Set(effectiveImageMarkKinds(config));
+  const canonical: FormImageMark[] = [];
+
+  for (const elem of raw) {
+    if (elem === null || typeof elem !== 'object' || Array.isArray(elem)) {
+      return { ok: false, error: { code: 'invalid_image_mark' } };
+    }
+    const rec = elem as Record<string, unknown>;
+    const keys = Object.keys(rec);
+    const kind = ownEntry(rec, 'kind');
+    if (!isValidImageMarkKind(kind) || !allowedKinds.has(kind)) {
+      return { ok: false, error: { code: 'invalid_image_mark' } };
+    }
+
+    if (kind === 'point') {
+      if (
+        keys.length !== 3 ||
+        !Object.prototype.hasOwnProperty.call(rec, 'x') ||
+        !Object.prototype.hasOwnProperty.call(rec, 'y')
+      ) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      const x = parseFiniteImageCoord(rec.x);
+      const y = parseFiniteImageCoord(rec.y);
+      if (x === null || y === null) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      if (x < 0 || x > 1 || y < 0 || y > 1) {
+        return { ok: false, error: { code: 'mark_out_of_bounds' } };
+      }
+      canonical.push({ kind: 'point', x, y });
+      continue;
+    }
+
+    if (kind === 'rect') {
+      if (
+        keys.length !== 5 ||
+        !Object.prototype.hasOwnProperty.call(rec, 'x') ||
+        !Object.prototype.hasOwnProperty.call(rec, 'y') ||
+        !Object.prototype.hasOwnProperty.call(rec, 'width') ||
+        !Object.prototype.hasOwnProperty.call(rec, 'height')
+      ) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      const x = parseFiniteImageCoord(rec.x);
+      const y = parseFiniteImageCoord(rec.y);
+      const width = parseFiniteImageCoord(rec.width);
+      const height = parseFiniteImageCoord(rec.height);
+      if (x === null || y === null || width === null || height === null) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      if (x < 0 || x > 1 || y < 0 || y > 1) {
+        return { ok: false, error: { code: 'mark_out_of_bounds' } };
+      }
+      if (width <= 0 || height <= 0) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      if (width > 1 || height > 1 || x + width > 1 || y + height > 1) {
+        return { ok: false, error: { code: 'mark_out_of_bounds' } };
+      }
+      canonical.push({ kind: 'rect', x, y, width, height });
+      continue;
+    }
+
+    if (
+      keys.length !== 2 ||
+      !Object.prototype.hasOwnProperty.call(rec, 'points')
+    ) {
+      return { ok: false, error: { code: 'invalid_image_mark' } };
+    }
+    const rawPoints = rec.points;
+    if (
+      !Array.isArray(rawPoints) ||
+      rawPoints.length < MIN_POLYGON_VERTICES ||
+      rawPoints.length > MAX_POLYGON_VERTICES
+    ) {
+      return { ok: false, error: { code: 'invalid_image_mark' } };
+    }
+    const points: FormImageMarkPoint[] = [];
+    for (const rawVertex of rawPoints) {
+      if (
+        rawVertex === null ||
+        typeof rawVertex !== 'object' ||
+        Array.isArray(rawVertex)
+      ) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      const vRec = rawVertex as Record<string, unknown>;
+      if (
+        Object.keys(vRec).length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(vRec, 'x') ||
+        !Object.prototype.hasOwnProperty.call(vRec, 'y')
+      ) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      const vx = parseFiniteImageCoord(vRec.x);
+      const vy = parseFiniteImageCoord(vRec.y);
+      if (vx === null || vy === null) {
+        return { ok: false, error: { code: 'invalid_image_mark' } };
+      }
+      if (vx < 0 || vx > 1 || vy < 0 || vy > 1) {
+        return { ok: false, error: { code: 'mark_out_of_bounds' } };
+      }
+      points.push({ x: vx, y: vy });
+    }
+
+    if (!hasImagePolygonArea(points)) {
+      return { ok: false, error: { code: 'invalid_image_mark' } };
+    }
+    canonical.push({ kind: 'polygon', points });
+  }
+
+  return { ok: true, marks: canonical };
 }
 
 /** Effective step of a scale item, defaulting to 1 when omitted. */
@@ -1327,6 +1562,14 @@ export function validateItem(
       }
       return null;
     }
+
+    case 'imageMarks': {
+      if (Array.isArray(value) && value.length === 0) {
+        return item.required ? { code: 'required' } : null;
+      }
+      const parsed = parseImageMarks(value, item.imageMarks);
+      return parsed.ok ? null : parsed.error;
+    }
   }
 }
 
@@ -1451,6 +1694,12 @@ function catalogValidationMessage(
       return m.patternMismatch;
     case 'rule_failed':
       return m.ruleFailed;
+    case 'invalid_image_mark':
+      return m.invalidImageMark;
+    case 'mark_out_of_bounds':
+      return m.markOutOfBounds;
+    case 'max_marks':
+      return m.maxMarks(Number(error.limit ?? DEFAULT_MAX_IMAGE_MARKS));
   }
 }
 
@@ -1548,6 +1797,10 @@ function itemRuleSourceId(itemKey: string, ruleKey: string): string {
 
 function itemPatternSourceId(itemKey: string): string {
   return `item:${itemKey}:pattern`;
+}
+
+function itemImageMarksSourceId(itemKey: string): string {
+  return `item:${itemKey}:imageMarks`;
 }
 
 function itemCalculatedSourceId(itemKey: string): string {
@@ -1906,6 +2159,17 @@ function parseResolveLeafValue(
         out.push(elem);
       }
       return { envVal: choicesValue(out), storedVal: out, ok: true };
+    }
+    case 'imageMarks': {
+      const parsed = parseImageMarks(raw, item.imageMarks);
+      if (!parsed.ok) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return {
+        envVal: imageMarksValue(parsed.marks.length),
+        storedVal: parsed.marks,
+        ok: true,
+      };
     }
     default:
       return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
@@ -2593,7 +2857,7 @@ function isAnswerEmpty(
     if (raw === '') return true;
     return required && !hasNonWhitespace(raw);
   }
-  if (item.type === 'choices') {
+  if (item.type === 'choices' || item.type === 'imageMarks') {
     return Array.isArray(raw) && raw.length === 0;
   }
   return false;
@@ -2988,7 +3252,9 @@ export type FormDraftProblemCode =
   | 'missing_rule_message'
   | 'work_limit_exceeded'
   | 'part_unavailable'
-  | 'duplicate_key';
+  | 'duplicate_key'
+  | 'image_asset_missing'
+  | 'image_asset_unavailable';
 
 export interface FormDraftProblem {
   code: FormDraftProblemCode;
@@ -3021,6 +3287,8 @@ function exprDataTypeForItem(item: FormItem): ExprDataType | null {
       return 'choice';
     case 'choices':
       return 'choices';
+    case 'imageMarks':
+      return 'imageMarks';
     case 'calculated':
       if (item.dataType === 'integer') return 'integer';
       if (item.dataType === 'decimal') return 'decimal';
@@ -3496,6 +3764,50 @@ function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
           return false;
       }
 
+      if (item.type === 'imageMarks') {
+        const cfg = item.imageMarks;
+        if (cfg) {
+          if (cfg.assetId !== undefined && !isValidNonNilUuid(cfg.assetId)) {
+            return false;
+          }
+          if (
+            cfg.width !== undefined &&
+            (!Number.isSafeInteger(cfg.width) ||
+              cfg.width < 0 ||
+              cfg.width > MAX_IMAGE_ASSET_DIMENSION)
+          ) {
+            return false;
+          }
+          if (
+            cfg.height !== undefined &&
+            (!Number.isSafeInteger(cfg.height) ||
+              cfg.height < 0 ||
+              cfg.height > MAX_IMAGE_ASSET_DIMENSION)
+          ) {
+            return false;
+          }
+          if (cfg.allowedKinds !== undefined) {
+            if (cfg.allowedKinds.length === 0) return false;
+            const seenKinds = new Set<string>();
+            for (const kind of cfg.allowedKinds) {
+              if (!isValidImageMarkKind(kind) || seenKinds.has(kind)) {
+                return false;
+              }
+              seenKinds.add(kind);
+            }
+          }
+          if (
+            cfg.maxMarks !== undefined &&
+            (!Number.isSafeInteger(cfg.maxMarks) ||
+              cfg.maxMarks < 1 ||
+              cfg.maxMarks > MAX_IMAGE_MARKS)
+          ) {
+            return false;
+          }
+          if (!validText(cfg.alt)) return false;
+        }
+      }
+
       if (!hasValidPublishBounds(item) || validateItem(item, item.default))
         return false;
       if (item.type === 'text' && item.pattern) {
@@ -3770,6 +4082,23 @@ export function checkDefinition(
               code: 'regex_refused',
               reason: checked.reason,
               location: itemPatternSourceId(item.key),
+              pageKey,
+              itemKey: item.key,
+            })
+          ) {
+            return;
+          }
+        }
+      }
+
+      if (item.type === 'imageMarks') {
+        const assetId = item.imageMarks?.assetId;
+        if (!assetId || !isValidNonNilUuid(assetId)) {
+          if (
+            !addProblem({
+              code: 'image_asset_missing',
+              reason: `imageMarks item "${item.key}" must reference an uploaded image asset`,
+              location: itemImageMarksSourceId(item.key),
               pageKey,
               itemKey: item.key,
             })

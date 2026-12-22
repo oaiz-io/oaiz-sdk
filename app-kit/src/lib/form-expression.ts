@@ -1901,7 +1901,8 @@ export type EvalValue =
       readonly nanos: bigint;
     }
   | { readonly kind: 'choices'; readonly value: readonly string[] }
-  | { readonly kind: 'list'; readonly length: number };
+  | { readonly kind: 'list'; readonly length: number }
+  | { readonly kind: 'imageMarks' };
 
 export const EMPTY_VALUE: EvalValue = { kind: 'empty' };
 
@@ -1936,6 +1937,11 @@ export function dateTimeValue(value: string, nanos: bigint): EvalValue {
 export function choicesValue(value: readonly string[]): EvalValue {
   if (value.length === 0) return EMPTY_VALUE;
   return { kind: 'choices', value: [...value] };
+}
+
+export function imageMarksValue(count: number): EvalValue {
+  if (count <= 0) return EMPTY_VALUE;
+  return { kind: 'imageMarks' };
 }
 
 export type Expr =
@@ -2458,7 +2464,8 @@ export type ExprDataType =
   | 'choice'
   | 'choices'
   | 'boolean'
-  | 'repeat';
+  | 'repeat'
+  | 'imageMarks';
 
 export interface FieldInfo {
   readonly dataType: ExprDataType;
@@ -2504,7 +2511,8 @@ type ExprType =
   | 'date'
   | 'time'
   | 'datetime'
-  | 'repeat';
+  | 'repeat'
+  | 'imageMarks';
 
 function dataTypeToExprType(dt: ExprDataType): ExprType {
   switch (dt) {
@@ -2527,6 +2535,8 @@ function dataTypeToExprType(dt: ExprDataType): ExprType {
       return 'boolean';
     case 'repeat':
       return 'repeat';
+    case 'imageMarks':
+      return 'imageMarks';
   }
 }
 
@@ -2550,6 +2560,8 @@ function literalExprType(v: EvalValue): ExprType {
       return 'choices';
     case 'list':
       return 'unknown';
+    case 'imageMarks':
+      return 'imageMarks';
   }
 }
 
@@ -2815,7 +2827,11 @@ export function checkExpression(
             return 'boolean';
           }
           case 'in': {
-            if (lhsType === 'choices' || lhsType === 'repeat') {
+            if (
+              lhsType === 'choices' ||
+              lhsType === 'repeat' ||
+              lhsType === 'imageMarks'
+            ) {
               add(
                 'type_mismatch',
                 'in cannot be used with this field type',
@@ -2896,7 +2912,11 @@ export function checkExpression(
           case 'is':
           case 'isNot': {
             const rhsType = node.right ? checkNode(node.right) : 'unknown';
-            if (lhsType === 'choices' || lhsType === 'repeat') {
+            if (
+              lhsType === 'choices' ||
+              lhsType === 'repeat' ||
+              lhsType === 'imageMarks'
+            ) {
               add(
                 'type_mismatch',
                 `${node.op} cannot be used with this field type`,
@@ -3234,6 +3254,15 @@ export function valueFromRaw(dataType: ExprDataType, raw: unknown): EvalValue {
         );
       }
       return dateTimeValue(raw, nanos);
+    }
+    case 'imageMarks': {
+      if (!Array.isArray(raw)) {
+        throw new ExpressionError(
+          'expression_invalid',
+          'expected list of image marks',
+        );
+      }
+      return imageMarksValue(raw.length);
     }
     default:
       throw new ExpressionError(

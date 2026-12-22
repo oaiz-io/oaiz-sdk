@@ -2019,6 +2019,7 @@
         "segmented-control",
         "select",
         "separator",
+        "skeleton",
         "slider",
         "stepper",
         "text",
@@ -2035,6 +2036,10 @@
         },
         {
           "path": "src/components/form-fields.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "src/components/form-image-mark-field.tsx",
           "type": "registry:component"
         }
       ],
