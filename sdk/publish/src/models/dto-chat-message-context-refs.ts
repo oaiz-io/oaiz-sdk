@@ -3,6 +3,7 @@ export interface DtoChatMessageContextRefs {
   appUuids?: string[];
   databaseUuids?: string[];
   eventUuids?: string[];
+  formUuids?: string[];
   goalUuids?: string[];
   jobUuids?: string[];
   knowledgeUuids?: string[];

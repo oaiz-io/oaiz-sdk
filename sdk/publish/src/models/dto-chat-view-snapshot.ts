@@ -2,6 +2,7 @@ import type * as models from "./index";
 
 export interface DtoChatViewSnapshot {
   app?: models.DtoChatViewApp;
+  form?: models.DtoChatViewForm;
   highlightedJob?: models.DtoChatViewJob;
   jobBuilder?: models.DtoChatViewJobBuilder;
   knowledge?: models.DtoChatViewKnowledge;

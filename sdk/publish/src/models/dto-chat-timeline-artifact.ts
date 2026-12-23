@@ -5,6 +5,7 @@ export interface DtoChatTimelineArtifact {
   artifactType: string;
   autoApplied?: boolean;
   files?: models.DtoFileReference[];
+  formDraft?: models.DtoFormDraftArtifact;
   goal?: models.DtoSavedGoalResponse;
   id?: string;
   initiateIntegration?: models.DtoInitiateIntegrationRequest;
