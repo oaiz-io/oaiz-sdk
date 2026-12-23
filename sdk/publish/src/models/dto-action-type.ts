@@ -51,6 +51,7 @@ export const DtoActionType = {
   Sentry: "sentry",
   Slack: "slack",
   Supabase: "supabase",
+  Telavox: "telavox",
   Todoist: "todoist",
   Toggl: "toggl",
   UpdateKnowledgeDocument: "update-knowledge-document",
