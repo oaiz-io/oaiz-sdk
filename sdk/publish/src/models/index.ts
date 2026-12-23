@@ -232,6 +232,7 @@ export * from "./dto-storage-row-filter";
 export * from "./dto-storage-row-filter-operator";
 export * from "./dto-storage-row-order";
 export * from "./dto-storage-tool-dto";
+export * from "./dto-storage-tool-definition-dto";
 export * from "./dto-target-direction";
 export * from "./dto-test-run-flags";
 export * from "./dto-test-run-job-result";

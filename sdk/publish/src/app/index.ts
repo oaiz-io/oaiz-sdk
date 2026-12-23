@@ -308,6 +308,7 @@ export type {
   DtoStorageRowFilterOperator,
   DtoStorageRowOrder,
   DtoStorageToolDTO,
+  DtoStorageToolDefinitionDTO,
   DtoTargetDirection,
   DtoTestRunFlags,
   DtoTestRunJobResult,

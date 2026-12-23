@@ -6,6 +6,7 @@ export interface DtoWorkflowToolConfigSnippet {
   integrationTools?: models.DtoAgentIntegrationToolDTO[];
   publishEventTypes?: models.DtoPublishEventTypeDTO[];
   storageBuckets?: models.DtoStorageBucketBindingDTO[];
+  storageDefinitions?: models.DtoStorageToolDefinitionDTO[];
   storageTools?: models.DtoStorageToolDTO[];
   tools?: models.DtoAgentToolDTO[];
 }
