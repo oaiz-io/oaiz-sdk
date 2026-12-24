@@ -101,9 +101,11 @@ export function localDay(date: Date = new Date()): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-/** The local midnight a `YYYY-MM-DD` day starts at, or null for anything else. */
+const localDayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** The first local instant of a `YYYY-MM-DD` day, or null for anything else. */
 export function parseLocalDay(day: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const match = localDayPattern.exec(day);
   if (!match) return null;
   const date = new Date(
     Number(match[1]),
@@ -116,10 +118,8 @@ export function parseLocalDay(day: string): Date | null {
 function toDate(value: Date | string | number): Date | null {
   if (value instanceof Date)
     return Number.isNaN(value.getTime()) ? null : value;
-  if (typeof value === 'string') {
-    const day = parseLocalDay(value);
-    if (day) return day;
-  }
+  if (typeof value === 'string' && localDayPattern.test(value))
+    return parseLocalDay(value);
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }

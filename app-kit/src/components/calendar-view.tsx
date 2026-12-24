@@ -42,7 +42,7 @@ export type CalendarEvent = {
   title: string;
   /** When it starts: a `Date`, or an ISO timestamp such as a `timestamptz` column holds. */
   start: Date | string;
-  /** When it ends. An all-day event ends at the midnight after its last day. */
+  /** When it ends. An all-day event ends at the start of the following day. */
   end: Date | string;
   allDay?: boolean;
   /** Its colour, one of the theme's five chart colours from 0; give each resource or person one. */
@@ -187,7 +187,7 @@ function zoned(value: Date | string, timeZone: string) {
   ).toZonedDateTimeISO(timeZone);
 }
 
-/** Days in the display timezone. A midnight end belongs to the preceding day. */
+/** Days touched in the display timezone, excluding the end instant. */
 export function eventDays(
   event: Pick<CalendarEvent, 'start' | 'end'>,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -200,14 +200,9 @@ export function eventDays(
   const start = zoned(event.start, timeZone);
   const end = zoned(event.end, timeZone);
   const first = start.toPlainDate().toString();
-  const midnight =
-    end.hour === 0 &&
-    end.minute === 0 &&
-    end.second === 0 &&
-    end.millisecond === 0;
   const last =
-    midnight && end.epochMilliseconds > start.epochMilliseconds
-      ? end.toPlainDate().subtract({ days: 1 }).toString()
+    end.epochMilliseconds > start.epochMilliseconds
+      ? end.subtract({ milliseconds: 1 }).toPlainDate().toString()
       : end.toPlainDate().toString();
   const days: CalendarDay[] = [];
   for (let day = first; day <= last && days.length < 366; day = addDays(day, 1))
