@@ -221,6 +221,7 @@ export type {
   DtoFormDraftWarning,
   DtoFormDraftWarningCode,
   DtoFormKind,
+  DtoFormToolBindingDTO,
   DtoGeneratedKnowledgeArtifact,
   DtoGeneratorOutput,
   DtoGetNativeToolsOutput,

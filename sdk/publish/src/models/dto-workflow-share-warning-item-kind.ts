@@ -5,5 +5,6 @@ export const DtoWorkflowShareWarningItemKind = {
   Definition: "definition",
   Document: "document",
   Folder: "folder",
+  Form: "form",
 } as const;
 export type DtoWorkflowShareWarningItemKind = (typeof DtoWorkflowShareWarningItemKind)[keyof typeof DtoWorkflowShareWarningItemKind];

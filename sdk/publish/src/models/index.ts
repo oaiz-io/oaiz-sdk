@@ -122,6 +122,7 @@ export * from "./dto-form-draft-text-kind";
 export * from "./dto-form-draft-warning";
 export * from "./dto-form-draft-warning-code";
 export * from "./dto-form-kind";
+export * from "./dto-form-tool-binding-dto";
 export * from "./dto-generated-knowledge-artifact";
 export * from "./dto-generator-output";
 export * from "./dto-get-native-tools-output";
