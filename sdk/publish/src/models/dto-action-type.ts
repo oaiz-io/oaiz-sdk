@@ -50,6 +50,7 @@ export const DtoActionType = {
   Schedule: "schedule",
   Sentry: "sentry",
   Slack: "slack",
+  Stripe: "stripe",
   Supabase: "supabase",
   Telavox: "telavox",
   Todoist: "todoist",
