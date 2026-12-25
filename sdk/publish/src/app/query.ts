@@ -120,7 +120,22 @@ function selectRequest(
 type DeleteArgs<Database extends GenericDatabase, Table extends string> =
   Table extends TableName<Database> ? [options?: OaizDeleteOptions] : [view: never];
 
-class RecordQueryBuilder implements Pick<OaizQueryBuilder<any, string>, "select"> {
+/** Reads one definition's records. */
+export interface OaizRecord extends Pick<OaizQueryBuilder<any, string>, "select"> {
+  /**
+   * Reads the records with these keys in one request: at most 100 different keys. The answer has
+   * one entry for each key, in the same order. An entry is null when its key is null or undefined,
+   * or has no record the caller can see. Two visible records for one key refuse the request.
+   * Whole-number keys above 2^53 (outside JavaScript's safe integer range) are refused before any
+   * request and must be passed as text; the view can return the field as text.
+   */
+  getMany<Query extends string = "*">(
+    keys: readonly (string | number | boolean | null | undefined)[],
+    columns?: SelectQuery<any, string, Query>,
+  ): Promise<OaizResponse<(SelectRow<any, string, Query> | null)[]>>;
+}
+
+class RecordQueryBuilder implements OaizRecord {
   constructor(
     private readonly client: Client,
     private readonly definitionId: string,
@@ -142,13 +157,65 @@ class RecordQueryBuilder implements Pick<OaizQueryBuilder<any, string>, "select"
       selectRequest({ kind: "definition", definitionId: this.definitionId }, columns, options),
     );
   }
+
+  async getMany<Query extends string = "*">(
+    keys: readonly (string | number | boolean | null | undefined)[],
+    columns?: SelectQuery<any, string, Query>,
+  ): Promise<OaizResponse<(SelectRow<any, string, Query> | null)[]>> {
+    try {
+      const requested: string[] = [];
+      const seen = new Set<string>();
+      for (const key of keys) {
+        if (key === null || key === undefined) {
+          continue;
+        }
+        if (typeof key === "number" && Number.isInteger(key) && !Number.isSafeInteger(key)) {
+          throw new Error(
+            "Whole-number keys above 2^53 (outside JavaScript's safe integer range) must be passed as text; the view can return the field as text.",
+          );
+        }
+        const text = String(key);
+        if (!seen.has(text)) {
+          seen.add(text);
+          requested.push(text);
+        }
+      }
+      const answer = await this.client.selectStorageDefinitionRows(this.definitionId, {
+        select: compactSelect(columns ?? "*"),
+        keys: requested,
+      });
+      const rows = answer?.rows;
+      const answerKeys = answer?.keys;
+      if (
+        !Array.isArray(rows) ||
+        !Array.isArray(answerKeys) ||
+        answerKeys.length !== rows.length ||
+        answerKeys.some((key) => typeof key !== "string")
+      ) {
+        throw new Error("Record batch response must include aligned rows and keys.");
+      }
+      const byKey = new Map<string, SelectRow<any, string, Query>>();
+      for (let i = 0; i < rows.length; i++) {
+        byKey.set(answerKeys[i]!, rows[i] as SelectRow<any, string, Query>);
+      }
+      const data = keys.map((key) => {
+        if (key === null || key === undefined) {
+          return null;
+        }
+        return byKey.get(String(key)) ?? null;
+      });
+      return { data, error: null, count: null, status: 200 };
+    } catch (error) {
+      return failureFrom(error);
+    }
+  }
 }
 
 /** @internal */
 export function createRecordQueryBuilder(
   client: Client,
   definitionId: string,
-): Pick<OaizQueryBuilder<any, string>, "select"> {
+): OaizRecord {
   return new RecordQueryBuilder(client, definitionId);
 }
 

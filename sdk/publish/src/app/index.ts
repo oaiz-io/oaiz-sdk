@@ -84,6 +84,7 @@ export type {
   OaizFilters,
   OaizInsertOptions,
   OaizOrderOptions,
+  OaizRecord,
   OaizSelectOptions,
   OaizUpdateOptions,
   OaizUpsertOptions,

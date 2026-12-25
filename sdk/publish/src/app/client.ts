@@ -9,7 +9,7 @@ import { OaizEmbeddings } from "./embeddings";
 import { OaizEvents } from "./events";
 import { OaizEventFiles } from "./event-files";
 import { OaizLLM } from "./llm";
-import { createRecordQueryBuilder, OaizQueryBuilder } from "./query";
+import { createRecordQueryBuilder, OaizQueryBuilder, type OaizRecord } from "./query";
 import { OaizRuns } from "./runs";
 import { sendRaw } from "./raw-request";
 import type { OpenStream } from "./sse-stream";
@@ -133,7 +133,7 @@ export class OaizClient<Database extends GenericDatabase = any> {
   }
 
   /** Starts a read on one definition's records by ID. */
-  record(id: string): Pick<OaizQueryBuilder<any, string>, "select"> {
+  record(id: string): OaizRecord {
     return createRecordQueryBuilder(this.client, id);
   }
 

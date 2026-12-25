@@ -11,6 +11,7 @@ import {
   type OaizClient,
   type OaizDatabaseFiles,
   type OaizEventFiles,
+  type OaizRecord,
   type OaizSession,
 } from "../../index";
 import type { Database } from "../fixtures/database";
@@ -132,6 +133,13 @@ describe("createClient", () => {
     expectTypeOf<DataOf<typeof typedKeySingle>>().toEqualTypeOf<DataOf<typeof untypedSingle>>();
 
     const record = app.record("def-1");
+    expectTypeOf(record).toEqualTypeOf<OaizRecord>();
+    const batchDefault = record.getMany(["1", 2, true, null, undefined]);
+    const batchSelected = record.getMany(["1", null], "id, name");
+    expectTypeOf<DataOf<typeof batchDefault>>().toEqualTypeOf<(DataOf<typeof untypedSingle> | null)[]>();
+    expectTypeOf<DataOf<typeof batchSelected>>().toEqualTypeOf<(DataOf<typeof untypedSingle> | null)[]>();
+    // @ts-expect-error objects are not valid record keys
+    void record.getMany([{ id: 1 }]);
     // @ts-expect-error record entries only read
     record.insert({ name: "Acme" });
     // @ts-expect-error record entries only read

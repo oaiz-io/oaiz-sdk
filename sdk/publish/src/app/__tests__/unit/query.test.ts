@@ -496,7 +496,7 @@ describe("record", () => {
     return createClient({ url: URL, key: KEY });
   }
 
-  function applySelectChain(entry: ReturnType<ReturnType<typeof clientWithoutDatabase>["record"]>) {
+  function applySelectChain(entry: Pick<ReturnType<ReturnType<typeof clientWithoutDatabase>["record"]>, "select">) {
     return entry
       .select(" id, name ", { count: "exact" })
       .eq("stage", "open")
@@ -517,9 +517,10 @@ describe("record", () => {
       .single();
   }
 
-  it("exposes only select at runtime without write or get methods, including inherited ones", () => {
+  it("exposes only select and getMany at runtime without write or get methods, including inherited ones", () => {
     const entry = clientWithoutDatabase().record(DEFINITION) as unknown as Record<string, unknown>;
     expect(typeof entry.select).toBe("function");
+    expect(typeof entry.getMany).toBe("function");
     for (const forbidden of ["insert", "upsert", "update", "delete", "get"]) {
       expect(forbidden in entry).toBe(false);
     }
@@ -650,6 +651,197 @@ describe("record", () => {
       },
       count: null,
       status: 400,
+    });
+  });
+
+  it("getMany maps 50 tickets with repeated, missing, null and undefined keys in one request", async () => {
+    const keys: (string | number | boolean | null | undefined)[] = [];
+    for (let i = 0; i < 50; i++) {
+      if (i % 10 === 0) keys.push(null);
+      else if (i % 10 === 1) keys.push(undefined);
+      else if (i % 10 === 2) keys.push(999); // missing
+      else if (i % 2 === 0) keys.push(1);
+      else keys.push("2");
+    }
+    answers.push(
+      json(200, {
+        rows: [
+          { id: 2, name: "Globex" },
+          { id: 1, name: "Acme" },
+        ],
+        keys: ["2", "1"],
+      }),
+    );
+
+    const result = await clientWithoutDatabase().record(DEFINITION).getMany(keys, " id, name ");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const req = sent(0);
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe(`${URL}/storage/definitions/${DEFINITION}/rows/select`);
+    expect(req.body).toEqual({
+      select: "id,name",
+      keys: ["999", "2", "1"],
+    });
+    expect(result.error).toBeNull();
+    expect(result.count).toBeNull();
+    expect(result.status).toBe(200);
+    expect(result.data).toHaveLength(50);
+    for (let i = 0; i < 50; i++) {
+      if (i % 10 === 0 || i % 10 === 1 || i % 10 === 2) {
+        expect(result.data![i]).toBeNull();
+      } else if (i % 2 === 0) {
+        expect(result.data![i]).toEqual({ id: 1, name: "Acme" });
+      } else {
+        expect(result.data![i]).toEqual({ id: 2, name: "Globex" });
+      }
+    }
+  });
+
+  it("getMany sends distinct text keys, defaults select to *, and sends empty keys for [] and [null]", async () => {
+    answers.push(
+      json(200, { rows: [{ id: true, name: "Yes" }], keys: ["true"] }),
+      json(200, { rows: [], keys: [] }),
+      json(200, { rows: [], keys: [] }),
+    );
+
+    const mixed = await clientWithoutDatabase().record(DEFINITION).getMany([true, "true", false, null, undefined]);
+    expect(sent(0).body).toEqual({ select: "*", keys: ["true", "false"] });
+    expect(mixed).toEqual({
+      data: [{ id: true, name: "Yes" }, { id: true, name: "Yes" }, null, null, null],
+      error: null,
+      count: null,
+      status: 200,
+    });
+
+    const empty = await clientWithoutDatabase().record(DEFINITION).getMany([]);
+    expect(sent(1).body).toEqual({ select: "*", keys: [] });
+    expect(empty).toEqual({ data: [], error: null, count: null, status: 200 });
+
+    const onlyNull = await clientWithoutDatabase().record(DEFINITION).getMany([null, undefined]);
+    expect(sent(2).body).toEqual({ select: "*", keys: [] });
+    expect(onlyNull).toEqual({ data: [null, null], error: null, count: null, status: 200 });
+  });
+
+  it.each([
+    [403, "storage-definition-records-unavailable", "forbidden: no access to this definition"],
+    [409, "storage-definition-record-ambiguous", "conflict: multiple records match the key"],
+  ])("getMany maps %i %s refusals and never throws", async (status, slug, message) => {
+    answers.push(json(status, { message, slug }));
+    expect(await clientWithoutDatabase().record(DEFINITION).getMany(["1", "2"])).toEqual({
+      data: null,
+      error: { message, code: slug, hints: [] },
+      count: null,
+      status,
+    });
+  });
+
+  it("getMany never throws when fetch rejects", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    const result = await clientWithoutDatabase().record(DEFINITION).getMany(["1"]);
+    expect(result.data).toBeNull();
+    expect(result.count).toBeNull();
+    expect(result.error).not.toBeNull();
+    expect(result.error?.message).toContain("offline");
+  });
+
+  it.each([
+    ["missing keys with rows", { rows: [{ id: 1, name: "Acme" }] }],
+    ["missing keys with empty rows", { rows: [] }],
+    ["null keys", { rows: [{ id: 1, name: "Acme" }], keys: null }],
+    [
+      "fewer keys than rows",
+      { rows: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], keys: ["1"] },
+    ],
+    [
+      "more keys than rows",
+      { rows: [{ id: 1, name: "Acme" }], keys: ["1", "2"] },
+    ],
+  ])("getMany resolves to an error via failureFrom on %s instead of null records", async (_label, body) => {
+    answers.push(json(200, body));
+    const result = await clientWithoutDatabase().record(DEFINITION).getMany(["1", "2"]);
+    expect(result.data).toBeNull();
+    expect(result.count).toBeNull();
+    expect(result.status).toBe(0);
+    expect(result.error).toEqual({
+      message: expect.any(String),
+      code: "",
+      hints: [],
+    });
+    expect(result.error?.message.length).toBeGreaterThan(0);
+  });
+
+  it("getMany refuses unsafe whole-number keys before any request without repeating the value", async () => {
+    const unsafePositive = 2 ** 53 + 2; // 9007199254740994: exact IEEE 754 number, not a safe integer
+    const unsafeNegative = -(2 ** 53 + 2);
+    const cases: readonly (string | number | boolean | null | undefined)[][] = [
+      [unsafePositive],
+      [unsafeNegative],
+      ["1", unsafePositive, "2"],
+    ];
+
+    for (const keys of cases) {
+      const result = await clientWithoutDatabase().record(DEFINITION).getMany(keys);
+      expect(result).toEqual({
+        data: null,
+        error: {
+          message: expect.any(String),
+          code: "",
+          hints: [],
+        },
+        count: null,
+        status: 0,
+      });
+      expect(result.error!.message).toContain("2^53");
+      expect(result.error!.message.toLowerCase()).toContain("text");
+      expect(result.error!.message.toLowerCase()).toContain("view");
+      expect(result.error!.message).not.toContain(String(unsafePositive));
+      expect(result.error!.message).not.toContain(String(unsafeNegative));
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("getMany sends MAX_SAFE_INTEGER, fractions and long text keys with every digit", async () => {
+    answers.push(
+      json(200, {
+        rows: [
+          { id: Number.MAX_SAFE_INTEGER, name: "MaxSafe" },
+          { id: Number.MIN_SAFE_INTEGER, name: "MinSafe" },
+          { id: 1.5, name: "Fraction" },
+          { id: "9007199254740993", name: "BigText" },
+        ],
+        keys: [
+          String(Number.MAX_SAFE_INTEGER),
+          String(Number.MIN_SAFE_INTEGER),
+          "1.5",
+          "9007199254740993",
+        ],
+      }),
+    );
+
+    const result = await clientWithoutDatabase()
+      .record(DEFINITION)
+      .getMany([Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, 1.5, "9007199254740993"]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sent(0).body).toEqual({
+      select: "*",
+      keys: [
+        String(Number.MAX_SAFE_INTEGER),
+        String(Number.MIN_SAFE_INTEGER),
+        "1.5",
+        "9007199254740993",
+      ],
+    });
+    expect(result).toEqual({
+      data: [
+        { id: Number.MAX_SAFE_INTEGER, name: "MaxSafe" },
+        { id: Number.MIN_SAFE_INTEGER, name: "MinSafe" },
+        { id: 1.5, name: "Fraction" },
+        { id: "9007199254740993", name: "BigText" },
+      ],
+      error: null,
+      count: null,
+      status: 200,
     });
   });
 });

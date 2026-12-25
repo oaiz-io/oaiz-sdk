@@ -2151,6 +2151,8 @@ export const upsertStorageDatabaseRows = async function (
  *
  * Read rows of the definition's bound view. The caller's access to the definition
  * and its row rules decide every row. An embed or an embedded filter is refused.
+ * When keys is set, read at most one visible row per key (up to 100 different keys)
+ * and answer rows aligned with keys; two visible rows for one key refuse the request.
  * An app access token is admitted. An app reaches the definition through a grant on the definition or on its database.
  */
 export const selectStorageDefinitionRows = async function (

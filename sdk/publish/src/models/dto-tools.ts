@@ -32,7 +32,7 @@ export const DtoTools = {
   GenerateDocument: "generate_document",
   GenerateImage: "generate_image",
   GeoAudit: "geo_audit",
-  GetRecord: "get_record",
+  GetRecords: "get_records",
   GoogleMapsBrandInsights: "google_maps_brand_insights",
   GoogleMapsNearby: "google_maps_nearby",
   GoogleMapsPlaceDetails: "google_maps_place_details",
