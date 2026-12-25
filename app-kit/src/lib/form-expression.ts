@@ -1902,7 +1902,8 @@ export type EvalValue =
     }
   | { readonly kind: 'choices'; readonly value: readonly string[] }
   | { readonly kind: 'list'; readonly length: number }
-  | { readonly kind: 'imageMarks' };
+  | { readonly kind: 'imageMarks' }
+  | { readonly kind: 'files'; readonly count: number };
 
 export const EMPTY_VALUE: EvalValue = { kind: 'empty' };
 
@@ -1942,6 +1943,12 @@ export function choicesValue(value: readonly string[]): EvalValue {
 export function imageMarksValue(count: number): EvalValue {
   if (count <= 0) return EMPTY_VALUE;
   return { kind: 'imageMarks' };
+}
+
+/** A files value that holds the number of files, or the empty value for none. */
+export function filesValue(count: number): EvalValue {
+  if (count <= 0) return EMPTY_VALUE;
+  return { kind: 'files', count };
 }
 
 export type Expr =
@@ -2465,7 +2472,8 @@ export type ExprDataType =
   | 'choices'
   | 'boolean'
   | 'repeat'
-  | 'imageMarks';
+  | 'imageMarks'
+  | 'file';
 
 export interface FieldInfo {
   readonly dataType: ExprDataType;
@@ -2512,7 +2520,8 @@ type ExprType =
   | 'time'
   | 'datetime'
   | 'repeat'
-  | 'imageMarks';
+  | 'imageMarks'
+  | 'files';
 
 function dataTypeToExprType(dt: ExprDataType): ExprType {
   switch (dt) {
@@ -2537,6 +2546,8 @@ function dataTypeToExprType(dt: ExprDataType): ExprType {
       return 'repeat';
     case 'imageMarks':
       return 'imageMarks';
+    case 'file':
+      return 'files';
   }
 }
 
@@ -2562,12 +2573,15 @@ function literalExprType(v: EvalValue): ExprType {
       return 'unknown';
     case 'imageMarks':
       return 'imageMarks';
+    case 'files':
+      return 'files';
   }
 }
 
 function literalCompatibleWith(lhs: ExprType, lit: EvalValue): boolean {
   switch (lhs) {
     case 'number':
+    case 'files':
       return lit.kind === 'decimal';
     case 'text':
     case 'choice':
@@ -2594,6 +2608,8 @@ function rhsCompatibleWith(
   if (rhsExpr.kind === 'literal') {
     return literalCompatibleWith(lhs, rhsExpr.literal);
   }
+  // A file field compares its number of files.
+  if (lhs === 'files') return rhs === 'number';
   if (lhs === rhs) return true;
   if (
     (lhs === 'text' && rhs === 'choice') ||
@@ -2605,7 +2621,13 @@ function rhsCompatibleWith(
 }
 
 function isOrderableType(t: ExprType): boolean {
-  return t === 'number' || t === 'date' || t === 'time' || t === 'datetime';
+  return (
+    t === 'number' ||
+    t === 'date' ||
+    t === 'time' ||
+    t === 'datetime' ||
+    t === 'files'
+  );
 }
 
 /** Statically validate expr against fields and site. */
@@ -2625,6 +2647,16 @@ export function checkExpression(
     referencedKey: string,
   ): void => {
     issues.push({ code, reason, referencedKey });
+  };
+
+  /**
+   * Whether the expression is a calculated question, where a file field has no
+   * meaning. Adds the issue when it is.
+   */
+  const refuseFileInCalculation = (field: string): boolean => {
+    if (site.expected !== 'numeric') return false;
+    add('type_mismatch', 'a file field cannot be used in a calculation', field);
+    return true;
   };
 
   const checkFieldRef = (ref: FieldRef): ExprType => {
@@ -2669,6 +2701,9 @@ export function checkExpression(
         ref.field,
       );
     }
+    if (info.dataType === 'file' && refuseFileInCalculation(ref.field)) {
+      return 'unknown';
+    }
     return dataTypeToExprType(info.dataType);
   };
 
@@ -2702,6 +2737,16 @@ export function checkExpression(
           `field "${ref.field}" is on a later page`,
           ref.field,
         );
+      }
+      if (info.dataType === 'file') {
+        if (!refuseFileInCalculation(ref.field)) {
+          add(
+            'type_mismatch',
+            `sum and count cannot be used with file field "${ref.field}"`,
+            ref.field,
+          );
+        }
+        return;
       }
       if (
         requireNumeric &&
@@ -2830,7 +2875,8 @@ export function checkExpression(
             if (
               lhsType === 'choices' ||
               lhsType === 'repeat' ||
-              lhsType === 'imageMarks'
+              lhsType === 'imageMarks' ||
+              lhsType === 'files'
             ) {
               add(
                 'type_mismatch',
@@ -2891,7 +2937,7 @@ export function checkExpression(
             if (lhsType !== 'unknown' && !isOrderableType(lhsType)) {
               add(
                 'type_mismatch',
-                `${node.op} only applies to numbers, dates, times and date-times`,
+                `${node.op} only applies to numbers, dates, times, date-times and files`,
                 node.ref.field,
               );
               return 'boolean';
@@ -3157,6 +3203,8 @@ export interface EvalEnv {
   readonly repeatGroup?: string;
   readonly instance?: Readonly<Record<string, EvalValue>>;
   readonly textMaxLengths?: Readonly<Record<string, number>>;
+  /** Keys of the file fields. */
+  readonly fileFields?: ReadonlySet<string>;
 }
 
 /** Convert a raw answer value into a typed EvalValue for dataType. */
@@ -3264,6 +3312,15 @@ export function valueFromRaw(dataType: ExprDataType, raw: unknown): EvalValue {
       }
       return imageMarksValue(raw.length);
     }
+    case 'file': {
+      if (!Array.isArray(raw)) {
+        throw new ExpressionError(
+          'expression_invalid',
+          'expected list of files',
+        );
+      }
+      return filesValue(raw.length);
+    }
     default:
       throw new ExpressionError(
         'expression_invalid',
@@ -3294,9 +3351,18 @@ function lookupRef(ref: FieldRef, env: EvalEnv): EvalValue {
   return EMPTY_VALUE;
 }
 
+function fileCount(value: { readonly count: number }): ExactDecimal {
+  return normalizeDecimal({ coeff: BigInt(value.count), exp: 0 });
+}
+
 function valuesEqual(lhs: EvalValue, rhs: EvalValue): boolean {
   if (lhs.kind === 'empty' || rhs.kind === 'empty') return false;
   switch (lhs.kind) {
+    case 'files':
+      return (
+        rhs.kind === 'decimal' &&
+        compareDecimals(fileCount(lhs), rhs.value) === 0
+      );
     case 'decimal':
       return (
         rhs.kind === 'decimal' && compareDecimals(lhs.value, rhs.value) === 0
@@ -3332,6 +3398,9 @@ function valuesEqual(lhs: EvalValue, rhs: EvalValue): boolean {
 function compareEvalValues(lhs: EvalValue, rhs: EvalValue): -1 | 0 | 1 | null {
   if (lhs.kind === 'empty' || rhs.kind === 'empty') return null;
   switch (lhs.kind) {
+    case 'files':
+      if (rhs.kind !== 'decimal') return null;
+      return compareDecimals(fileCount(lhs), rhs.value);
     case 'decimal':
       if (rhs.kind !== 'decimal') return null;
       return compareDecimals(lhs.value, rhs.value);
@@ -3396,7 +3465,7 @@ export function evaluate(
       return boolValue(val.kind !== 'boolean' || !val.value);
     }
     case 'compare': {
-      const lhs = lookupRef(expr.ref, env);
+      let lhs = lookupRef(expr.ref, env);
       switch (expr.op) {
         case 'isEmpty':
           return boolValue(lhs.kind === 'empty');
@@ -3421,6 +3490,10 @@ export function evaluate(
           }
           return boolValue(false);
         }
+      }
+      if (lhs.kind === 'empty' && env.fileFields?.has(expr.ref.field)) {
+        // An unanswered or hidden file field has 0 files.
+        lhs = { kind: 'files', count: 0 };
       }
       if (!expr.right) return boolValue(false);
       const rhs = evaluate(expr.right, env, budget);

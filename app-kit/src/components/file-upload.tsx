@@ -8,6 +8,7 @@ import {
   Music,
   Download,
 } from 'lucide-react';
+import { formatFileSize } from '../lib/format';
 import { cn } from '../lib/utils';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -40,7 +41,6 @@ const uploadDefaults: FileUploadLabels = {
 };
 export type FileRejection = { file: File; message: string };
 export type FileUploadProps = {
-  label: ReactNode;
   description?: ReactNode;
   /** Native accept syntax: extensions, MIME types, or MIME wildcards, separated by commas. */
   accept?: string;
@@ -52,9 +52,23 @@ export type FileUploadProps = {
   dropZone?: boolean;
   onFiles: (files: File[]) => void;
   onReject?: (files: FileRejection[]) => void;
+  /**
+   * Passes every picked file to `onFiles` and lists no refusals, for a caller
+   * with its own checks. `accept` still filters the picker.
+   */
+  unchecked?: boolean;
   labels?: Partial<FileUploadLabels>;
   className?: string;
-};
+} & (
+  | { label: ReactNode; labelledBy?: undefined; describedBy?: undefined }
+  | {
+      label?: undefined;
+      /** ID of a label outside this component, which then draws no label and hint of its own. */
+      labelledBy: string;
+      /** IDs of the hint and error that belong to that label. */
+      describedBy?: string;
+    }
+);
 function accepts(file: File, accept: string) {
   return accept
     .split(',')
@@ -72,6 +86,8 @@ function accepts(file: File, accept: string) {
 /** Selection validation gives feedback; the upload endpoint still owns content and permission checks. */
 export function FileUpload({
   label,
+  labelledBy,
+  describedBy,
   description,
   accept,
   maxSize,
@@ -81,6 +97,7 @@ export function FileUpload({
   dropZone = true,
   onFiles,
   onReject,
+  unchecked = false,
   labels: suppliedLabels,
   className,
 }: FileUploadProps) {
@@ -97,8 +114,18 @@ export function FileUpload({
     ]
       .filter(Boolean)
       .join(' ');
+  const descriptionId =
+    labelledBy === undefined
+      ? guidance
+        ? `${id}-hint`
+        : undefined
+      : describedBy;
   function select(files: File[]) {
     if (disabled) return;
+    if (unchecked) {
+      if (files.length > 0) onFiles(files);
+      return;
+    }
     const failures: FileRejection[] = [];
     const accepted: File[] = [];
     for (const file of files) {
@@ -117,18 +144,23 @@ export function FileUpload({
     if (failures.length > 0) onReject?.(failures);
     if (accepted.length > 0) onFiles(accepted);
   }
+  const Root = labelledBy === undefined ? 'section' : 'div';
   return (
-    <section
-      aria-labelledby={`${id}-label`}
+    <Root
+      aria-labelledby={labelledBy === undefined ? `${id}-label` : undefined}
       className={cn('flex flex-col gap-inline', className)}
     >
-      <p id={`${id}-label`} className="text-sm font-medium">
-        {label}
-      </p>
-      {guidance && (
-        <Text id={`${id}-hint`} size="sm" variant="muted">
-          {guidance}
-        </Text>
+      {labelledBy === undefined && (
+        <>
+          <p id={`${id}-label`} className="text-sm font-medium">
+            {label}
+          </p>
+          {guidance && (
+            <Text id={`${id}-hint`} size="sm" variant="muted">
+              {guidance}
+            </Text>
+          )}
+        </>
       )}
       <div
         className={cn(
@@ -161,8 +193,8 @@ export function FileUpload({
           multiple={multiple || directory}
           {...(directory ? { webkitdirectory: '' } : {})}
           disabled={disabled}
-          aria-labelledby={`${id}-label`}
-          aria-describedby={guidance ? `${id}-hint` : undefined}
+          aria-labelledby={labelledBy ?? `${id}-label`}
+          aria-describedby={descriptionId}
           onChange={(event) => {
             select(Array.from(event.target.files ?? []));
             event.target.value = '';
@@ -172,7 +204,7 @@ export function FileUpload({
           type="button"
           variant="outline"
           disabled={disabled}
-          aria-describedby={guidance ? `${id}-hint` : undefined}
+          aria-describedby={descriptionId}
           onClick={() => input.current?.click()}
         >
           {labels.choose}
@@ -193,7 +225,7 @@ export function FileUpload({
           </ul>
         </div>
       )}
-    </section>
+    </Root>
   );
 }
 
@@ -207,7 +239,9 @@ export type Attachment = {
   status?: 'ready' | 'queued' | 'uploading' | 'uploaded' | 'error' | 'refused';
   /** 0–100; omit for an indeterminate upload. */
   progress?: number;
-  error?: string;
+  error?: ReactNode;
+  /** Set to false for a file that `onDownload` cannot retrieve. */
+  downloadable?: boolean;
 };
 export type AttachmentLabels = {
   list: string;
@@ -487,7 +521,13 @@ function AttachmentItem({
           )}
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-1',
+          // On a narrow row the buttons wrap before the name gets unreadable.
+          !gallery && 'basis-24',
+        )}
+      >
         {href ? (
           <a
             href={href}
@@ -500,11 +540,7 @@ function AttachmentItem({
         )}
         {file.size !== undefined && (
           <Text as="span" size="xs" variant="muted">
-            {new Intl.NumberFormat(locale, {
-              style: 'unit',
-              unit: 'byte',
-              unitDisplay: 'short',
-            }).format(file.size)}
+            {formatFileSize(file.size, { locale })}
           </Text>
         )}
         {file.status === 'queued' && (
@@ -551,7 +587,7 @@ function AttachmentItem({
             role="status"
             className="inline-flex items-center gap-1"
           >
-            <Check aria-hidden="true" className="size-4 shrink-0 text-success" />
+            <Check aria-hidden="true" className="size-4 shrink-0 text-success-text" />
             {labels.uploaded}
           </Text>
         )}
@@ -575,13 +611,18 @@ function AttachmentItem({
         {(file.status === undefined ||
           file.status === 'ready' ||
           file.status === 'uploaded') &&
+          file.downloadable !== false &&
           onDownload && (
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={downloadState === 'pending'}
-              aria-label={labels.download(file.name)}
+              aria-label={
+                downloadState === 'error'
+                  ? labels.retry(file.name)
+                  : labels.download(file.name)
+              }
               onClick={() => void download()}
             >
               <Download aria-hidden="true" />

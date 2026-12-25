@@ -92,6 +92,34 @@ export function formatPercent(
 }
 
 /**
+ * The size of a file: 900 KB, or 1.2 MB. Any file is at least 1 KB. `limit` writes a largest size
+ * without an empty fraction: 10 MB.
+ */
+export function formatFileSize(
+  bytes: number,
+  options: { locale?: Locale; limit?: boolean } = {},
+): string {
+  const kilobytes = Math.max(1, Math.round(bytes / 1024));
+  if (kilobytes < 1024) {
+    const whole = formatNumber(kilobytes, {
+      locale: options.locale,
+      maximumFractionDigits: 0,
+    });
+    return `${whole} KB`;
+  }
+  const minimumFractionDigits = options.limit ? 0 : 1;
+  const megabytes = cached(
+    `f|${options.locale}|${minimumFractionDigits}`,
+    () =>
+      new Intl.NumberFormat(options.locale, {
+        minimumFractionDigits,
+        maximumFractionDigits: 1,
+      }),
+  ).format(bytes / (1024 * 1024));
+  return `${megabytes} MB`;
+}
+
+/**
  * A day of the member's own calendar as `YYYY-MM-DD`: the value of a date input and of a `date`
  * column. It reads the local date, never `toISOString()`, which gives the UTC day.
  */

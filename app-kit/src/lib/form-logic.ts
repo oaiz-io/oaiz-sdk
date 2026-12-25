@@ -23,6 +23,7 @@ import {
   evaluate,
   ExpressionBudget,
   ExpressionError,
+  filesValue,
   formatDecimal,
   imageMarksValue,
   isValidDateString,
@@ -59,6 +60,7 @@ import {
   type FieldTable,
   type FormTextFormat,
 } from './form-expression';
+import { formatFileSize } from './format';
 
 export {
   isValidDateString,
@@ -108,6 +110,20 @@ export const MIN_POLYGON_VERTICES = 3;
 export const MAX_POLYGON_VERTICES = 50;
 /** Maximum intrinsic pixel dimension on an imageMarks asset. */
 export const MAX_IMAGE_ASSET_DIMENSION = 8_192;
+/** Smallest configurable maxBytes for a file field. */
+export const MIN_MAX_FILE_BYTES = 1_048_576;
+/** Largest configurable maxBytes for a file field. */
+export const MAX_FILE_BYTES = 25 * MIN_MAX_FILE_BYTES;
+/** Largest size of one file when a file field sets no maxBytes. */
+export const DEFAULT_MAX_FILE_BYTES = 10 * MIN_MAX_FILE_BYTES;
+/** Upper bound on configurable maxCount for a file field. */
+export const MAX_FILES_PER_FIELD = 10;
+/** Most files a file field holds when it sets no maxCount. */
+export const DEFAULT_MAX_FILES_PER_FIELD = 1;
+/** Most files one answer holds, as Core checks on submit. */
+export const MAX_ANSWER_FILES = 20;
+/** Most bytes the files of one answer have together, as Core checks on submit. */
+export const MAX_ANSWER_FILE_BYTES = 100 * MIN_MAX_FILE_BYTES;
 const MIN_POLYGON_TWICE_AREA = 1e-12;
 const CANONICAL_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -151,6 +167,7 @@ export type FormItemType =
   | 'choices'
   | 'scale'
   | 'imageMarks'
+  | 'file'
   | 'group'
   | 'calculated'
   | 'part';
@@ -178,7 +195,31 @@ export type FormDataType =
   | 'datetime'
   | 'choice'
   | 'boolean'
-  | 'imageMarks';
+  | 'imageMarks'
+  | 'files';
+
+export const FORM_FILE_KINDS = [
+  'pdf',
+  'image',
+  'word',
+  'excel',
+  'powerpoint',
+  'text',
+] as const;
+
+/** One group of file types that a file field can accept. */
+export type FormFileKind = (typeof FORM_FILE_KINDS)[number];
+
+/**
+ * One file in an answer. Core writes everything except `fileId`; an entry
+ * without `size` or `mediaType` is a file that is not available.
+ */
+export interface FormFileValue {
+  fileId: string;
+  name?: string;
+  size?: number;
+  mediaType?: string;
+}
 
 export type FormImageMarkKind = 'point' | 'rect' | 'polygon';
 
@@ -234,6 +275,9 @@ export interface FormItem {
   max?: unknown;
   scale?: FormItemScale;
   imageMarks?: FormImageMarksConfig;
+  accept?: FormFileKind[];
+  maxBytes?: number;
+  maxCount?: number;
   repeat?: FormRepeatGroup;
   items?: FormItem[];
   visibleWhen?: unknown;
@@ -344,6 +388,11 @@ export const FORM_VALIDATION_CODES = [
   'invalid_image_mark',
   'mark_out_of_bounds',
   'max_marks',
+  'file_too_large',
+  'file_type_not_allowed',
+  'file_too_many',
+  'file_missing',
+  'file_upload_failed',
 ] as const;
 
 export type FormValidationCode = (typeof FORM_VALIDATION_CODES)[number];
@@ -360,6 +409,8 @@ export interface FormValidationError {
   limit?: string | number;
   limitMax?: number;
   ruleKey?: string;
+  /** The files that are not available, for `file_missing`. */
+  fileIds?: string[];
   instanceErrors?: Record<number, Record<string, FormValidationError>>;
 }
 
@@ -371,6 +422,8 @@ export interface FormFieldError {
   limit?: string | number;
   limitMax?: number;
   ruleKey?: string;
+  /** The files that are not available, for `file_missing`. */
+  fileIds?: string[];
 }
 
 export interface FormValidationMessages {
@@ -403,6 +456,13 @@ export interface FormValidationMessages {
   invalidImageMark: string;
   markOutOfBounds: string;
   maxMarks: (max: number) => string;
+  /** `max` is above MAX_FILE_BYTES when all files of the answer are too large together. */
+  fileTooLarge: (max: number) => string;
+  fileTypeNotAllowed: string;
+  /** `max` is above MAX_FILES_PER_FIELD when the whole answer has too many files. */
+  fileTooMany: (max: number) => string;
+  fileMissing: string;
+  fileUploadFailed: string;
 }
 
 export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
@@ -451,6 +511,23 @@ export const DEFAULT_FORM_VALIDATION_MESSAGES: FormValidationMessages = {
   markOutOfBounds: 'Keep every mark inside the image.',
   maxMarks: (max) =>
     max === 1 ? 'Place at most 1 mark.' : `Place at most ${max} marks.`,
+  fileTooLarge: (max) => {
+    const size = formatFileSize(max, { locale: 'en', limit: true });
+    return max > MAX_FILE_BYTES
+      ? `All files in the form can be at most ${size} together.`
+      : `The file is larger than ${size}.`;
+  },
+  fileTypeNotAllowed: 'This type of file is not allowed here.',
+  fileTooMany: (max) => {
+    if (max > MAX_FILES_PER_FIELD) {
+      return `The form can have at most ${max} files in total.`;
+    }
+    return max === 1
+      ? 'Upload at most 1 file.'
+      : `Upload at most ${max} files.`;
+  },
+  fileMissing: 'This file is no longer here. Remove it and upload it again.',
+  fileUploadFailed: 'Wait until every file is uploaded, or remove it.',
 };
 
 export interface LocalizedTextEntry {
@@ -894,6 +971,8 @@ export function dataTypeFor(type: FormItemType): FormDataType | undefined {
       return 'choice';
     case 'imageMarks':
       return 'imageMarks';
+    case 'file':
+      return 'files';
     case 'group':
     case 'calculated':
     case 'part':
@@ -924,6 +1003,259 @@ export function effectiveImageMarkKinds(
 /** Configured maximum mark count, defaulting to DEFAULT_MAX_IMAGE_MARKS. */
 export function effectiveMaxImageMarks(config?: FormImageMarksConfig): number {
   return config?.maxMarks ?? DEFAULT_MAX_IMAGE_MARKS;
+}
+
+interface FormFileFormat {
+  name: string;
+  mediaType: string;
+  extensions: readonly string[];
+}
+
+/** The formats of each file kind. Core picks its content check by extension. */
+const FILE_KIND_FORMATS: Readonly<
+  Record<FormFileKind, readonly FormFileFormat[]>
+> = {
+  pdf: [{ name: 'PDF', mediaType: 'application/pdf', extensions: ['.pdf'] }],
+  image: [
+    { name: 'PNG', mediaType: 'image/png', extensions: ['.png'] },
+    { name: 'JPEG', mediaType: 'image/jpeg', extensions: ['.jpg', '.jpeg'] },
+    { name: 'WebP', mediaType: 'image/webp', extensions: ['.webp'] },
+  ],
+  word: [
+    {
+      name: 'DOCX',
+      mediaType:
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      extensions: ['.docx'],
+    },
+  ],
+  excel: [
+    {
+      name: 'XLSX',
+      mediaType:
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      extensions: ['.xlsx'],
+    },
+  ],
+  powerpoint: [
+    {
+      name: 'PPTX',
+      mediaType:
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      extensions: ['.pptx'],
+    },
+  ],
+  text: [
+    { name: 'TXT', mediaType: 'text/plain', extensions: ['.txt'] },
+    { name: 'CSV', mediaType: 'text/csv', extensions: ['.csv'] },
+  ],
+};
+
+/** Extensions of a kind's files that Core does not take, such as older formats and macros. */
+const REFUSED_KIND_EXTENSIONS: Readonly<
+  Partial<Record<FormFileKind, readonly string[]>>
+> = {
+  image: ['.heic', '.heif', '.tif', '.tiff'],
+  word: ['.doc', '.docm', '.dot', '.dotm'],
+  excel: ['.xls', '.xlsm', '.xlsb', '.xltm'],
+  powerpoint: ['.ppt', '.pptm', '.ppsm', '.potm'],
+};
+
+/** Media types that belong to a file kind. */
+export function fileKindMediaTypes(kind: FormFileKind): readonly string[] {
+  return FILE_KIND_FORMATS[kind].map((format) => format.mediaType);
+}
+
+/** File kinds the item accepts, defaulting to PDF and image when omitted. */
+export function effectiveFileAccept(
+  item: Pick<FormItem, 'accept'>,
+): FormFileKind[] {
+  if (!item.accept || item.accept.length === 0) return ['pdf', 'image'];
+  return [...item.accept];
+}
+
+/** Largest size of one file, defaulting to DEFAULT_MAX_FILE_BYTES. */
+export function effectiveMaxFileBytes(
+  item: Pick<FormItem, 'maxBytes'>,
+): number {
+  return item.maxBytes ?? DEFAULT_MAX_FILE_BYTES;
+}
+
+/** Most files the field holds, defaulting to DEFAULT_MAX_FILES_PER_FIELD. */
+export function effectiveMaxFileCount(
+  item: Pick<FormItem, 'maxCount'>,
+): number {
+  return item.maxCount ?? DEFAULT_MAX_FILES_PER_FIELD;
+}
+
+function acceptedFileFormats(item: Pick<FormItem, 'accept'>): FormFileFormat[] {
+  return effectiveFileAccept(item).flatMap((kind) => FILE_KIND_FORMATS[kind]);
+}
+
+function hasExtension(name: string, extensions: readonly string[]): boolean {
+  const lower = name.toLowerCase();
+  return extensions.some((extension) => lower.endsWith(extension));
+}
+
+/**
+ * The native file picker's `accept` for a file field. It names exact types and
+ * extensions, so a phone converts a photo to a format that Core takes.
+ */
+export function formFileAccept(item: Pick<FormItem, 'accept'>): string {
+  return acceptedFileFormats(item)
+    .flatMap((format) => [format.mediaType, ...format.extensions])
+    .join(',');
+}
+
+/** Names of the exact formats a file field accepts, such as PDF and JPEG. */
+export function formFileFormatNames(item: Pick<FormItem, 'accept'>): string[] {
+  return acceptedFileFormats(item).map((format) => format.name);
+}
+
+/** The media type Core gives a file with this name, or undefined when the field refuses it. */
+export function formFileMediaType(
+  item: Pick<FormItem, 'accept'>,
+  name: string,
+): string | undefined {
+  return acceptedFileFormats(item).find((format) =>
+    hasExtension(name, format.extensions),
+  )?.mediaType;
+}
+
+/**
+ * Whether the file is of a kind that the field accepts, in any format. Such a
+ * file was refused for its format, so the reason names the exact formats.
+ */
+export function isAcceptedFileKind(
+  item: Pick<FormItem, 'accept'>,
+  file: Pick<File, 'name' | 'type'>,
+): boolean {
+  return effectiveFileAccept(item).some(
+    (kind) =>
+      (kind === 'image' && file.type.toLowerCase().startsWith('image/')) ||
+      hasExtension(file.name, REFUSED_KIND_EXTENSIONS[kind] ?? []) ||
+      FILE_KIND_FORMATS[kind].some((format) =>
+        hasExtension(file.name, format.extensions),
+      ),
+  );
+}
+
+/** Files that count toward the limits before a picked file is added. */
+export interface FormFileCounts {
+  /** Files of this field, or of this field in its repeat row. */
+  field: number;
+  /** Files of the whole answer. */
+  answer: number;
+  /** Bytes of the whole answer. */
+  answerBytes: number;
+}
+
+/** Why a picked file is not uploaded. */
+export type FormFileRefusal =
+  | { code: 'file_empty' }
+  | { code: 'file_type_not_allowed' }
+  | { code: 'file_too_large' | 'file_too_many'; limit: number };
+
+/**
+ * Check a picked file before its upload: size, then type, then count. Core
+ * decides the type from the content.
+ */
+export function classifyFormFile(
+  item: Pick<FormItem, 'accept' | 'maxBytes' | 'maxCount'>,
+  file: Pick<File, 'name' | 'size'>,
+  counts: FormFileCounts,
+): FormFileRefusal | null {
+  if (file.size === 0) return { code: 'file_empty' };
+  const maxBytes = effectiveMaxFileBytes(item);
+  if (file.size > maxBytes) return { code: 'file_too_large', limit: maxBytes };
+  if (counts.answerBytes + file.size > MAX_ANSWER_FILE_BYTES) {
+    return { code: 'file_too_large', limit: MAX_ANSWER_FILE_BYTES };
+  }
+  if (formFileMediaType(item, file.name) === undefined) {
+    return { code: 'file_type_not_allowed' };
+  }
+  const maxCount = effectiveMaxFileCount(item);
+  if (counts.field >= maxCount) return { code: 'file_too_many', limit: maxCount };
+  if (counts.answer >= MAX_ANSWER_FILES) {
+    return { code: 'file_too_many', limit: MAX_ANSWER_FILES };
+  }
+  return null;
+}
+
+/**
+ * Read a file field's value, keeping only the four known keys and leaving out
+ * a detail that has no usable value. Null when the value is not a list or an
+ * entry has no file ID.
+ */
+export function parseFileValues(raw: unknown): FormFileValue[] | null {
+  if (!Array.isArray(raw)) return null;
+  const files: FormFileValue[] = [];
+  for (const elem of raw) {
+    if (elem === null || typeof elem !== 'object' || Array.isArray(elem)) {
+      return null;
+    }
+    const entry = elem as Record<string, unknown>;
+    const fileId = ownEntry(entry, 'fileId');
+    if (typeof fileId !== 'string' || !CANONICAL_UUID_PATTERN.test(fileId)) {
+      return null;
+    }
+    const file: FormFileValue = { fileId: fileId.toLowerCase() };
+    const name = ownEntry(entry, 'name');
+    if (typeof name === 'string') file.name = name;
+    const size = parseStrictInteger(ownEntry(entry, 'size'));
+    if (size !== null && size > 0) file.size = size;
+    const mediaType = ownEntry(entry, 'mediaType');
+    if (typeof mediaType === 'string' && mediaType !== '') {
+      file.mediaType = mediaType;
+    }
+    files.push(file);
+  }
+  return files;
+}
+
+/** Whether Core has no usable upload for the entry. */
+export function isMissingFile(file: FormFileValue): boolean {
+  return file.size === undefined || file.mediaType === undefined;
+}
+
+/**
+ * List, once each, the IDs of entries that are not available and of entries
+ * whose ID is already in `seen`. Adds every ID to `seen`.
+ */
+function missingFileIds(
+  files: readonly FormFileValue[],
+  seen: Set<string>,
+): string[] {
+  const missing = new Set<string>();
+  for (const file of files) {
+    if (seen.has(file.fileId) || isMissingFile(file)) missing.add(file.fileId);
+    seen.add(file.fileId);
+  }
+  return [...missing];
+}
+
+function validateFiles(
+  item: FormItem,
+  value: unknown,
+): FormValidationError | null {
+  const files = parseFileValues(value);
+  if (!files) return { code: 'invalid_type' };
+  const missing = missingFileIds(files, new Set());
+  if (missing.length > 0) return { code: 'file_missing', fileIds: missing };
+
+  const maxBytes = effectiveMaxFileBytes(item);
+  const mediaTypes = new Set(
+    effectiveFileAccept(item).flatMap((kind) => fileKindMediaTypes(kind)),
+  );
+  for (const file of files) {
+    if (file.size! > maxBytes) return { code: 'file_too_large', limit: maxBytes };
+    if (!mediaTypes.has(file.mediaType!)) {
+      return { code: 'file_type_not_allowed' };
+    }
+  }
+  const maxCount = effectiveMaxFileCount(item);
+  if (files.length > maxCount) return { code: 'file_too_many', limit: maxCount };
+  return null;
 }
 
 function parseFiniteImageCoord(raw: unknown): number | null {
@@ -1353,6 +1685,8 @@ export function validateItem(
       case 'integer':
       case 'decimal':
         return { code: `invalid_${item.type}` };
+      case 'file':
+        return { code: 'file_upload_failed' };
     }
   }
   if (item.type === 'calculated' || item.type === 'part') {
@@ -1570,6 +1904,13 @@ export function validateItem(
       const parsed = parseImageMarks(value, item.imageMarks);
       return parsed.ok ? null : parsed.error;
     }
+
+    case 'file': {
+      if (Array.isArray(value) && value.length === 0) {
+        return item.required ? { code: 'required' } : null;
+      }
+      return validateFiles(item, value);
+    }
   }
 }
 
@@ -1587,8 +1928,23 @@ export interface FormValidationErrorEntry {
 }
 
 /**
+ * Whether the error names a limit on all files of the answer. No single field
+ * can have a limit that high.
+ */
+function isAnswerFileLimit(
+  error: FormValidationError | FormFieldError,
+): boolean {
+  const limit = Number(error.limit ?? 0);
+  return (
+    (error.code === 'file_too_many' && limit > MAX_FILES_PER_FIELD) ||
+    (error.code === 'file_too_large' && limit > MAX_FILE_BYTES)
+  );
+}
+
+/**
  * Format a structured validation error into localized user-facing text.
  * Precedence: rule `message` → field `messages[code]` → overrides / English defaults.
+ * A limit of the whole answer skips the field's message, which is about its own limit.
  */
 export function formatValidationError(
   error: FormValidationError | FormFieldError,
@@ -1619,11 +1975,13 @@ export function formatValidationErrorEntry(
       );
       if (ruleEntry !== undefined) return ruleEntry;
     }
-    const fieldEntry = textEntryFor(
-      ownEntry(item.messages, error.code),
-      language,
-      defaultLanguage ?? '',
-    );
+    const fieldEntry = isAnswerFileLimit(error)
+      ? undefined
+      : textEntryFor(
+          ownEntry(item.messages, error.code),
+          language,
+          defaultLanguage ?? '',
+        );
     if (fieldEntry !== undefined) return fieldEntry;
   }
   return { text: catalogValidationMessage(error, overrides) };
@@ -1700,6 +2058,16 @@ function catalogValidationMessage(
       return m.markOutOfBounds;
     case 'max_marks':
       return m.maxMarks(Number(error.limit ?? DEFAULT_MAX_IMAGE_MARKS));
+    case 'file_too_large':
+      return m.fileTooLarge(Number(error.limit ?? DEFAULT_MAX_FILE_BYTES));
+    case 'file_type_not_allowed':
+      return m.fileTypeNotAllowed;
+    case 'file_too_many':
+      return m.fileTooMany(Number(error.limit ?? DEFAULT_MAX_FILES_PER_FIELD));
+    case 'file_missing':
+      return m.fileMissing;
+    case 'file_upload_failed':
+      return m.fileUploadFailed;
   }
 }
 
@@ -1770,6 +2138,7 @@ interface CompiledFormGraph {
   dependents: Map<string, string[]>;
   repeatGroupOfChild: Map<string, string>;
   textMaxLengths: Record<string, number>;
+  fileFields: ReadonlySet<string>;
   lastSnapshot: CachedResolveSnapshot | null;
 }
 
@@ -1840,6 +2209,7 @@ function compileFormGraph(definition: FormDefinition): CompiledFormGraph {
   const deps = new Map<string, string[]>();
   const repeatGroupOfChild = new Map<string, string>();
   const textMaxLengths: Record<string, number> = {};
+  const fileFields = new Set<string>();
 
   const collectItems = (
     items: readonly FormItem[],
@@ -1887,6 +2257,7 @@ function compileFormGraph(definition: FormDefinition): CompiledFormGraph {
         if (requiredExpr) appendExprRefDeps(d, nodeId, requiredExpr);
         if (calcExpr) appendExprRefDeps(d, nodeId, calcExpr);
         deps.set(nodeId, d);
+        if (item.type === 'file') fileFields.add(nodeId);
         if (
           item.type === 'text' &&
           item.max !== undefined &&
@@ -1964,6 +2335,7 @@ function compileFormGraph(definition: FormDefinition): CompiledFormGraph {
     dependents,
     repeatGroupOfChild,
     textMaxLengths,
+    fileFields,
     lastSnapshot: null,
   };
   compiledGraphCache.set(definition, graph);
@@ -2171,6 +2543,15 @@ function parseResolveLeafValue(
         ok: true,
       };
     }
+    case 'file': {
+      // An entry without its details stays, so a missing file never reads as
+      // an empty field.
+      const files = parseFileValues(raw);
+      if (!files) {
+        return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
+      }
+      return { envVal: filesValue(files.length), storedVal: files, ok: true };
+    }
     default:
       return { envVal: EMPTY_VALUE, storedVal: undefined, ok: false };
   }
@@ -2271,6 +2652,7 @@ function resolveFormInternal(
     answers: envAnswers,
     repeats: envRepeats,
     textMaxLengths: graph.textMaxLengths,
+    fileFields: graph.fileFields,
   };
 
   const isParentVisible = (node: ResolveNode): boolean => {
@@ -2351,6 +2733,7 @@ function resolveFormInternal(
           repeatGroup: rgKey,
           instance: rgEnvRows[idx],
           textMaxLengths: env.textMaxLengths,
+          fileFields: env.fileFields,
         };
 
         let pVis = true;
@@ -2739,6 +3122,7 @@ function buildReceiptEnv(
   const answers: Record<string, EvalValue> = {};
   const repeats: Record<string, Record<string, EvalValue>[]> = {};
   const textMaxLengths: Record<string, number> = {};
+  const fileFields = new Set<string>();
 
   const visit = (items: readonly FormItem[]): void => {
     for (const item of items) {
@@ -2751,6 +3135,7 @@ function buildReceiptEnv(
         const leaves = collectLeafItems(item.items ?? []);
         for (const leaf of leaves) {
           recordReceiptTextMaxLength(textMaxLengths, leaf);
+          if (leaf.type === 'file') fileFields.add(leaf.key);
         }
         const rawGroup = ownEntry(stored, item.key);
         if (!Array.isArray(rawGroup) || rawGroup.length === 0) continue;
@@ -2781,6 +3166,7 @@ function buildReceiptEnv(
 
       if (item.key === '') continue;
       recordReceiptTextMaxLength(textMaxLengths, item);
+      if (item.type === 'file') fileFields.add(item.key);
 
       const rawVal = ownEntry(stored, item.key);
       if (rawVal === undefined || rawVal === null) {
@@ -2803,7 +3189,7 @@ function buildReceiptEnv(
   for (const page of definition.pages) {
     visit(page.items);
   }
-  return { answers, repeats, textMaxLengths };
+  return { answers, repeats, textMaxLengths, fileFields };
 }
 
 /**
@@ -2857,7 +3243,11 @@ function isAnswerEmpty(
     if (raw === '') return true;
     return required && !hasNonWhitespace(raw);
   }
-  if (item.type === 'choices' || item.type === 'imageMarks') {
+  if (
+    item.type === 'choices' ||
+    item.type === 'imageMarks' ||
+    item.type === 'file'
+  ) {
     return Array.isArray(raw) && raw.length === 0;
   }
   return false;
@@ -2919,6 +3309,119 @@ function evaluateItemRules(
   return firstError;
 }
 
+function answerFileSite(key: string, instance: number | undefined): string {
+  return instance === undefined ? key : `${key}\0${instance}`;
+}
+
+/** Visit every visible file field of the answer, once for each repeat row. */
+function visitVisibleFileFields(
+  definition: FormDefinition,
+  values: FormValues,
+  resolution: FormResolution,
+  onField: (
+    item: FormItem,
+    files: readonly FormFileValue[],
+    instance?: number,
+  ) => void,
+): void {
+  const check = (item: FormItem, raw: unknown, instance?: number): void => {
+    if (item.type !== 'file') return;
+    const files = parseFileValues(raw);
+    if (files && files.length > 0) onField(item, files, instance);
+  };
+
+  const visit = (items: readonly FormItem[]): void => {
+    for (const item of items) {
+      if (ownEntry(resolution.visible, item.key) !== true) continue;
+      if (item.type !== 'group') {
+        check(item, ownEntry(values, item.key));
+        continue;
+      }
+      if (!item.repeat) {
+        visit(item.items ?? []);
+        continue;
+      }
+      const rows = ownEntry(values, item.key);
+      if (!Array.isArray(rows)) continue;
+      const leaves = collectLeafItems(item.items ?? []);
+      const rowVisible = ownEntry(resolution.instanceVisible, item.key) ?? [];
+      for (let idx = 0; idx < rowVisible.length; idx++) {
+        const row = rows[idx] as Record<string, unknown>;
+        for (const leaf of leaves) {
+          if (ownEntry(rowVisible[idx], leaf.key) === true) {
+            check(leaf, ownEntry(row, leaf.key), idx);
+          }
+        }
+      }
+    }
+  };
+  for (const page of definition.pages) {
+    if (ownEntry(resolution.visiblePages, page.key) === true) visit(page.items);
+  }
+}
+
+/** Number and bytes of all visible files of the answer. */
+export function answerFileTotals(
+  definition: FormDefinition,
+  values: FormValues,
+  resolution: FormResolution,
+): Pick<FormFileCounts, 'answer' | 'answerBytes'> {
+  const totals = { answer: 0, answerBytes: 0 };
+  visitVisibleFileFields(definition, values, resolution, (_item, files) => {
+    totals.answer += files.length;
+    for (const file of files) totals.answerBytes += file.size ?? 0;
+  });
+  return totals;
+}
+
+/**
+ * Find the errors that need all visible files of the answer: the value that
+ * passes MAX_ANSWER_FILE_BYTES or MAX_ANSWER_FILES, and a file that an earlier
+ * value already holds.
+ */
+function checkAnswerFiles(
+  definition: FormDefinition,
+  values: FormValues,
+  resolution: FormResolution,
+): Map<string, FormFieldError> {
+  const found = new Map<string, FormFieldError>();
+  const seen = new Set<string>();
+  let totalBytes = 0;
+  let totalCount = 0;
+
+  visitVisibleFileFields(
+    definition,
+    values,
+    resolution,
+    (item, files, instance) => {
+      const bytesFit = totalBytes <= MAX_ANSWER_FILE_BYTES;
+      const countFits = totalCount <= MAX_ANSWER_FILES;
+      totalCount += files.length;
+      for (const file of files) {
+        // Once over the limit the sum no longer matters.
+        if (totalBytes <= MAX_ANSWER_FILE_BYTES) totalBytes += file.size ?? 0;
+      }
+      const missing = missingFileIds(files, seen);
+
+      const error: FormFieldError = { key: item.key, code: 'file_missing' };
+      if (instance !== undefined) error.instance = instance;
+      if (bytesFit && totalBytes > MAX_ANSWER_FILE_BYTES) {
+        error.code = 'file_too_large';
+        error.limit = MAX_ANSWER_FILE_BYTES;
+      } else if (countFits && totalCount > MAX_ANSWER_FILES) {
+        error.code = 'file_too_many';
+        error.limit = MAX_ANSWER_FILES;
+      } else if (missing.length > 0) {
+        error.fileIds = missing;
+      } else {
+        return;
+      }
+      found.set(answerFileSite(item.key, instance), error);
+    },
+  );
+  return found;
+}
+
 function validateLeafAnswer(
   item: FormItem,
   compiledRules: readonly CompiledRule[],
@@ -2928,6 +3431,7 @@ function validateLeafAnswer(
   budget: ExpressionBudget,
   instance: number | undefined,
   outcomes: Map<string, RuleOutcome> | undefined,
+  fileErrors: ReadonlyMap<string, FormFieldError> | undefined,
   incomplete?: IncompleteInput,
 ): FormFieldError | null {
   if (!incomplete?.(item) && isAnswerEmpty(item, raw, required)) {
@@ -2947,6 +3451,9 @@ function validateLeafAnswer(
     );
   }
 
+  const fileError = fileErrors?.get(answerFileSite(item.key, instance));
+  if (fileError) return fileError;
+
   const itemErr = validateItem(item, raw, incomplete);
   if (itemErr) {
     const err: FormFieldError = { key: item.key, code: itemErr.code };
@@ -2954,6 +3461,7 @@ function validateLeafAnswer(
     if (itemErr.numberReason !== undefined) err.numberReason = itemErr.numberReason;
     if (itemErr.limit !== undefined) err.limit = itemErr.limit;
     if (itemErr.limitMax !== undefined) err.limitMax = itemErr.limitMax;
+    if (itemErr.fileIds !== undefined) err.fileIds = itemErr.fileIds;
     return err;
   }
 
@@ -2996,6 +3504,7 @@ function validateRepeatGroupAnswers(
   graph: CompiledFormGraph,
   budget: ExpressionBudget,
   outcomes: Map<string, RuleOutcome> | undefined,
+  fileErrors: ReadonlyMap<string, FormFieldError> | undefined,
   incomplete?: IncompleteInput,
 ): FormFieldError[] {
   const repeat = item.repeat!;
@@ -3059,6 +3568,7 @@ function validateRepeatGroupAnswers(
       repeatGroup: item.key,
       instance: instEnvRows[idx],
       textMaxLengths: env.textMaxLengths,
+      fileFields: env.fileFields,
     };
 
     for (const leaf of leaves) {
@@ -3079,6 +3589,7 @@ function validateRepeatGroupAnswers(
         budget,
         idx,
         outcomes,
+        fileErrors,
         incomplete && ((child) => incomplete(child, item, idx)),
       );
       if (fe) errs.push(fe);
@@ -3134,6 +3645,10 @@ function validateAnswersInternal(
   });
 
   const fieldErrors: FormFieldError[] = [];
+  const fileErrors =
+    graph.fileFields.size > 0
+      ? checkAnswerFiles(definition, values, resolution)
+      : undefined;
 
   const validateItems = (items: readonly FormItem[]): void => {
     for (const item of items) {
@@ -3153,6 +3668,7 @@ function validateAnswersInternal(
             graph,
             budget,
             outcomes,
+            fileErrors,
             options?.incomplete,
           ),
         );
@@ -3171,6 +3687,7 @@ function validateAnswersInternal(
         budget,
         undefined,
         outcomes,
+        fileErrors,
         options?.incomplete,
       );
       if (fe) fieldErrors.push(fe);
@@ -3219,6 +3736,7 @@ export function fieldErrorsToMap(
           if (fe.limit !== undefined) entry.limit = fe.limit;
           if (fe.limitMax !== undefined) entry.limitMax = fe.limitMax;
           if (fe.ruleKey !== undefined) entry.ruleKey = fe.ruleKey;
+          if (fe.fileIds !== undefined) entry.fileIds = fe.fileIds;
           setOwnEntry(row, fe.key, entry);
         }
         continue;
@@ -3231,11 +3749,67 @@ export function fieldErrorsToMap(
       if (fe.limit !== undefined) entry.limit = fe.limit;
       if (fe.limitMax !== undefined) entry.limitMax = fe.limitMax;
       if (fe.ruleKey !== undefined) entry.ruleKey = fe.ruleKey;
+      if (fe.fileIds !== undefined) entry.fileIds = fe.fileIds;
       setOwnEntry(map, fe.key, entry);
     }
   }
 
   return map;
+}
+
+/**
+ * Reduce every entry that a `file_missing` error names to its file ID and
+ * name, so it stays in the list as a missing file. All other values are kept.
+ */
+export function markMissingFiles(
+  definition: FormDefinition,
+  values: FormValues,
+  errors: readonly FormFieldError[],
+): FormValues {
+  const { repeatGroupOfChild } = compileFormGraph(definition);
+  const reduce = (
+    record: Record<string, unknown>,
+    key: string,
+    fileIds: ReadonlySet<string>,
+  ): Record<string, unknown> => {
+    const files = parseFileValues(ownEntry(record, key));
+    if (!files) return record;
+    const next = cloneRecord(record);
+    setOwnEntry(
+      next,
+      key,
+      files.map((file) => {
+        if (!fileIds.has(file.fileId)) return file;
+        return file.name === undefined
+          ? { fileId: file.fileId }
+          : { fileId: file.fileId, name: file.name };
+      }),
+    );
+    return next;
+  };
+
+  let next = values;
+  for (const error of errors) {
+    if (error.code !== 'file_missing' || !error.fileIds) continue;
+    const fileIds = new Set(error.fileIds.map((id) => id.toLowerCase()));
+    const group = repeatGroupOfChild.get(error.key);
+    if (group === undefined || error.instance === undefined) {
+      next = reduce(next, error.key, fileIds);
+      continue;
+    }
+    const rows = ownEntry(next, group);
+    const row: unknown = Array.isArray(rows) ? rows[error.instance] : undefined;
+    if (row === null || typeof row !== 'object') continue;
+    const nextRows = [...(rows as unknown[])];
+    nextRows[error.instance] = reduce(
+      row as Record<string, unknown>,
+      error.key,
+      fileIds,
+    );
+    next = cloneRecord(next);
+    setOwnEntry(next, group, nextRows);
+  }
+  return next;
 }
 
 // Draft definition checking (matches Core's CheckDraft problem codes)
@@ -3289,6 +3863,8 @@ function exprDataTypeForItem(item: FormItem): ExprDataType | null {
       return 'choices';
     case 'imageMarks':
       return 'imageMarks';
+    case 'file':
+      return 'file';
     case 'calculated':
       if (item.dataType === 'integer') return 'integer';
       if (item.dataType === 'decimal') return 'decimal';
@@ -3624,6 +4200,31 @@ function hasValidPublishBounds(item: FormItem): boolean {
   }
 }
 
+function hasValidFileProperties(item: FormItem): boolean {
+  const { accept, maxBytes, maxCount } = item;
+  if (item.default !== undefined && item.default !== null) return false;
+  if (accept !== undefined) {
+    if (accept.length === 0 || new Set(accept).size !== accept.length) {
+      return false;
+    }
+    if (!accept.every((kind) => FORM_FILE_KINDS.includes(kind))) return false;
+  }
+  if (
+    maxBytes !== undefined &&
+    (!Number.isSafeInteger(maxBytes) ||
+      maxBytes < MIN_MAX_FILE_BYTES ||
+      maxBytes > MAX_FILE_BYTES)
+  ) {
+    return false;
+  }
+  return (
+    maxCount === undefined ||
+    (Number.isSafeInteger(maxCount) &&
+      maxCount >= 1 &&
+      maxCount <= MAX_FILES_PER_FIELD)
+  );
+}
+
 function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
   if (definition.schema !== FORM_SCHEMA_VERSION) return false;
   if (
@@ -3807,6 +4408,8 @@ function isStructurallyValidForWorkBound(definition: FormDefinition): boolean {
           if (!validText(cfg.alt)) return false;
         }
       }
+
+      if (item.type === 'file' && !hasValidFileProperties(item)) return false;
 
       if (!hasValidPublishBounds(item) || validateItem(item, item.default))
         return false;

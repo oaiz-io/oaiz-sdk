@@ -22,6 +22,7 @@ import {
   setOwnEntry,
   textEntryFor,
   textFor,
+  type FormFileCounts,
   type FormItem,
   type FormRepeatInstance,
   type FormText,
@@ -31,6 +32,7 @@ import {
   type FormValues,
   type LocalizedTextEntry,
 } from '../lib/form-logic';
+import type { FormFiles } from '../hooks/form-files';
 import { cn } from '../lib/utils';
 import {
   DateInput,
@@ -41,6 +43,11 @@ import {
   type DateTimeDisambiguation,
   type DateTimeMessages,
 } from './date-input';
+import {
+  DEFAULT_FORM_FILE_FIELD_MESSAGES,
+  FormFileField,
+  type FormFileFieldMessages,
+} from './form-file-field';
 import {
   FormImageMarkField,
   type FormImageMarkFieldMessages,
@@ -67,6 +74,7 @@ export interface FormFieldMessages {
   validation: FormValidationMessages;
   dateTime?: Partial<DateTimeMessages>;
   imageMarks?: Partial<FormImageMarkFieldMessages>;
+  files?: Partial<FormFileFieldMessages>;
 }
 
 export interface FormFieldItemProps {
@@ -85,6 +93,12 @@ export interface FormFieldItemProps {
   imageUrls?: Readonly<Record<string, string>>;
   failedImageAssetIds?: ReadonlySet<string>;
   onRetryImageAsset?: (assetId: string) => void;
+  /** Uploads and downloads of the answer. Without it, a file question only lists its files. */
+  files?: FormFiles;
+  /** Files and waiting uploads of the whole answer, for the limits of one answer. */
+  answerFiles?: Pick<FormFileCounts, 'answer' | 'answerBytes'>;
+  /** The repeat row that this item is in. */
+  row?: { group: string; index: number };
   timeZone: string;
   visibleMap?: Readonly<Record<string, boolean>>;
   requiredMap?: Readonly<Record<string, boolean>>;
@@ -226,7 +240,7 @@ function textInputFormatAttributes(format: FormItem['format']): {
 }
 
 const FOCUSABLE_CONTROL_SELECTOR =
-  'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [role="slider"]:not([aria-disabled="true"]), [role="checkbox"]:not(:disabled), [role="application"][tabindex="0"]';
+  'input:not(:disabled):not([type="file"]), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [role="slider"]:not([aria-disabled="true"]), [role="checkbox"]:not(:disabled), [role="application"][tabindex="0"]';
 
 /** Focus the first interactive control inside a composite field when ErrorSummary targets its id. */
 function focusInnerControl(event: FocusEvent<HTMLDivElement>) {
@@ -249,6 +263,22 @@ function handleContainerBlur(
 function joinDescribedBy(...ids: (string | undefined)[]): string | undefined {
   const joined = ids.filter(Boolean).join(' ');
   return joined || undefined;
+}
+
+/**
+ * Locales for Intl formatting in `language`: the tag when Intl accepts it,
+ * else its base language, else none (the runtime default). A declared tag such
+ * as `zh-cmn` is valid BCP 47 that Intl refuses.
+ */
+export function intlFormattingLocales(language: string): string[] {
+  for (const candidate of [language, language.split('-')[0] ?? '']) {
+    try {
+      return Intl.getCanonicalLocales(candidate);
+    } catch {
+      // Try the next, shorter candidate.
+    }
+  }
+  return [];
 }
 
 export function fieldElementId(idPrefix: string, key: string): string {
@@ -653,6 +683,8 @@ function RepeatGroupField({
   imageUrls,
   failedImageAssetIds,
   onRetryImageAsset,
+  files,
+  answerFiles,
   timeZone,
   instanceVisible,
   instanceRequired,
@@ -674,6 +706,8 @@ function RepeatGroupField({
   imageUrls?: Readonly<Record<string, string>>;
   failedImageAssetIds?: ReadonlySet<string>;
   onRetryImageAsset?: (assetId: string) => void;
+  files?: FormFiles;
+  answerFiles?: Pick<FormFileCounts, 'answer' | 'answerBytes'>;
   timeZone: string;
   instanceVisible?: readonly Readonly<Record<string, boolean>>[];
   instanceRequired?: readonly Readonly<Record<string, boolean>>[];
@@ -779,6 +813,7 @@ function RepeatGroupField({
     focusAfterRemove.current = true;
     touched.current.delete(instanceKeys.keys[index]!);
     instanceKeys.remove(index);
+    files?.removeRow(item.key, index);
     onChange(instances.filter((_, idx) => idx !== index));
   }
 
@@ -871,6 +906,9 @@ function RepeatGroupField({
                         imageUrls={imageUrls}
                         failedImageAssetIds={failedImageAssetIds}
                         onRetryImageAsset={onRetryImageAsset}
+                        files={files}
+                        answerFiles={answerFiles}
+                        row={{ group: item.key, index }}
                         timeZone={timeZone}
                         visibleMap={instanceVisible?.[index]}
                         requiredMap={instanceRequired?.[index]}
@@ -1021,6 +1059,9 @@ export function FormFieldItem({
   imageUrls,
   failedImageAssetIds,
   onRetryImageAsset,
+  files,
+  answerFiles,
+  row,
   timeZone,
   visibleMap,
   requiredMap,
@@ -1141,6 +1182,8 @@ export function FormFieldItem({
             imageUrls={imageUrls}
             failedImageAssetIds={failedImageAssetIds}
             onRetryImageAsset={onRetryImageAsset}
+            files={files}
+            answerFiles={answerFiles}
             timeZone={timeZone}
             instanceVisible={ownEntry(instanceVisible, item.key)}
             instanceRequired={ownEntry(instanceRequired, item.key)}
@@ -1173,6 +1216,9 @@ export function FormFieldItem({
                 imageUrls={imageUrls}
                 failedImageAssetIds={failedImageAssetIds}
                 onRetryImageAsset={onRetryImageAsset}
+                files={files}
+                answerFiles={answerFiles}
+                row={row}
                 timeZone={timeZone}
                 visibleMap={visibleMap}
                 requiredMap={requiredMap}
@@ -1705,6 +1751,74 @@ export function FormFieldItem({
                 chromeDir={chromeDir}
               />
             </div>
+          )}
+        </FormField>
+      );
+    }
+
+    case 'file': {
+      const fileMessages = {
+        ...DEFAULT_FORM_FILE_FIELD_MESSAGES,
+        ...messages.files,
+      };
+      return (
+        <FormField
+          id={fieldId}
+          label={labelNode}
+          hint={
+            readOnly ? undefined : (
+              <>
+                {helpNode}
+                {helpNode && ' '}
+                {wrapChromeText(fileMessages.rules(item), chromeLang, language)}
+              </>
+            )
+          }
+          error={errorNode}
+          required={isRequired}
+          requiredLabel={requiredNode}
+        >
+          {(control) => (
+            <FormFileField
+              id={control.id}
+              labelledBy={`${control.id}-label`}
+              describedBy={control['aria-describedby']}
+              item={item}
+              value={value}
+              onChange={(next) =>
+                onFieldChange(item.key, next.length > 0 ? next : undefined)
+              }
+              onBlur={handleBlur}
+              files={files}
+              row={row}
+              answerFiles={answerFiles}
+              readOnly={readOnly}
+              disabled={disabled}
+              refusalNode={(refusal, typeNotAllowed) => {
+                const text = fieldErrorNode(
+                  item,
+                  refusal,
+                  { ...messages.validation, fileTypeNotAllowed: typeNotAllowed },
+                  timeZone,
+                  language,
+                  defaultLanguage,
+                  chromeLang,
+                );
+                // The author's text sits inside kit text of another language.
+                return chromeLang ? (
+                  <span lang={language} dir={formTextDirection(language)}>
+                    {text}
+                  </span>
+                ) : (
+                  text
+                );
+              }}
+              missingText={messages.validation.fileMissing}
+              messages={fileMessages}
+              locale={intlFormattingLocales(language)[0]}
+              chromeLang={chromeLang}
+              chromeDir={chromeDir}
+            />
           )}
         </FormField>
       );

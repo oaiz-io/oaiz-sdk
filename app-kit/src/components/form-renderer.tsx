@@ -20,6 +20,7 @@ import {
   parseDecimalUnbounded,
 } from '../lib/form-expression';
 import {
+  answerFileTotals,
   chooseFormLanguage,
   collectLeafItems,
   DEFAULT_FORM_VALIDATION_MESSAGES,
@@ -31,10 +32,13 @@ import {
   formTextDirection,
   inspectAnswers,
   MAX_FIELD_INSTANCES,
+  MAX_FILE_BYTES,
+  MAX_FILES_PER_FIELD,
   MAX_DECIMAL_EXPONENT,
   MAX_DECIMAL_SIGNIFICANT_DIGITS,
   MAX_DECIMAL_SCALE,
   ownEntry,
+  parseFileValues,
   parseImageMarks,
   resolveForm,
   setOwnEntry,
@@ -52,6 +56,12 @@ import {
   type FormValues,
   type ValidateAnswersOptions,
 } from '../lib/form-logic';
+import {
+  waitsForUpload,
+  type FormFiles,
+  type FormFileUpload,
+} from '../hooks/form-files';
+import { formatFileSize } from '../lib/format';
 import { cn } from '../lib/utils';
 import type { DateTimeMessages } from './date-input';
 import {
@@ -60,8 +70,14 @@ import {
   formatCalculatedDisplay,
   FormFieldItem,
   FormTextNode,
+  intlFormattingLocales,
   type FormFieldMessages,
 } from './form-fields';
+import {
+  DEFAULT_FORM_FILE_FIELD_MESSAGES,
+  SWEDISH_FORM_FILE_FIELD_MESSAGES,
+  type FormFileFieldMessages,
+} from './form-file-field';
 import {
   DEFAULT_FORM_IMAGE_MARK_MESSAGES,
   FormImageMarkField,
@@ -141,6 +157,7 @@ export interface FormRendererMessages {
   validation: FormValidationMessages;
   dateTime?: Partial<DateTimeMessages>;
   imageMarks?: Partial<FormImageMarkFieldMessages>;
+  files?: Partial<FormFileFieldMessages>;
 }
 
 export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
@@ -194,6 +211,7 @@ export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   marksCount: (count) => (count === 1 ? '1 mark' : `${count} marks`),
   validation: DEFAULT_FORM_VALIDATION_MESSAGES,
   imageMarks: DEFAULT_FORM_IMAGE_MARK_MESSAGES,
+  files: DEFAULT_FORM_FILE_FIELD_MESSAGES,
 };
 
 /** Swedish renderer chrome; the form's own texts come from its definition. */
@@ -294,6 +312,21 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
       max === 1
         ? 'Placera högst 1 markering.'
         : `Placera högst ${max} markeringar.`,
+    fileTooLarge: (max) => {
+      const size = formatFileSize(max, { locale: 'sv', limit: true });
+      return max > MAX_FILE_BYTES
+        ? `Alla filer i formuläret får vara högst ${size} tillsammans.`
+        : `Filen är större än ${size}.`;
+    },
+    fileTypeNotAllowed: 'Den här typen av fil är inte tillåten här.',
+    fileTooMany: (max) =>
+      max > MAX_FILES_PER_FIELD
+        ? `Formuläret kan ha högst ${max} filer totalt.`
+        : max === 1
+          ? 'Ladda upp högst 1 fil.'
+          : `Ladda upp högst ${max} filer.`,
+    fileMissing: 'Filen finns inte kvar. Ta bort den och ladda upp den igen.',
+    fileUploadFailed: 'Vänta tills alla filer är uppladdade, eller ta bort dem.',
   },
   dateTime: {
     zone: (zone) => `Tidszon: ${zone}`,
@@ -308,6 +341,7 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
     afterMax: (max) => `Välj ett datum och en tid till och med ${max}.`,
   },
   imageMarks: SWEDISH_FORM_IMAGE_MARK_MESSAGES,
+  files: SWEDISH_FORM_FILE_FIELD_MESSAGES,
 };
 
 export interface FormRendererCatalog {
@@ -486,6 +520,8 @@ export interface FormRendererProps {
   imageUrls?: Readonly<Record<string, string>>;
   failedImageAssetIds?: ReadonlySet<string>;
   onRetryImageAsset?: (assetId: string) => void;
+  /** Uploads and downloads from `useFormFiles`. Without it, a file question only lists its files. */
+  files?: FormFiles;
   mode?: FormRendererMode;
   timeZone?: string;
   submitting?: boolean;
@@ -884,6 +920,7 @@ function resolveFormRendererMessages(
     },
     dateTime: { ...base.dateTime, ...overrides?.dateTime },
     imageMarks: { ...base.imageMarks, ...overrides?.imageMarks },
+    files: { ...base.files, ...overrides?.files },
   };
 }
 
@@ -920,6 +957,17 @@ function mergeErrorMaps(
   return merged;
 }
 
+/** Whether the question of an upload, in its repeat row, is part of the answer. */
+function isUploadVisible(
+  { itemKey, row }: FormFileUpload,
+  resolution: FormResolution,
+): boolean {
+  if (ownEntry(resolution.visible, itemKey) !== true) return false;
+  if (!row) return true;
+  const rows = ownEntry(resolution.instanceVisible, row.group);
+  return ownEntry(rows?.[row.index] ?? {}, itemKey) === true;
+}
+
 function toUniqueValidationFailures(
   fieldErrors: readonly FormFieldError[],
 ): FormValidationFailure[] {
@@ -950,6 +998,7 @@ export function FormRenderer({
   imageUrls,
   failedImageAssetIds,
   onRetryImageAsset,
+  files,
   mode = 'preview',
   timeZone,
   submitting = false,
@@ -1006,6 +1055,7 @@ export function FormRenderer({
       validation: messages.validation,
       dateTime: messages.dateTime,
       imageMarks: messages.imageMarks,
+      files: messages.files,
     }),
     [messages],
   );
@@ -1030,6 +1080,18 @@ export function FormRenderer({
   const resolution = resolvedForm ?? EMPTY_RESOLUTION;
   const evaluationBlocked =
     resolvedForm === null || fieldInstances > MAX_FIELD_INSTANCES;
+  const uploads = files?.uploads;
+  const answerFiles = useMemo(() => {
+    const totals = answerFileTotals(definition, values, resolution);
+    for (const upload of uploads ?? []) {
+      if (!waitsForUpload(upload) || !isUploadVisible(upload, resolution)) {
+        continue;
+      }
+      totals.answer += 1;
+      totals.answerBytes += upload.file.size;
+    }
+    return totals;
+  }, [definition, resolution, uploads, values]);
 
   const visiblePages = useMemo(
     () =>
@@ -1494,26 +1556,50 @@ export function FormRenderer({
         incomplete: incompleteInputs(key, removed),
       });
       if (found === null) return;
-      const refreshed = fieldErrorsToMap(definition, found);
-      setErrors((prev) => {
-        const updated: Record<string, FormValidationError> = {};
-        const keysToCheck = new Set(Object.keys(prev));
-        if (hadServerError) keysToCheck.add(key);
-        for (const errKey of keysToCheck) {
-          const problem = ownEntry(refreshed, errKey);
-          if (problem) {
-            const retained = filterInstanceErrors(
-              problem,
-              ownEntry(prev, errKey) ?? ownEntry(serverErrorState.map, errKey),
-              errKey === key ? removed : -1,
-            );
-            if (retained) setOwnEntry(updated, errKey, retained);
-          }
-        }
-        return updated;
-      });
+      refreshShownErrors(found, { key, removed, hadServerError });
     }
   }
+
+  /** Shows the current problem of each field that shows one, and adds no field. */
+  function refreshShownErrors(
+    found: readonly FormFieldError[],
+    edit?: { key: string; removed: number; hadServerError: boolean },
+  ) {
+    const refreshed = fieldErrorsToMap(definition, found);
+    setErrors((prev) => {
+      const updated: Record<string, FormValidationError> = {};
+      const keysToCheck = new Set(Object.keys(prev));
+      if (edit?.hadServerError) keysToCheck.add(edit.key);
+      for (const errKey of keysToCheck) {
+        const problem = ownEntry(refreshed, errKey);
+        if (problem) {
+          const retained = filterInstanceErrors(
+            problem,
+            ownEntry(prev, errKey) ?? ownEntry(serverErrorState.map, errKey),
+            errKey === edit?.key ? edit.removed : -1,
+          );
+          if (retained) setOwnEntry(updated, errKey, retained);
+        }
+      }
+      return updated;
+    });
+  }
+
+  // Uploads start and end outside the fields, so an error that waits for one
+  // is checked again when the files of the answer change.
+  const fileState = [
+    answerFiles.answer,
+    ...(uploads ?? []).map((upload) => `${upload.id}:${upload.status}`),
+  ].join(' ');
+  const checkedFileState = useRef(fileState);
+  useEffect(() => {
+    if (checkedFileState.current === fileState) return;
+    checkedFileState.current = fileState;
+    setValidatedDefinition(null);
+    if (Object.keys(errors).length === 0 && validationFailure === null) return;
+    const found = validateForRenderer(values);
+    if (found) refreshShownErrors(found);
+  });
 
   function handleFieldBlur(
     key: string,
@@ -1646,6 +1732,9 @@ export function FormRenderer({
       }
     }
     return (item: FormItem, group?: FormItem, index?: number) => {
+      if (item.type === 'file') {
+        return files?.isPending(item.key, group ? index : undefined) ?? false;
+      }
       // The DOM still has the old indices until React commits the removal.
       if (
         group?.key === changedKey &&
@@ -1932,6 +2021,8 @@ export function FormRenderer({
                 imageUrls={imageUrls}
                 failedImageAssetIds={failedImageAssetIds}
                 onRetryImageAsset={onRetryImageAsset}
+                files={files}
+                answerFiles={answerFiles}
                 timeZone={resolvedTimeZone}
                 visibleMap={resolution.visible}
                 requiredMap={resolution.required}
@@ -2057,22 +2148,6 @@ function isReceiptValueEmpty(value: unknown): boolean {
   return false;
 }
 
-/**
- * Locales for Intl formatting in `language`: the tag when Intl accepts it,
- * else its base language, else none (the runtime default). A declared tag such
- * as `zh-cmn` is valid BCP 47 that Intl refuses.
- */
-function intlFormattingLocales(language: string): string[] {
-  for (const candidate of [language, language.split('-')[0] ?? '']) {
-    try {
-      return Intl.getCanonicalLocales(candidate);
-    } catch {
-      // Try the next, shorter candidate.
-    }
-  }
-  return [];
-}
-
 function calendarDayInTimeZone(date: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     year: 'numeric',
@@ -2186,7 +2261,7 @@ function formAnswerValueSegments(
   language: string,
   defaultLanguage: string,
   messages: Pick<FormRendererMessages, 'yes' | 'no'> &
-    Partial<Pick<FormRendererMessages, 'marksCount'>>,
+    Partial<Pick<FormRendererMessages, 'marksCount' | 'files'>>,
   timeZone: string,
 ): AnswerValueSegment[] {
   const optionSegment = (value: unknown): AnswerValueSegment => {
@@ -2241,6 +2316,16 @@ function formAnswerValueSegments(
         formRendererCatalogFor(language, defaultLanguage).messages.marksCount!;
       return [{ text: formatCount(raw.length), chrome: true }];
     }
+    case 'file': {
+      const unnamedFile =
+        messages.files?.unnamedFile ??
+        formRendererCatalogFor(language, defaultLanguage).messages.files!
+          .unnamedFile!;
+      const names = (parseFileValues(raw) ?? []).map(
+        (file) => file.name ?? unnamedFile,
+      );
+      return names.length > 0 ? [{ text: names.join(', ') }] : [];
+    }
     default:
       return [{ text: String(raw) }];
   }
@@ -2248,8 +2333,8 @@ function formAnswerValueSegments(
 
 /**
  * Writes one stored answer value of a leaf item as the receipt shows it:
- * option labels, Yes or No, a formatted instant, and calculated decimals at
- * their configured places. Callers skip empty values themselves.
+ * option labels, Yes or No, file names, a formatted instant, and calculated
+ * decimals at their configured places. Callers skip empty values themselves.
  */
 export function formatFormAnswerValue(
   item: FormItem,
@@ -2257,7 +2342,7 @@ export function formatFormAnswerValue(
   language: string,
   defaultLanguage: string,
   messages: Pick<FormRendererMessages, 'yes' | 'no'> &
-    Partial<Pick<FormRendererMessages, 'marksCount'>>,
+    Partial<Pick<FormRendererMessages, 'marksCount' | 'files'>>,
   timeZone: string,
 ): string {
   return formAnswerValueSegments(

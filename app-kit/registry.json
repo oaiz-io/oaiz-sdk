@@ -885,7 +885,7 @@
       "name": "format",
       "type": "registry:lib",
       "title": "Format",
-      "description": "formatNumber, formatCompact, formatCurrency, formatPercent, formatDate, formatDateTime, formatTime, formatWeekday, formatMonth, formatDay, formatDayRange, formatRelative, localDay and parseLocalDay, which write numbers, money and dates one way",
+      "description": "formatNumber, formatCompact, formatCurrency, formatPercent, formatDate, formatDateTime, formatTime, formatWeekday, formatMonth, formatDay, formatDayRange, formatRelative, formatFileSize, localDay and parseLocalDay, which write numbers, money, dates and file sizes one way",
       "files": [
         {
           "path": "src/lib/format.ts",
@@ -947,6 +947,20 @@
         }
       ],
       "docs": "For database files, pass oaiz.files (or oaiz.database(id).files) to useFileUploads and save the upload on a row; <img src={row.photo.readUrl}> (or useFileUrl for expiry refresh). For run files, pass oaiz.eventFiles; run files are kept for 90 days; never save a run file ID on a row."
+    },
+    {
+      "name": "form-files",
+      "type": "registry:hook",
+      "title": "Form files hook",
+      "description": "useFormFiles, which checks and uploads the files of a FormRenderer answer, three at a time, with progress, cancel, retry and removal, and adds each finished file to the newest values.",
+      "registryDependencies": ["form-logic", "oaiz-files"],
+      "files": [
+        {
+          "path": "src/hooks/form-files.ts",
+          "type": "registry:hook"
+        }
+      ],
+      "docs": "Call useFormFiles beside the answer's values, above FormRenderer, and pass its result as files. upload sends one file and resolves with the stored { fileId, name, size, mediaType }; reject with FormFileUploadError to name the reason. onChange gets an updater for the newest values. pending is true while an upload waits, runs or has stopped; a refused file does not count. Without upload, files are checked and listed but never sent."
     },
     {
       "name": "oaiz-bucket-upload",
@@ -1701,6 +1715,7 @@
       "title": "File upload and attachments",
       "description": "FileUpload and AttachmentList, which give picking, dropping, validation, controlled progress, previews, cancellation and removal; pair with useFileUploads for database or run uploads",
       "registryDependencies": [
+        "format",
         "utils",
         "button",
         "text",
@@ -1989,6 +2004,9 @@
       "type": "registry:lib",
       "title": "Form logic",
       "description": "Structural FormDefinition types, expression evaluation, language-map text lookup, repeat-group helpers, receipt part selection, progress calculation and whole-form validation",
+      "registryDependencies": [
+        "format"
+      ],
       "files": [
         {
           "path": "src/lib/form-expression.ts",
@@ -2008,6 +2026,9 @@
       "description": "FormRenderer, FormReceipt, FormLanguagePicker and FormFieldItem, which render a structured FormDefinition from app-kit components with typed values, repeat groups, multi-page progress, language switching with lang/dir and fallback markup, submitting and server-error states, linked error summaries and confirmation receipts",
       "registryDependencies": [
         "form-logic",
+        "form-files",
+        "format",
+        "file-upload",
         "utils",
         "button",
         "checkbox",
@@ -2041,9 +2062,13 @@
         {
           "path": "src/components/form-image-mark-field.tsx",
           "type": "registry:component"
+        },
+        {
+          "path": "src/components/form-file-field.tsx",
+          "type": "registry:component"
         }
       ],
-      "docs": "Pass a FormDefinition, controlled values, onChange, and optional language, onLanguageChange, submitting, serverErrors and onValidationFailed to FormRenderer (which renders FormLanguagePicker when onLanguageChange is set on a multi-language form); formRendererCatalogFor selects the chrome catalog and language; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
+      "docs": "Pass a FormDefinition, controlled values, onChange, and optional language, onLanguageChange, submitting, serverErrors, onValidationFailed and files (from useFormFiles) to FormRenderer (which renders FormLanguagePicker when onLanguageChange is set on a multi-language form); formRendererCatalogFor selects the chrome catalog and language; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
     },
     {
       "name": "logo",
