@@ -102,7 +102,17 @@ export interface FormRendererMessages {
   previewCheck: string;
   previewValidNotice: string;
   submit: string;
+  submitChanges?: string;
   submitting?: string;
+  saveDraft?: string;
+  draftSaving?: string;
+  draftSavedToday?: (time: string) => string;
+  draftSaved?: (dateTime: string) => string;
+  draftFailed?: string;
+  draftClosed?: string;
+  draftTooLarge?: string;
+  deleteDraft?: string;
+  cancel?: string;
   receiptTitle?: string;
   receiptReference?: string;
   /** Live-region text that tells a screen reader the answer was sent. */
@@ -143,7 +153,17 @@ export const DEFAULT_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   previewValidNotice:
     'All answers on this page are valid. Preview mode does not submit responses.',
   submit: 'Submit',
+  submitChanges: 'Send changes',
   submitting: 'Submitting…',
+  saveDraft: 'Save and continue later',
+  draftSaving: 'Saving…',
+  draftSavedToday: (time) => `Saved today, ${time}`,
+  draftSaved: (dateTime) => `Saved ${dateTime}`,
+  draftFailed: 'Not saved. Your answers are still on this page.',
+  draftClosed: 'This form is closed. Your latest answers are not saved.',
+  draftTooLarge: 'Too large to save.',
+  deleteDraft: 'Delete the draft',
+  cancel: 'Cancel',
   receiptTitle: 'Thank you, we have your answer',
   receiptReference: 'Reference',
   receiptAnnouncement: (reference) =>
@@ -187,7 +207,17 @@ export const SWEDISH_FORM_RENDERER_MESSAGES: FormRendererMessages = {
   previewValidNotice:
     'Alla svar på den här sidan är giltiga. Förhandsgranskningen skickar inga svar.',
   submit: 'Skicka',
+  submitChanges: 'Skicka ändringar',
   submitting: 'Skickar…',
+  saveDraft: 'Spara och fortsätt senare',
+  draftSaving: 'Sparar…',
+  draftSavedToday: (time) => `Sparat idag, ${time}`,
+  draftSaved: (dateTime) => `Sparat ${dateTime}`,
+  draftFailed: 'Inte sparat. Dina svar finns kvar på den här sidan.',
+  draftClosed: 'Formuläret är stängt. Dina senaste svar är inte sparade.',
+  draftTooLarge: 'För stort för att spara.',
+  deleteDraft: 'Ta bort utkastet',
+  cancel: 'Avbryt',
   receiptTitle: 'Tack, vi har tagit emot ditt svar',
   receiptReference: 'Referens',
   receiptAnnouncement: (reference) =>
@@ -437,6 +467,14 @@ export interface FormValidationFailure {
   code: FormValidationCode;
 }
 
+export type FormDraftFailureReason = 'failed' | 'closed' | 'tooLarge';
+
+export interface FormDraftStatus {
+  state: 'saving' | 'saved' | 'failed';
+  savedAt?: string | Date;
+  reason?: FormDraftFailureReason;
+}
+
 export interface FormRendererProps {
   ref?: Ref<FormRendererHandle>;
   definition: FormDefinition;
@@ -452,9 +490,15 @@ export interface FormRendererProps {
   timeZone?: string;
   submitting?: boolean;
   serverErrors?: readonly FormFieldError[];
+  initialPageKey?: string;
+  draftStatus?: FormDraftStatus;
+  onSaveDraft?: (pageKey: string) => void;
+  onDeleteDraft?: () => void;
+  onCancel?: () => void;
+  changing?: boolean;
   onComplete?: (values: FormValues) => void;
   onValidationFailed?: (failures: readonly FormValidationFailure[]) => void;
-  onPageChange?: (pageIndex: number) => void;
+  onPageChange?: (pageIndex: number, pageKey: string) => void;
   onStateChange?: (state: FormRendererState) => void;
   className?: string;
 }
@@ -808,7 +852,17 @@ function resolveFormRendererMessages(
   return {
     ...base,
     ...overrides,
+    submitChanges: overrides?.submitChanges ?? base.submitChanges,
     submitting: overrides?.submitting ?? base.submitting,
+    saveDraft: overrides?.saveDraft ?? base.saveDraft,
+    draftSaving: overrides?.draftSaving ?? base.draftSaving,
+    draftSavedToday: overrides?.draftSavedToday ?? base.draftSavedToday,
+    draftSaved: overrides?.draftSaved ?? base.draftSaved,
+    draftFailed: overrides?.draftFailed ?? base.draftFailed,
+    draftClosed: overrides?.draftClosed ?? base.draftClosed,
+    draftTooLarge: overrides?.draftTooLarge ?? base.draftTooLarge,
+    deleteDraft: overrides?.deleteDraft ?? base.deleteDraft,
+    cancel: overrides?.cancel ?? base.cancel,
     receiptTitle: overrides?.receiptTitle ?? base.receiptTitle,
     receiptReference: overrides?.receiptReference ?? base.receiptReference,
     receiptAnnouncement:
@@ -900,6 +954,12 @@ export function FormRenderer({
   timeZone,
   submitting = false,
   serverErrors,
+  initialPageKey,
+  draftStatus,
+  onSaveDraft,
+  onDeleteDraft,
+  onCancel,
+  changing = false,
   onComplete,
   onValidationFailed,
   onPageChange,
@@ -1018,6 +1078,14 @@ export function FormRenderer({
         }
       }
     }
+    if (initialPageKey) {
+      const targetIdx = visiblePages.findIndex(
+        (page) => page.key === initialPageKey,
+      );
+      if (targetIdx >= 0) {
+        return { key: initialPageKey, fallbackIndex: targetIdx };
+      }
+    }
     return {
       key: definition.pages[0]?.key ?? null,
       fallbackIndex: 0,
@@ -1055,9 +1123,10 @@ export function FormRenderer({
   const [validationFailure, setValidationFailure] = useState<
     'page' | 'form' | null
   >(null);
-  const [pendingServerPageIndex, setPendingServerPageIndex] = useState<
-    number | null
-  >(null);
+  const [pendingServerPage, setPendingServerPage] = useState<{
+    index: number;
+    key: string;
+  } | null>(null);
 
   if (serverErrorsSignature !== serverErrorState.sig) {
     const nextServerMap =
@@ -1087,7 +1156,7 @@ export function FormRenderer({
             key: firstErrorPageKey,
             fallbackIndex: targetIdx,
           });
-          setPendingServerPageIndex(targetIdx);
+          setPendingServerPage({ index: targetIdx, key: firstErrorPageKey });
         }
       }
       setErrorAttempt((count) => count + 1);
@@ -1240,11 +1309,11 @@ export function FormRenderer({
   }, [errorAttempt]);
 
   useEffect(() => {
-    if (pendingServerPageIndex !== null) {
-      setPendingServerPageIndex(null);
-      onPageChange?.(pendingServerPageIndex);
+    if (pendingServerPage !== null) {
+      setPendingServerPage(null);
+      onPageChange?.(pendingServerPage.index, pendingServerPage.key);
     }
-  }, [onPageChange, pendingServerPageIndex]);
+  }, [onPageChange, pendingServerPage]);
 
   useEffect(() => {
     if (pendingFocusIdRef.current !== null) {
@@ -1315,7 +1384,7 @@ export function FormRenderer({
     setErrors({});
     setValidatedDefinition(null);
     setValidationFailure(null);
-    onPageChange?.(nextIndex);
+    onPageChange?.(nextIndex, nextPage.key);
   }
 
   function validateForRenderer(
@@ -1495,7 +1564,7 @@ export function FormRenderer({
     if (targetIdx < 0) return;
     pendingFocusIdRef.current = targetId;
     setPageAnchor({ key: entry.pageKey, fallbackIndex: targetIdx });
-    onPageChange?.(targetIdx);
+    onPageChange?.(targetIdx, entry.pageKey);
   }
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1550,7 +1619,7 @@ export function FormRenderer({
             key: firstErrorPageKey,
             fallbackIndex: targetIdx,
           });
-          onPageChange?.(targetIdx);
+          onPageChange?.(targetIdx, firstErrorPageKey);
         }
       }
       setErrorAttempt((count) => count + 1);
@@ -1674,6 +1743,16 @@ export function FormRenderer({
   const progress = formProgress(resolution, currentPage.key);
   const showLanguagePicker =
     onLanguageChange !== undefined && definition.languages.length > 1;
+  const draftStatusText = draftStatus
+    ? formatDraftStatusText(
+        draftStatus,
+        catalog.language,
+        resolvedTimeZone,
+        messages,
+      )
+    : undefined;
+  const showDraftStatusRow = Boolean(draftStatusText || onDeleteDraft);
+  const hasDraftStatusRegion = Boolean(onSaveDraft || showDraftStatusRow);
 
   return (
     <div
@@ -1747,15 +1826,59 @@ export function FormRenderer({
         onSubmit={handleFormSubmit}
         className="flex min-w-0 flex-col gap-section"
       >
-        {pageTitleNode && (
-          <Heading
-            ref={headingRef}
-            level={2}
-            tabIndex={-1}
-            className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        {(pageTitleNode || hasDraftStatusRegion) && (
+          <div
+            className={cn(
+              'flex flex-col gap-stack',
+              !pageTitleNode && !showDraftStatusRow && 'sr-only',
+            )}
           >
-            {pageTitleNode}
-          </Heading>
+            {pageTitleNode && (
+              <Heading
+                ref={headingRef}
+                level={2}
+                tabIndex={-1}
+                className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {pageTitleNode}
+              </Heading>
+            )}
+            {hasDraftStatusRegion && (
+              <div
+                lang={chromeLang}
+                dir={chromeDir}
+                className={cn(
+                  'flex flex-wrap items-center gap-x-stack gap-y-1',
+                  !showDraftStatusRow && 'sr-only',
+                )}
+              >
+                {(onSaveDraft || draftStatusText) && (
+                  <Text
+                    role="status"
+                    size="sm"
+                    variant={
+                      draftStatus?.state === 'failed' ? 'destructive' : 'muted'
+                    }
+                    className={cn(!draftStatusText && 'sr-only')}
+                    data-testid="form-draft-status"
+                  >
+                    {draftStatusText ?? ''}
+                  </Text>
+                )}
+                {onDeleteDraft && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    disabled={submitting}
+                    onClick={onDeleteDraft}
+                    className="h-auto min-h-6 p-0 font-normal text-muted-foreground underline hover:text-foreground"
+                  >
+                    {messages.deleteDraft}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         <ErrorSummary
@@ -1840,7 +1963,7 @@ export function FormRenderer({
             dir={chromeDir}
             className="flex flex-wrap items-center justify-between gap-inline pt-inline"
           >
-            <div>
+            <div className="flex flex-wrap items-center gap-inline">
               {!isFirstPage && (
                 <Button
                   type="button"
@@ -1853,7 +1976,29 @@ export function FormRenderer({
                 </Button>
               )}
             </div>
-            <div>
+            <div className="flex flex-wrap items-center gap-inline">
+              {!readOnly && onSaveDraft && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => onSaveDraft(currentPage.key)}
+                  className="min-h-11"
+                >
+                  {messages.saveDraft}
+                </Button>
+              )}
+              {!readOnly && onCancel && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={onCancel}
+                  className="min-h-11"
+                >
+                  {messages.cancel}
+                </Button>
+              )}
               {readOnly ? (
                 !isLastPage && (
                   <Button
@@ -1885,7 +2030,9 @@ export function FormRenderer({
                   {submitting
                     ? messages.submitting
                     : mode === 'answer'
-                      ? messages.submit
+                      ? changing
+                        ? messages.submitChanges
+                        : messages.submit
                       : messages.previewCheck}
                 </Button>
               )}
@@ -1924,6 +2071,83 @@ function intlFormattingLocales(language: string): string[] {
     }
   }
   return [];
+}
+
+function calendarDayInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone,
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '';
+  return `${year}-${month}-${day}`;
+}
+
+function draftFormattingLocales(language: string): string[] {
+  if (language.toLowerCase() === 'en') {
+    return ['en-GB'];
+  }
+  return intlFormattingLocales(language);
+}
+
+function formatDraftStatusText(
+  draftStatus: FormDraftStatus,
+  language: string,
+  timeZone: string,
+  messages: FormRendererMessages,
+): string | undefined {
+  if (draftStatus.state === 'saving') {
+    return messages.draftSaving ?? DEFAULT_FORM_RENDERER_MESSAGES.draftSaving;
+  }
+  if (draftStatus.state === 'failed') {
+    if (draftStatus.reason === 'closed') {
+      return messages.draftClosed ?? DEFAULT_FORM_RENDERER_MESSAGES.draftClosed;
+    }
+    if (draftStatus.reason === 'tooLarge') {
+      return (
+        messages.draftTooLarge ?? DEFAULT_FORM_RENDERER_MESSAGES.draftTooLarge
+      );
+    }
+    return messages.draftFailed ?? DEFAULT_FORM_RENDERER_MESSAGES.draftFailed;
+  }
+  if (draftStatus.savedAt === undefined) return undefined;
+  const date =
+    draftStatus.savedAt instanceof Date
+      ? draftStatus.savedAt
+      : new Date(draftStatus.savedAt);
+  if (Number.isNaN(date.getTime())) {
+    return (
+      messages.draftSaved ?? DEFAULT_FORM_RENDERER_MESSAGES.draftSaved!
+    )(String(draftStatus.savedAt));
+  }
+  const locales = draftFormattingLocales(language);
+  const now = new Date();
+  if (calendarDayInTimeZone(date, timeZone) === calendarDayInTimeZone(now, timeZone)) {
+    const time = new Intl.DateTimeFormat(locales, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone,
+    }).format(date);
+    return (
+      messages.draftSavedToday ?? DEFAULT_FORM_RENDERER_MESSAGES.draftSavedToday!
+    )(time);
+  }
+  const dateTime = new Intl.DateTimeFormat(locales, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone,
+  }).format(date);
+  return (messages.draftSaved ?? DEFAULT_FORM_RENDERER_MESSAGES.draftSaved!)(
+    dateTime,
+  );
 }
 
 function formatReceiptInstant(
