@@ -48,6 +48,14 @@ export interface FormFileFieldMessages extends AttachmentLabels {
   /** The same for a text file, which is refused for its encoding or for markup. */
   textNotAccepted: string;
   fileEmpty: string;
+  /** Beside `rules` of a photo question when the answer names nobody. */
+  photoDetails: string;
+  /** The same for a question that takes other files. */
+  documentAuthor: string;
+  /** For a photo that Core refused because its details cannot be removed. */
+  photoDetailsNotRemovable: string;
+  /** For a file that Core refused because the form has taken its files for the day. */
+  fileDailyLimit: string;
 }
 
 function kindNames(
@@ -129,6 +137,12 @@ export const DEFAULT_FORM_FILE_FIELD_MESSAGES: FormFileFieldMessages = {
   textNotAccepted:
     'We could not accept this file. Save it as plain text or CSV in UTF-8 and try again.',
   fileEmpty: 'The file is empty.',
+  photoDetails: 'We remove the place and camera details.',
+  documentAuthor:
+    "A document can hold its author's name and details about its photos.",
+  photoDetailsNotRemovable:
+    'We cannot remove the place and camera details from this photo. Take the photo again, or send it as PNG.',
+  fileDailyLimit: 'This form cannot take more files today. Try again tomorrow.',
 };
 
 export const SWEDISH_FORM_FILE_FIELD_MESSAGES: FormFileFieldMessages = {
@@ -178,7 +192,32 @@ export const SWEDISH_FORM_FILE_FIELD_MESSAGES: FormFileFieldMessages = {
   textNotAccepted:
     'Vi kunde inte ta emot filen. Spara den som vanlig text eller CSV i UTF-8 och försök igen.',
   fileEmpty: 'Filen är tom.',
+  photoDetails: 'Vi tar bort uppgifter om plats och kamera.',
+  documentAuthor:
+    'Ett dokument kan innehålla författarens namn och uppgifter om sina bilder.',
+  photoDetailsNotRemovable:
+    'Vi kan inte ta bort uppgifterna om plats och kamera från den här bilden. Ta bilden igen eller skicka den som PNG.',
+  fileDailyLimit:
+    'Formuläret kan inte ta emot fler filer idag. Försök igen i morgon.',
 };
+
+/** The rule text of a file question, with what a file can tell when the answer names nobody. */
+export function formFileHint(
+  item: FileRules,
+  messages: FormFileFieldMessages,
+  anonymous = false,
+): string {
+  const accepted = effectiveFileAccept(item);
+  return [
+    messages.rules(item),
+    anonymous && accepted.includes('image') && messages.photoDetails,
+    anonymous &&
+      accepted.some((kind) => kind !== 'image') &&
+      messages.documentAuthor,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 export interface FormFileFieldProps {
   id: string;
@@ -197,7 +236,12 @@ export interface FormFileFieldProps {
   disabled?: boolean;
   /** Text for a refused file, in the author's words when the question has them. */
   refusalNode: (
-    refusal: Exclude<FormFileRefusal, { code: 'file_empty' }>,
+    refusal: Exclude<
+      FormFileRefusal,
+      {
+        code: 'file_empty' | 'file_details_not_removable' | 'file_daily_limit';
+      }
+    >,
     typeNotAllowed: string,
   ) => ReactNode;
   missingText: string;
@@ -257,6 +301,12 @@ export function FormFileField({
   function refusalText(upload: FormFileUpload): ReactNode {
     if (!upload.refusal) return undefined;
     if (upload.refusal.code === 'file_empty') return messages.fileEmpty;
+    if (upload.refusal.code === 'file_details_not_removable') {
+      return messages.photoDetailsNotRemovable;
+    }
+    if (upload.refusal.code === 'file_daily_limit') {
+      return messages.fileDailyLimit;
+    }
     const mediaType = formFileMediaType(item, upload.file.name);
     if (mediaType === undefined) {
       return refusalNode(

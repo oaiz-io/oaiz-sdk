@@ -869,6 +869,19 @@
       "docs": "Pass the list's keys; give an item ARRIVAL_CLASS when arrived(key) is true."
     },
     {
+      "name": "use-copy",
+      "type": "registry:hook",
+      "title": "Copy",
+      "description": "useCopy, which writes text to the clipboard and says for two seconds that it is copied",
+      "files": [
+        {
+          "path": "src/hooks/use-copy.ts",
+          "type": "registry:hook"
+        }
+      ],
+      "docs": "copy resolves with false when the browser refuses, so the app can select the text instead."
+    },
+    {
       "name": "use-theme",
       "type": "registry:hook",
       "title": "Theme",
@@ -952,7 +965,7 @@
       "name": "form-files",
       "type": "registry:hook",
       "title": "Form files hook",
-      "description": "useFormFiles, which checks and uploads the files of a FormRenderer answer, three at a time, with progress, cancel, retry and removal, and adds each finished file to the newest values.",
+      "description": "useFormFiles, which checks and uploads the files of a FormRenderer answer, three at a time, with progress, cancel, retry and removal, and adds each finished file to the newest values, and useIgnoreStrayFileDrops, which keeps a file dropped beside a field from replacing the page.",
       "registryDependencies": ["form-logic", "oaiz-files"],
       "files": [
         {
@@ -960,7 +973,24 @@
           "type": "registry:hook"
         }
       ],
-      "docs": "Call useFormFiles beside the answer's values, above FormRenderer, and pass its result as files. upload sends one file and resolves with the stored { fileId, name, size, mediaType }; reject with FormFileUploadError to name the reason. onChange gets an updater for the newest values. pending is true while an upload waits, runs or has stopped; a refused file does not count. Without upload, files are checked and listed but never sent."
+      "docs": "Call useFormFiles beside the answer's values, above FormRenderer, and pass its result as files. upload sends one file and resolves with the stored { fileId, name, size, mediaType }; reject with FormFileUploadError to name the reason. onChange gets an updater for the newest values. pending is true while an upload waits, runs or has stopped; a refused file does not count. Set anonymous when the answer names nobody, so file questions say what a file can tell. Without upload, files are checked and listed but never sent."
+    },
+    {
+      "name": "form-merge-values",
+      "type": "registry:lib",
+      "title": "Form merge values",
+      "description": "mergeInitialValues, applyInitValues, recordEdit, compatibleEdits, storedEditsForDefinition, withUploadRows and answerFileIds, which carry a respondent's answers into another version of a form",
+      "registryDependencies": [
+        "form-logic",
+        "form-files"
+      ],
+      "files": [
+        {
+          "path": "src/lib/form-merge-values.ts",
+          "type": "registry:lib"
+        }
+      ],
+      "docs": "Record each edit with recordEdit. When the form has a new version, pass the edits through compatibleEdits and the values through mergeInitialValues: answers to questions that still exist are kept and the others take their defaults."
     },
     {
       "name": "oaiz-bucket-upload",
@@ -1632,6 +1662,7 @@
       "registryDependencies": [
         "utils",
         "oaiz-chat",
+        "use-copy",
         "avatar",
         "button",
         "heading",
@@ -2069,6 +2100,39 @@
         }
       ],
       "docs": "Pass a FormDefinition, controlled values, onChange, and optional language, onLanguageChange, submitting, serverErrors, onValidationFailed and files (from useFormFiles) to FormRenderer (which renders FormLanguagePicker when onLanguageChange is set on a multi-language form); formRendererCatalogFor selects the chrome catalog and language; render FormReceipt with the resolved parts, values and optional reference, submittedAt, version, onPrint and onAnswerAgain after submit. formatFormAnswerValue writes one stored leaf value as the receipt shows it."
+    },
+    {
+      "name": "form-page",
+      "type": "registry:component",
+      "title": "Form page",
+      "description": "FormPageShell, the page around a form that anyone can answer, with the organisation's logo and a fixed footer; its closed, closed for today, not found, too many visits, load failure and used personal link states; FormPageNotice, a message above a kept form; and FormResumeLinkDialog, which shows a personal link once. In English and Swedish",
+      "dependencies": [
+        "lucide-react@^1.51.0"
+      ],
+      "registryDependencies": [
+        "form-logic",
+        "form-renderer",
+        "format",
+        "use-copy",
+        "utils",
+        "empty-state",
+        "error-state",
+        "logo",
+        "alert",
+        "button",
+        "dialog",
+        "form-field",
+        "heading",
+        "input",
+        "text"
+      ],
+      "files": [
+        {
+          "path": "src/components/form-page.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "docs": "Put FormRenderer, FormReceipt or a closed state inside FormPageShell, and FormPageNotice in its notice. The footer with the organisation's name always shows. With embedded, the shell has no logo; leave out onLanguageChange on FormRenderer too."
     },
     {
       "name": "logo",

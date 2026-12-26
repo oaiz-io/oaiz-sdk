@@ -1153,6 +1153,8 @@ export interface FormFileCounts {
 /** Why a picked file is not uploaded. */
 export type FormFileRefusal =
   | { code: 'file_empty' }
+  | { code: 'file_details_not_removable' }
+  | { code: 'file_daily_limit' }
   | { code: 'file_type_not_allowed' }
   | { code: 'file_too_large' | 'file_too_many'; limit: number };
 

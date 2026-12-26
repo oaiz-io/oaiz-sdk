@@ -46,6 +46,7 @@ import {
 import {
   DEFAULT_FORM_FILE_FIELD_MESSAGES,
   FormFileField,
+  formFileHint,
   type FormFileFieldMessages,
 } from './form-file-field';
 import {
@@ -1770,7 +1771,11 @@ export function FormFieldItem({
               <>
                 {helpNode}
                 {helpNode && ' '}
-                {wrapChromeText(fileMessages.rules(item), chromeLang, language)}
+                {wrapChromeText(
+                  formFileHint(item, fileMessages, files?.anonymous),
+                  chromeLang,
+                  language,
+                )}
               </>
             )
           }

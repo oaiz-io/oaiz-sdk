@@ -29,6 +29,8 @@ export type FormFileUploader = (request: {
 export type FormFileUploadErrorCode =
   | 'file_too_large'
   | 'file_type_not_allowed'
+  | 'file_details_not_removable'
+  | 'file_daily_limit'
   | 'file_upload_failed';
 
 /** Why an upload ended without a file. Any other error counts as `file_upload_failed`. */
@@ -84,6 +86,8 @@ export interface FormFiles {
   isPending: (itemKey: string, rowIndex?: number) => boolean;
   download?: (file: FormFileValue) => Promise<void>;
   isStored?: (file: FormFileValue) => boolean;
+  /** Whether the answer names nobody, so each file question says what a file can tell. */
+  anonymous?: boolean;
   /** Stops and forgets every upload. */
   reset: () => void;
   /** Keeps the uploads whose question is still a file question in `definition`. */
@@ -99,6 +103,8 @@ export interface UseFormFilesOptions {
    * answer is edited. Without it, only a read-only answer offers downloads.
    */
   isStored?: (file: FormFileValue) => boolean;
+  /** Set it when the answer names nobody. Each file question then says what a file can tell. */
+  anonymous?: boolean;
   /**
    * Adds a finished file to the newest values. `editedKey` is the key of the
    * changed answer: the field, or its repeat group.
@@ -150,7 +156,7 @@ function appendFile(
  * that takes its upload out of the list.
  */
 export function useFormFiles(options: UseFormFilesOptions): FormFiles {
-  const { download, isStored } = options;
+  const { anonymous, download, isStored } = options;
   const [uploads, setUploads] = useState<readonly FormFileUpload[]>([]);
   const entries = useRef<UploadEntry[]>([]);
   const nextId = useRef(0);
@@ -407,6 +413,7 @@ export function useFormFiles(options: UseFormFilesOptions): FormFiles {
       isPending,
       ...(download ? { download } : {}),
       ...(isStored ? { isStored } : {}),
+      ...(anonymous ? { anonymous } : {}),
       reset,
       retain,
     }),
@@ -419,8 +426,31 @@ export function useFormFiles(options: UseFormFilesOptions): FormFiles {
       isPending,
       download,
       isStored,
+      anonymous,
       reset,
       retain,
     ],
   );
+}
+
+/**
+ * Stops the browser from opening a file that is dropped beside a drop zone,
+ * because it can open the file in place of the form and its answers.
+ */
+export function useIgnoreStrayFileDrops(): void {
+  useEffect(() => {
+    const ignore = (event: DragEvent) => {
+      // A drop zone has taken the event, or text is dragged into a field.
+      if (event.defaultPrevented || !event.dataTransfer) return;
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'none';
+    };
+    document.addEventListener('dragover', ignore);
+    document.addEventListener('drop', ignore);
+    return () => {
+      document.removeEventListener('dragover', ignore);
+      document.removeEventListener('drop', ignore);
+    };
+  }, []);
 }

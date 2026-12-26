@@ -31,8 +31,9 @@ import type {
   OaizChatVoiceControls,
   PendingToolCall,
 } from '../hooks/oaiz-chat';
+import { useCopy } from '../hooks/use-copy';
 import { cn } from '../lib/utils';
-import { ChatMarkdown, useCopy } from './chat-markdown';
+import { ChatMarkdown } from './chat-markdown';
 import { Avatar, AvatarFallback } from './ui/avatar';
 import { Button } from './ui/button';
 import { Heading } from './ui/heading';

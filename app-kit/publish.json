@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/app-kit",
-  "version": "0.1.4967",
+  "version": "0.1.4971",
   "description": "Source components, hooks and theme for apps built on OAIZ, to copy and change",
   "keywords": [
     "oaiz",
@@ -58,6 +58,7 @@
     "src/components/form-fields.tsx",
     "src/components/form-file-field.tsx",
     "src/components/form-image-mark-field.tsx",
+    "src/components/form-page.tsx",
     "src/components/form-renderer.tsx",
     "src/components/grouped-picker.tsx",
     "src/components/line-items.tsx",
@@ -138,6 +139,7 @@
     "src/hooks/oaiz-session.tsx",
     "src/hooks/use-arrivals.ts",
     "src/hooks/use-breakpoint.ts",
+    "src/hooks/use-copy.ts",
     "src/hooks/use-media-query.ts",
     "src/hooks/use-theme.ts",
     "src/hooks/use-url-state.ts",
@@ -145,6 +147,7 @@
     "src/lib/csp-nonce.ts",
     "src/lib/form-expression.ts",
     "src/lib/form-logic.ts",
+    "src/lib/form-merge-values.ts",
     "src/lib/format.ts",
     "src/lib/speech-level.ts",
     "src/lib/ui-labels-context.ts",

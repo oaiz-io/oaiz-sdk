@@ -6,32 +6,17 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 
+import { useCopy } from '../hooks/use-copy';
 import { cn } from '../lib/utils';
 import { Heading } from './ui/heading';
 import { Text } from './ui/text';
 import { ScrollFade } from './ui/scroll-fade';
 import { Separator } from './ui/separator';
 
+export { useCopy };
+
 const LINK_CLASS = 'text-primary hover:underline';
 const PROMOTE_STABLE_TEXT_MS = 125;
-
-/** Sets `copied` for two seconds after the text is on the clipboard; a refused write sets nothing. */
-export function useCopy(): { copied: boolean; copy: (text: string) => Promise<void> } {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  return {
-    copied,
-    copy: (text) =>
-      navigator.clipboard.writeText(text).then(
-        () => setCopied(true),
-        () => undefined,
-      ),
-  };
-}
 
 function CodeBlock({ language, source }: { language: string; source: string }) {
   const { copied, copy } = useCopy();
