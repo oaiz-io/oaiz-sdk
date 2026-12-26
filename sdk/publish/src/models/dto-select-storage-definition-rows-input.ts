@@ -7,6 +7,7 @@ export interface DtoSelectStorageDefinitionRowsInput {
   limit?: number | null;
   offset?: number | null;
   order?: models.DtoStorageRowOrder[] | null;
+  search?: string | null;
   select?: string | null;
   single?: boolean | null;
 }

@@ -5,6 +5,7 @@ import type { TestDatabase, TestSession } from "../database";
 import {
   catalogDepth,
   decodeTableCatalog,
+  type CatalogTable,
   tableCatalogArguments,
   tableCatalogQuery,
 } from "./catalog";
@@ -20,7 +21,7 @@ import {
 } from "./errors";
 import type { RowsRequest } from "./request";
 import { resolveTableRead, resolveTableWrite } from "./resolve";
-import type { TableReadResult, TableStatement } from "./table";
+import type { TableRead, TableReadResult, TableStatement } from "./table";
 
 /** The organisation every test database belongs to, as `oaiz db test-schema` renders it. */
 const testOrganisation = "7e570000-0000-4000-8000-00000000000a";
@@ -45,13 +46,59 @@ const singularGuardSQL = `SELECT 1 / CASE
  WHEN pg_catalog.current_setting('oaiz.table_singular_guard', true) = 'ok' THEN 1
  ELSE 0 END`;
 
-/** Runs one rows request as caller, in one transaction that commits only when every step succeeded. */
+/** Runs one rows request as caller. */
 export function runRowsRequest(
   database: TestDatabase,
   caller: RowsCaller,
   request: RowsRequest,
 ): Promise<TableReadResult> {
-  const readOnly = request.read !== undefined;
+  return inTransaction(database, caller, request.read !== undefined, async (session) => {
+    const scope = request.read ? request.read : request.write;
+    const catalog = await readCatalog(session, scope.table, catalogDepth(scope.select));
+    const statement = request.read
+      ? compileRead(resolveTableRead(request.read, catalog))
+      : compileWrite(resolveTableWrite(request.write, catalog));
+    const result = request.read
+      ? await readDocument(session, statement, request.read.singular)
+      : await writeDocument(session, statement, request.write.singular);
+    if (statement.filePaths !== undefined && statement.filePaths.length > 0) {
+      result.filePaths = statement.filePaths;
+    }
+    return result;
+  });
+}
+
+/** Reads one view as caller, with the read that build makes of the view's columns. */
+export function runViewRead(
+  database: TestDatabase,
+  caller: RowsCaller,
+  view: string,
+  build: (view: CatalogTable) => TableRead,
+): Promise<TableReadResult> {
+  return inTransaction(database, caller, true, async (session) => {
+    const catalog = await readCatalog(session, view, 0);
+    const read = build(catalog.table(view)!);
+    return readDocument(session, compileRead(resolveTableRead(read, catalog)), read.singular);
+  });
+}
+
+async function readCatalog(session: TestSession, table: string, depth: number) {
+  const [[document]] = await step(
+    session,
+    tableCatalogQuery,
+    tableCatalogArguments(table, depth),
+    "query failed",
+  );
+  return decodeTableCatalog(document as string);
+}
+
+/** Runs run as caller, in one transaction that commits only when every step succeeded. */
+function inTransaction(
+  database: TestDatabase,
+  caller: RowsCaller,
+  readOnly: boolean,
+  run: (session: TestSession) => Promise<TableReadResult>,
+): Promise<TableReadResult> {
   return database.exclusive(async (session) => {
     await step(
       session,
@@ -61,23 +108,7 @@ export function runRowsRequest(
     );
     try {
       await prelude(session, caller);
-      const scope = request.read ? request.read : request.write;
-      const [[document]] = await step(
-        session,
-        tableCatalogQuery,
-        tableCatalogArguments(scope.table, catalogDepth(scope.select)),
-        "query failed",
-      );
-      const catalog = decodeTableCatalog(document as string);
-      const statement = request.read
-        ? compileRead(resolveTableRead(request.read, catalog))
-        : compileWrite(resolveTableWrite(request.write, catalog));
-      const result = request.read
-        ? await readDocument(session, statement, request.read.singular)
-        : await writeDocument(session, statement, request.write.singular);
-      if (statement.filePaths !== undefined && statement.filePaths.length > 0) {
-        result.filePaths = statement.filePaths;
-      }
+      const result = await run(session);
       await step(
         session,
         "COMMIT",

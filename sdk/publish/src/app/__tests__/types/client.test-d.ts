@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from "vitest";
 
 import {
   createClient,
+  type DtoStorageLinkProblem,
   type OaizAppBucketClientOptions,
   type OaizAppClient,
   type OaizAppClientOptions,
@@ -12,6 +13,7 @@ import {
   type OaizDatabaseFiles,
   type OaizEventFiles,
   type OaizRecord,
+  type OaizResponse,
   type OaizSession,
 } from "../../index";
 import type { Database } from "../fixtures/database";
@@ -162,5 +164,36 @@ describe("createClient", () => {
     });
     // @ts-expect-error conversation-only clients do not expose record
     conversationOnly.record("def-1");
+  });
+
+  it("answers the links that could not be read on a success alone", async () => {
+    const record = createClient({ app: "app-1" }).record("def-1");
+    const list = await record.select("title, customer:customer_id(name)").eq("customer_id", 42);
+    const one = await record.select("title, customer:customer_id(name)").single();
+    const batch = await record.getMany(["1"], "title, customer:customer_id(name)");
+    for (const response of [list, one, batch]) {
+      const { error, linkProblems } = response;
+      expectTypeOf(linkProblems).toEqualTypeOf<Record<string, DtoStorageLinkProblem> | undefined>();
+      if (error !== null) expectTypeOf(response.linkProblems).toEqualTypeOf<undefined>();
+    }
+    expectTypeOf<DtoStorageLinkProblem>().toEqualTypeOf<"unavailable" | "failed" | "duplicate">();
+  });
+
+  it("keeps a response written without linkProblems valid", () => {
+    const success: OaizResponse<string[]> = { data: ["a"], error: null, count: null, status: 200 };
+    const refusal: OaizResponse<string[]> = {
+      data: null,
+      error: { message: "refused", code: "", hints: [] },
+      count: null,
+      status: 400,
+    };
+    const read = (response: OaizResponse<string[]>): string[] => {
+      const { data, error, count, status } = response;
+      expectTypeOf(count).toEqualTypeOf<number | null>();
+      expectTypeOf(status).toEqualTypeOf<number>();
+      if (error !== null) throw new Error(error.message);
+      return response.data ?? data ?? [];
+    };
+    void [success, refusal].map(read);
   });
 });

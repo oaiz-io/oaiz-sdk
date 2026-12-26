@@ -84,8 +84,7 @@ interface RowOrderInput {
   nullsFirst?: boolean;
 }
 
-interface SelectInput {
-  table: string;
+interface SelectOptions {
   select: string;
   filters?: RowFilterInput[];
   order?: RowOrderInput[];
@@ -93,6 +92,15 @@ interface SelectInput {
   offset: bigint;
   count: string;
   single: boolean;
+}
+
+interface SelectInput extends SelectOptions {
+  table: string;
+}
+
+interface DefinitionSelectInput extends SelectOptions {
+  search: string;
+  keys?: string[];
 }
 
 /** A row of an insert; null where the body gave null in place of an object. */
@@ -293,33 +301,73 @@ const countField = field(decodeString("dto.StorageRowCount"));
 /** The type the OAIZ server's answer names for a body that is not a JSON object. */
 const bodyType = "dto.wire";
 
+const selectFields: Record<string, FieldSpec> = {
+  select: field(decodeString()),
+  filters: field(decodeFilters, true),
+  order: field(decodeSlice("[]dto.StorageRowOrder", decodeOrder, { column: "" }), true),
+  limit: field(decodeInt, true),
+  offset: field(decodeInt),
+  count: countField,
+  single: field(decodeBool),
+};
+
+const emptySelect = (): SelectOptions => ({
+  select: "",
+  offset: BigInt(0),
+  count: "",
+  single: false,
+});
+
 function decodeSelect(value: JsonValue): SelectInput {
-  const input: SelectInput = {
-    table: "",
-    select: "",
-    offset: BigInt(0),
-    count: "",
-    single: false,
-  };
+  const input: SelectInput = { table: "", ...emptySelect() };
   decodeStruct(
     value,
     "",
     bodyType,
-    {
-      table: field(decodeString()),
-      select: field(decodeString()),
-      filters: field(decodeFilters, true),
-      order: field(decodeSlice("[]dto.StorageRowOrder", decodeOrder, { column: "" }), true),
-      limit: field(decodeInt, true),
-      offset: field(decodeInt),
-      count: countField,
-      single: field(decodeBool),
-    },
+    { table: field(decodeString()), ...selectFields },
     input as unknown as Record<string, unknown>,
   );
   input.filters = filterList(input.filters);
   requireFields("selectstoragedatabaserowsinput", [["table", input.table !== ""]]);
   return input;
+}
+
+/** One read of a definition's records: by key, or by filters and search text. */
+export type DefinitionSelect =
+  | { keys: string[]; select: TableSelectItem[]; read?: never }
+  | { read: TableRead; search: string; keys?: never };
+
+/** Reads the select body of a definition, which names no table, and refuses every option beside keys. */
+export function decodeDefinitionSelect(body: string): DefinitionSelect {
+  const input: DefinitionSelectInput = { ...emptySelect(), search: "" };
+  decodeStruct(
+    readBody(body),
+    "",
+    bodyType,
+    {
+      ...selectFields,
+      search: field(decodeString()),
+      keys: field(decodeSlice("[]string", decodeString(), ""), true),
+    },
+    input as unknown as Record<string, unknown>,
+  );
+  input.filters = filterList(input.filters);
+  if (input.keys === undefined)
+    return { read: selectRowsRead({ table: "", ...input }), search: input.search };
+  const beside = (
+    [
+      ["filters", input.filters !== undefined],
+      ["search", input.search !== ""],
+      ["order", input.order !== undefined],
+      ["limit", input.limit !== undefined],
+      ["offset", input.offset !== BigInt(0)],
+      ["count", input.count !== ""],
+      ["single", input.single],
+    ] as const
+  ).find(([, given]) => given);
+  if (beside !== undefined)
+    throw invalidRowsRequest(`keys takes only select; remove ${beside[0]}`);
+  return { keys: input.keys, select: parseRowSelect(input.select) };
 }
 
 const writeFields: Record<string, FieldSpec> = {
@@ -465,7 +513,7 @@ const rowOperators: readonly TableOperator[] = [
 
 const rowIsValues: readonly TableIsValue[] = ["null", "true", "false"];
 
-function invalidRowsRequest(message: string): RowsRefusal {
+export function invalidRowsRequest(message: string): RowsRefusal {
   return incorrectInput(message, slugTableRequestInvalid);
 }
 

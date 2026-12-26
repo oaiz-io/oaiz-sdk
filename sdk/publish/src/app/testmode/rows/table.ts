@@ -51,6 +51,29 @@ export interface TableRead {
   offset: bigint;
   count: TableCount;
   singular: boolean;
+  /** Reads only the rows that one of these keys equals. */
+  keys?: TableKeyMatch;
+}
+
+/** The cast that reads every requested key, or "" to compare the key column as text. */
+export type TableKeyCast =
+  | ""
+  | "numeric"
+  | "boolean"
+  | "uuid"
+  | "date"
+  | "timestamp"
+  | "timestamptz";
+
+/**
+ * A read of the rows whose column equals one of values. Each row has under positionsAs the
+ * positions, from 1, of the values it equals.
+ */
+export interface TableKeyMatch {
+  column: string;
+  values: string[];
+  cast: TableKeyCast;
+  positionsAs: string;
 }
 
 export type TableWriteKind = "insert" | "update" | "delete";
@@ -127,6 +150,8 @@ export interface TableCondition {
   value: string;
   values: string[];
   is: TableIsValue | "";
+  /** Compares the text form of the column. */
+  asText?: boolean;
 }
 
 export interface TableOrder {

@@ -1,0 +1,214 @@
+[
+  {
+    "file": "day",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e3",
+      "name": "Day",
+      "key": "day",
+      "title": "label",
+      "fields": [
+        {"name": "day", "type": "date", "description": ""}, {"name": "label", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"day": "2026-10-01", "label": "First of October"}
+    ]
+  },
+  {
+    "file": "visit",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e4",
+      "name": "Visit",
+      "key": "at",
+      "title": "label",
+      "fields": [
+        {"name": "at", "type": "timestamp with time zone", "description": ""}, {"name": "label", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"at": "2026-10-01T09:00:00+00:00", "label": "Morning"}
+    ]
+  },
+  {
+    "file": "slot",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e5",
+      "name": "Slot",
+      "key": "at",
+      "title": "label",
+      "fields": [
+        {"name": "at", "type": "timestamp(3) without time zone", "description": ""}, {"name": "label", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"at": "2026-10-01T09:00:00", "label": "Morning"}
+    ]
+  },
+  {
+    "file": "rate",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e6",
+      "name": "Rate",
+      "key": "rate",
+      "title": "label",
+      "fields": [
+        {"name": "rate", "type": "numeric(6,2)", "description": ""}, {"name": "label", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"rate": 1.5, "label": "Low"},
+      {"rate": 10, "label": "High"}
+    ]
+  },
+  {
+    "file": "size",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000ea",
+      "name": "Size",
+      "key": "size",
+      "title": "label",
+      "fields": [
+        {"name": "size", "type": "smallint", "description": ""}, {"name": "label", "type": "text", "description": ""},
+        {"name": "oaiz_key", "type": "text", "description": ""}, {"name": "oaiz_link", "type": "text", "description": ""}
+      ],
+      "relationships": [
+        {"name": "Code", "field": "label", "definitionId": "7e570000-0000-4000-8000-0000000000e9"}
+      ]
+    },
+    "records": [
+      {"size": 38, "label": "Small", "oaiz_key": "Small", "oaiz_link": "Small"},
+      {"size": 40, "label": " ", "oaiz_key": " ", "oaiz_link": " "}
+    ]
+  },
+  {
+    "file": "weight",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000eb",
+      "name": "Weight",
+      "key": "weight",
+      "title": "label",
+      "fields": [
+        {"name": "weight", "type": "double precision", "description": ""}, {"name": "label", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"weight": 0.5, "label": "Light"}
+    ]
+  },
+  {
+    "file": "answer",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e7",
+      "name": "Answer",
+      "key": "answer",
+      "title": "label",
+      "fields": [
+        {"name": "answer", "type": "boolean", "description": ""}, {"name": "label", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"answer": true, "label": "Agreed"},
+      {"answer": false, "label": "Refused"}
+    ]
+  },
+  {
+    "file": "wide_64",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e8",
+      "name": "Wide 64",
+      "key": "id",
+      "title": "c1",
+      "fields": [
+        {"name": "id", "type": "uuid", "description": ""}, {"name": "c1", "type": "text", "description": ""}, {"name": "c2", "type": "text", "description": ""},
+        {"name": "c3", "type": "text", "description": ""}, {"name": "c4", "type": "text", "description": ""}, {"name": "c5", "type": "text", "description": ""},
+        {"name": "c6", "type": "text", "description": ""}, {"name": "c7", "type": "text", "description": ""}, {"name": "c8", "type": "text", "description": ""},
+        {"name": "c9", "type": "text", "description": ""}, {"name": "c10", "type": "text", "description": ""},
+        {"name": "c11", "type": "text", "description": ""}, {"name": "c12", "type": "text", "description": ""},
+        {"name": "c13", "type": "text", "description": ""}, {"name": "c14", "type": "text", "description": ""},
+        {"name": "c15", "type": "text", "description": ""}, {"name": "c16", "type": "text", "description": ""},
+        {"name": "c17", "type": "text", "description": ""}, {"name": "c18", "type": "text", "description": ""},
+        {"name": "c19", "type": "text", "description": ""}, {"name": "c20", "type": "text", "description": ""},
+        {"name": "c21", "type": "text", "description": ""}, {"name": "c22", "type": "text", "description": ""},
+        {"name": "c23", "type": "text", "description": ""}, {"name": "c24", "type": "text", "description": ""},
+        {"name": "c25", "type": "text", "description": ""}, {"name": "c26", "type": "text", "description": ""},
+        {"name": "c27", "type": "text", "description": ""}, {"name": "c28", "type": "text", "description": ""},
+        {"name": "c29", "type": "text", "description": ""}, {"name": "c30", "type": "text", "description": ""},
+        {"name": "c31", "type": "text", "description": ""}, {"name": "c32", "type": "text", "description": ""},
+        {"name": "c33", "type": "text", "description": ""}, {"name": "c34", "type": "text", "description": ""},
+        {"name": "c35", "type": "text", "description": ""}, {"name": "c36", "type": "text", "description": ""},
+        {"name": "c37", "type": "text", "description": ""}, {"name": "c38", "type": "text", "description": ""},
+        {"name": "c39", "type": "text", "description": ""}, {"name": "c40", "type": "text", "description": ""},
+        {"name": "c41", "type": "text", "description": ""}, {"name": "c42", "type": "text", "description": ""},
+        {"name": "c43", "type": "text", "description": ""}, {"name": "c44", "type": "text", "description": ""},
+        {"name": "c45", "type": "text", "description": ""}, {"name": "c46", "type": "text", "description": ""},
+        {"name": "c47", "type": "text", "description": ""}, {"name": "c48", "type": "text", "description": ""},
+        {"name": "c49", "type": "text", "description": ""}, {"name": "c50", "type": "text", "description": ""},
+        {"name": "c51", "type": "text", "description": ""}, {"name": "c52", "type": "text", "description": ""},
+        {"name": "c53", "type": "text", "description": ""}, {"name": "c54", "type": "text", "description": ""},
+        {"name": "c55", "type": "text", "description": ""}, {"name": "c56", "type": "text", "description": ""},
+        {"name": "c57", "type": "text", "description": ""}, {"name": "c58", "type": "text", "description": ""},
+        {"name": "c59", "type": "text", "description": ""}, {"name": "c60", "type": "text", "description": ""},
+        {"name": "c61", "type": "text", "description": ""}, {"name": "c62", "type": "text", "description": ""},
+        {"name": "c63", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"id": "7e570000-0000-4000-8000-0000000001a1", "c1": "Laptop", "c63": "last column"},
+      {"id": "7e570000-0000-4000-8000-0000000001a2", "c1": "Phone"}
+    ]
+  },
+  {
+    "file": "wide_65",
+    "definition": {
+      "id": "7e570000-0000-4000-8000-0000000000e9",
+      "name": "Wide 65",
+      "key": "code",
+      "title": "c1",
+      "fields": [
+        {"name": "code", "type": "character varying(20)", "description": ""}, {"name": "c1", "type": "text", "description": ""},
+        {"name": "c2", "type": "text", "description": ""}, {"name": "c3", "type": "text", "description": ""}, {"name": "c4", "type": "text", "description": ""},
+        {"name": "c5", "type": "text", "description": ""}, {"name": "c6", "type": "text", "description": ""}, {"name": "c7", "type": "text", "description": ""},
+        {"name": "c8", "type": "text", "description": ""}, {"name": "c9", "type": "text", "description": ""}, {"name": "c10", "type": "text", "description": ""},
+        {"name": "c11", "type": "text", "description": ""}, {"name": "c12", "type": "text", "description": ""},
+        {"name": "c13", "type": "text", "description": ""}, {"name": "c14", "type": "text", "description": ""},
+        {"name": "c15", "type": "text", "description": ""}, {"name": "c16", "type": "text", "description": ""},
+        {"name": "c17", "type": "text", "description": ""}, {"name": "c18", "type": "text", "description": ""},
+        {"name": "c19", "type": "text", "description": ""}, {"name": "c20", "type": "text", "description": ""},
+        {"name": "c21", "type": "text", "description": ""}, {"name": "c22", "type": "text", "description": ""},
+        {"name": "c23", "type": "text", "description": ""}, {"name": "c24", "type": "text", "description": ""},
+        {"name": "c25", "type": "text", "description": ""}, {"name": "c26", "type": "text", "description": ""},
+        {"name": "c27", "type": "text", "description": ""}, {"name": "c28", "type": "text", "description": ""},
+        {"name": "c29", "type": "text", "description": ""}, {"name": "c30", "type": "text", "description": ""},
+        {"name": "c31", "type": "text", "description": ""}, {"name": "c32", "type": "text", "description": ""},
+        {"name": "c33", "type": "text", "description": ""}, {"name": "c34", "type": "text", "description": ""},
+        {"name": "c35", "type": "text", "description": ""}, {"name": "c36", "type": "text", "description": ""},
+        {"name": "c37", "type": "text", "description": ""}, {"name": "c38", "type": "text", "description": ""},
+        {"name": "c39", "type": "text", "description": ""}, {"name": "c40", "type": "text", "description": ""},
+        {"name": "c41", "type": "text", "description": ""}, {"name": "c42", "type": "text", "description": ""},
+        {"name": "c43", "type": "text", "description": ""}, {"name": "c44", "type": "text", "description": ""},
+        {"name": "c45", "type": "text", "description": ""}, {"name": "c46", "type": "text", "description": ""},
+        {"name": "c47", "type": "text", "description": ""}, {"name": "c48", "type": "text", "description": ""},
+        {"name": "c49", "type": "text", "description": ""}, {"name": "c50", "type": "text", "description": ""},
+        {"name": "c51", "type": "text", "description": ""}, {"name": "c52", "type": "text", "description": ""},
+        {"name": "c53", "type": "text", "description": ""}, {"name": "c54", "type": "text", "description": ""},
+        {"name": "c55", "type": "text", "description": ""}, {"name": "c56", "type": "text", "description": ""},
+        {"name": "c57", "type": "text", "description": ""}, {"name": "c58", "type": "text", "description": ""},
+        {"name": "c59", "type": "text", "description": ""}, {"name": "c60", "type": "text", "description": ""},
+        {"name": "c61", "type": "text", "description": ""}, {"name": "c62", "type": "text", "description": ""},
+        {"name": "c63", "type": "text", "description": ""}, {"name": "c64", "type": "text", "description": ""}
+      ],
+      "relationships": []
+    },
+    "records": [
+      {"code": "A1", "c1": "Laptop"},
+      {"code": "A2", "c1": "Phone"}
+    ]
+  }
+]

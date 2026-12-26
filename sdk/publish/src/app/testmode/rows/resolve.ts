@@ -36,6 +36,7 @@ import {
   type TableEmbed,
   type TableEmbedFilter,
   type TableFilter,
+  type TableKeyMatch,
   type TableOrder,
   type TableRead,
   type TableSelectItem,
@@ -54,6 +55,7 @@ export interface ResolvedTableRead {
   offset: bigint;
   count: TableCount;
   singular: boolean;
+  keys?: TableKeyMatch;
 }
 
 /** One table of a read. Columns come first in the output and embeds after them. */
@@ -98,13 +100,16 @@ export interface ResolvedTableEmbed {
 /**
  * Resolves every name of read against catalog and appends the primary-key tie-break, or an
  * aggregated read's groups. An aggregate reads at the top level only, and never beside * or an
- * embed.
+ * embed. A read by keys may ask for one row more than maxTableNodeRows: with a row for each of
+ * maxTableInValues keys, only that extra row proves that a key has two.
  */
 export function resolveTableRead(read: TableRead, catalog: TableCatalog): ResolvedTableRead {
   if (read.limit !== undefined && read.limit < 0)
     throw tableRequestError("invalid", "the limit must not be negative");
   if (read.offset < BigInt(0))
     throw tableRequestError("invalid", "the offset must not be negative");
+  if (read.keys !== undefined && read.select.some((item) => item.aggregate !== undefined))
+    throw tableRequestError("unsupported", "an aggregate cannot be read by keys");
   if (read.select.some((item) => item.aggregate !== undefined)) {
     if (read.select.some((item) => item.star === true || item.embed !== undefined)) {
       throw tableRequestError("unsupported", "an aggregate cannot be read beside * or an embed");
@@ -122,10 +127,18 @@ export function resolveTableRead(read: TableRead, catalog: TableCatalog): Resolv
   const order = isAggregated(root)
     ? resolveAggregatedOrder(table, read.order, groupColumns(root))
     : resolveTableOrder(table, read.order);
-  const limit =
-    read.limit === undefined ? maxTableNodeRows : Math.min(read.limit, maxTableNodeRows);
+  const maxRows = read.keys === undefined ? maxTableNodeRows : maxTableNodeRows + 1;
+  const limit = read.limit === undefined ? maxTableNodeRows : Math.min(read.limit, maxRows);
   requireBoundedFanOut(root, limit);
-  return { root, order, limit, offset: read.offset, count: read.count, singular: read.singular };
+  return {
+    root,
+    order,
+    limit,
+    offset: read.offset,
+    count: read.count,
+    singular: read.singular,
+    keys: read.keys,
+  };
 }
 
 /**

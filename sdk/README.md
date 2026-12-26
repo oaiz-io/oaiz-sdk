@@ -136,6 +136,46 @@ export async function doneCount() {
 }
 ```
 
+### Read records of a definition
+
+A definition is a named kind of record in your organisation, such as Ticket or Customer, that one
+team keeps in its own database. `oaiz definitions list` prints their IDs. `oaiz.record(id)` reads
+its records with `select` and the filters of a query, or with `getMany` for up to 100 keys. The app
+reads only definitions shared with it, and only the records that the row rules show to the signed-in
+member. A field that links to another definition gives you that record too, also when it is in
+another database: name the field, then its columns.
+
+```ts
+// src/tickets.ts
+import { oaiz } from "./oaiz";
+
+const tickets = oaiz.record("<ticket definition id>");
+
+export async function showTickets(ids: string[]) {
+  // One entry for each id, in the same order, and null for a ticket the member cannot see.
+  const { data, error, linkProblems } = await tickets.getMany(ids, "title, customer:customer_id(name)");
+  if (error) throw new Error(error.message);
+  // Without this check, a customer that could not be read looks like no customer.
+  const problem = linkProblems?.customer;
+  const noCustomer =
+    problem === undefined ? "None" : problem === "failed" ? "Could not be read, try again" : "Unavailable";
+  return data
+    .filter((ticket) => ticket !== null)
+    .map((ticket) => ({ title: ticket.title, customer: ticket.customer?.name ?? noCustomer }));
+}
+
+export async function ticketsOfCustomer(customerId: string) {
+  const { data, error } = await tickets.select("id, title").eq("customer_id", customerId).order("id");
+  if (error) throw new Error(error.message);
+  return data;
+}
+```
+
+`linkProblems` is there only when a link could not be read, and its value is then null in every
+record. `unavailable` means that the app has no access to the linked definition, or that it is gone;
+`failed` may work later; `duplicate` means that two of its records have the same key. A link gives
+no access, so share the linked definition with the app too.
+
 ### Files on rows
 
 Declare a file column as `photo oaiz_file` in a migration; for a list of files, use a child table
@@ -475,9 +515,10 @@ export async function ask(question: string, onText: (text: string) => void) {
 ## Test mode: `@oaiz/sdk/test`
 
 Test mode runs your app against local copies of your databases, with no network. You need an OAIZ
-account once, to write each database's schema file. The `oaizTest` Vite plugin serves sign-in, rows
-and database functions from [PGlite](https://pglite.dev) while the dev server runs as
-`vite --mode oaiz-test`. It runs in Node only.
+account once, to write each database's schema file and each definition's file. The `oaizTest` Vite
+plugin serves sign-in, rows, records of definitions and database functions from
+[PGlite](https://pglite.dev) while the dev server runs as `vite --mode oaiz-test`. It runs in Node
+only.
 
 ```sh
 npm install --save-dev vite @electric-sql/pglite @electric-sql/pglite-pgvector
@@ -499,6 +540,17 @@ In any other mode the same plugin sends `/__oaiz/` to the OAIZ API, as described
   `create table` file does not work, because the file also sets up the roles test mode signs in
   with.
 - `tests/databases/<database id>.seed.sql` (optional), SQL that inserts the starting rows.
+- `tests/definitions/<definition id>.json`, a definition the app reads with `oaiz.record`. Write it
+  with this command, which leaves out the names of databases, views and Owners. `-o` does not:
+
+  ```sh
+  oaiz definitions describe <id> --fields id,name,key,title,fields,relationships --json > tests/definitions/<id>.json
+  ```
+
+- `tests/definitions/<definition id>.seed.json` (optional), a JSON list of its records, each keyed
+  by field name. A linked definition without its own file answers `unavailable`. A field whose type
+  only the home database has, such as its own enum, is text: it sorts as text and takes any filter
+  value.
 - `tests/members.json`, the people who can sign in:
 
   ```json
@@ -539,6 +591,9 @@ supported there and answer `501` with `error.code` `test-mode-unsupported`.
 File bucket `search`, `text` and `reindex` check each request and answer refusals as OAIZ does.
 Test mode runs no text extraction or OCR, so objects stay `pending`, `search` returns no hits, `text` returns
 no units and `reindex` counts the objects it selects as reindexed and none as skipped.
+Record reads answer as OAIZ does, except that test mode applies no row rules to them: every member
+reads every record of a definition's file. It also never answers the link problem `failed`, so handle
+that in your app without a test-mode case.
 When a file in `tests/` does not load, the request answers `500` with `error.code`
 `test-mode-setup` and the reason in `error.message`, and the dev server prints the reason.
 
@@ -561,6 +616,7 @@ Each ID comes from the `oaiz` command-line tool or the OAIZ web app.
 **What the app reaches.** In the browser, the app reaches only what you share with it, and the
 member only what they may use:
 
+- definitions: `oaiz definitions access grant <definition id> --subject-kind app --subject-id <app id> --capability view`;
 - integration actions:
   `oaiz integration access grant <integration id> --subject-kind app --subject-id <app id> --capability edit --tool-scope selected --action-types search_emails,create_draft`;
 - workflows: `oaiz workflow access grant <workflow id> --subject-kind app --subject-id <app id> --capability view`;

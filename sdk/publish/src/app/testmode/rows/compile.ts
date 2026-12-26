@@ -18,6 +18,7 @@ import {
   type TableAggregate,
   type TableCondition,
   type TableFilter,
+  type TableKeyMatch,
   type TableOrder,
   type TableStatement,
 } from "./table";
@@ -31,6 +32,7 @@ export function compileRead(read: ResolvedTableRead): TableStatement {
   requireUnambiguousFileKeys(read.root);
   const builder = new TableStatementBuilder();
   const root = builder.node(read.root, [], true);
+  if (read.keys !== undefined) builder.keyMatch(root, read.keys);
   const where = whereOf(root);
   const page = builder.page(root, read);
   let total = "NULL::bigint";
@@ -324,9 +326,23 @@ class TableStatementBuilder {
     return parts.length > 1 ? `(${body})` : body;
   }
 
+  /**
+   * Binds the requested keys once and uses that parameter twice: as the positions of the row's key
+   * among them, and as the condition that keeps the rows with one of them.
+   */
+  keyMatch(root: CompiledTableNode, keys: TableKeyMatch): void {
+    const text = keys.cast === "" ? "::text" : "";
+    const column = `${root.alias}.${quoteTableIdentifier(keys.column)}${text}`;
+    const values = `${this.param(tableArrayLiteral(keys.values))}::${keys.cast || "text"}[]`;
+    root.items.push(
+      `array_positions(${values}, ${column}) AS ${quoteTableIdentifier(keys.positionsAs)}`,
+    );
+    root.conditions.push(`${column} = ANY(${values})`);
+  }
+
   /** A value is bound as text, so PostgreSQL reads it with the input function of its column's type. */
   private condition(alias: string, condition: TableCondition): string {
-    const column = `${alias}.${quoteTableIdentifier(condition.column)}`;
+    const column = `${alias}.${quoteTableIdentifier(condition.column)}${condition.asText ? "::text" : ""}`;
     let expression: string;
     if (condition.operator === "is") expression = `${column} ${isTests[condition.is]}`;
     else if (condition.operator === "in")
@@ -386,10 +402,10 @@ function tableArrayLiteral(values: string[]): string {
 }
 
 /** Quotes a name as pgx's Identifier.Sanitize does. */
-function quoteTableIdentifier(name: string): string {
+export function quoteTableIdentifier(name: string): string {
   return `"${name.replaceAll("\0", "").replaceAll('"', '""')}"`;
 }
 
-function quoteQualified(schema: string, name: string): string {
+export function quoteQualified(schema: string, name: string): string {
   return `${quoteTableIdentifier(schema)}.${quoteTableIdentifier(name)}`;
 }

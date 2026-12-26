@@ -1,0 +1,11 @@
+{
+  "id": "7e570000-0000-4000-8000-0000000000e1",
+  "name": "Customer",
+  "key": "id",
+  "title": "name",
+  "fields": [
+    {"name": "id", "type": "bigint", "description": ""}, {"name": "name", "type": "text", "description": ""},
+    {"name": "tier", "type": "data.customer_tier", "description": ""}, {"name": "balance", "type": "numeric(12,2)", "description": ""}
+  ],
+  "relationships": []
+}

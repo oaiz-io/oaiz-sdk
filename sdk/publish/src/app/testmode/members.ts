@@ -117,7 +117,7 @@ const bucketShape = '{ "id": "<uuid>", "name": "contracts", "grant": "edit" }';
 const membersShape = `{ "teams": [${teamShape}], "members": [${memberShape}], "grants": ${grantsShape}, "buckets": [${bucketShape}] }`;
 
 /** shape is an example of the object, which the error shows. */
-function object(value: unknown, what: string, shape: string, fields?: string[]): Record<string, unknown> {
+export function object(value: unknown, what: string, shape: string, fields?: string[]): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${what} is not an object such as ${shape}`);
   }
@@ -127,12 +127,12 @@ function object(value: unknown, what: string, shape: string, fields?: string[]):
   return value as Record<string, unknown>;
 }
 
-function array(value: unknown, what: string): unknown[] {
+export function array(value: unknown, what: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`${what} is not an array`);
   return value;
 }
 
-function nonEmpty(value: unknown, what: string): string {
+export function nonEmpty(value: unknown, what: string): string {
   if (typeof value !== "string" || value === "") throw new Error(`${what} is not a text`);
   return value;
 }

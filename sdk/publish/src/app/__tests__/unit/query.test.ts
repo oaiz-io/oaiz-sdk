@@ -654,6 +654,82 @@ describe("record", () => {
     });
   });
 
+  it("sends a link with its alias and without whitespace outside quoted names", async () => {
+    await clientWithoutDatabase()
+      .record(DEFINITION)
+      .select(' title, customer : customer_id ( name, "display name" ) ')
+      .eq("customer_id", 42);
+    expect(sent(0).body).toEqual({
+      select: 'title,customer:customer_id(name,"display name")',
+      filters: [{ column: "customer_id", operator: "eq", value: "42" }],
+    });
+
+    answers.push(json(200, { rows: [], keys: [] }));
+    await clientWithoutDatabase().record(DEFINITION).getMany(["1"], "title, customer:customer_id( name )");
+    expect(sent(1).body).toEqual({ select: "title,customer:customer_id(name)", keys: ["1"] });
+  });
+
+  it.each(["unavailable", "failed", "duplicate"])(
+    "answers a link that is %s beside the rows of a list, single and getMany",
+    async (problem) => {
+      const row = { title: "Login issue", customer: null };
+      const linkProblems = { customer: problem };
+      answers.push(
+        json(200, { rows: [row], count: 1, linkProblems }),
+        json(200, { rows: [row], linkProblems }),
+        json(200, { rows: [row], keys: ["1"], linkProblems }),
+      );
+      const record = clientWithoutDatabase().record(DEFINITION);
+      const select = "title, customer:customer_id(name)";
+
+      expect(await record.select(select, { count: "exact" })).toEqual({
+        data: [row],
+        error: null,
+        count: 1,
+        status: 200,
+        linkProblems,
+      });
+      expect(await record.select(select).single()).toEqual({
+        data: row,
+        error: null,
+        count: null,
+        status: 200,
+        linkProblems,
+      });
+      expect(await record.getMany(["2", "1"], select)).toEqual({
+        data: [null, row],
+        error: null,
+        count: null,
+        status: 200,
+        linkProblems,
+      });
+    },
+  );
+
+  it("has no linkProblems when every link was read, on a refusal and on a database read", async () => {
+    const row = { title: "Login issue", customer: { name: "Acme AB" } };
+    answers.push(
+      json(200, { rows: [row] }),
+      json(200, { rows: [row] }),
+      json(200, { rows: [row], keys: ["1"] }),
+      json(403, { message: "forbidden", slug: "storage-definition-records-unavailable" }),
+      json(200, { rows: [row] }),
+    );
+    const record = clientWithoutDatabase().record(DEFINITION);
+    const select = "title, customer:customer_id(name)";
+    const list = await record.select(select);
+    expect(list.data).toEqual([row]);
+    for (const response of [
+      list,
+      await record.select(select).single(),
+      await record.getMany(["1"], select),
+      await record.select(select),
+      await db().from("tickets").select("title"),
+    ]) {
+      expect(response).not.toHaveProperty("linkProblems");
+    }
+  });
+
   it("getMany maps 50 tickets with repeated, missing, null and undefined keys in one request", async () => {
     const keys: (string | number | boolean | null | undefined)[] = [];
     for (let i = 0; i < 50; i++) {

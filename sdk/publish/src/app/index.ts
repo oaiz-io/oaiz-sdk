@@ -313,6 +313,7 @@ export type {
   DtoStorageBucketTextReason,
   DtoStorageDatabaseFunctionResult,
   DtoStorageDatabaseRows,
+  DtoStorageLinkProblem,
   DtoStorageRowCount,
   DtoStorageRowFilter,
   DtoStorageRowFilterOperator,

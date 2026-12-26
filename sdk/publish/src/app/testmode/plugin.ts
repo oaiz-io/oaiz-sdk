@@ -8,7 +8,7 @@ import type { Plugin, ViteDevServer } from "vite";
 import { createTestServer, type OaizTestServer } from "./server";
 
 export interface OaizTestOptions {
-  /** The app's tests folder, relative to the Vite root: `databases/` and `members.json`. */
+  /** The app's tests folder, relative to the Vite root: `databases/`, `definitions/` and `members.json`. */
   directory?: string;
   /** The OAIZ API origin the dev server sends `/__oaiz/` to outside test mode. */
   api?: string;
@@ -26,9 +26,9 @@ const defaultApi = "https://api.oaiz.io";
 
 /**
  * On the dev server only, and never under Vitest. In `vite --mode oaiz-test` it serves OAIZ
- * sign-in, row requests and function calls under `/__oaiz/` from local test databases; the folder
- * is read on the first such request and again on every reset request. In any other mode it sends
- * `/__oaiz/` to the OAIZ API origin with the API's own host and the page's host as
+ * sign-in, row requests, record reads and function calls under `/__oaiz/` from local test
+ * databases; the folder is read on the first such request and again on every reset request. In any
+ * other mode it sends `/__oaiz/` to the OAIZ API origin with the API's own host and the page's host as
  * `X-Forwarded-Host`, so OAIZ signs the member in on the dev server's address.
  */
 export function oaizTest({ directory = "tests", api = defaultApi }: OaizTestOptions = {}): Plugin {

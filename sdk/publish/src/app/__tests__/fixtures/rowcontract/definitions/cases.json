@@ -1,0 +1,745 @@
+{
+  "app": "7e570000-0000-4000-8000-0000000000a1",
+  "member": {"id": "7e570000-0000-4000-8000-0000000000b1", "name": "Ada Lovelace", "email": "ada@example.test"},
+  "removed": "7e570000-0000-4000-8000-0000000000e0",
+  "cases": [
+    {
+      "name": "keys_answer_in_request_order", "definition": "customer",
+      "request": {"keys": ["2", "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Globex"}, {"name": "Acme AB"}], "keys": ["2", "1"]}
+    },
+    {
+      "name": "keys_empty_select_is_every_field", "definition": "customer",
+      "request": {"keys": ["1"]},
+      "want": {"status": 200, "rows": [{"id": 1, "name": "Acme AB", "tier": "gold", "balance": 10.50}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_missing_record_has_no_row", "definition": "customer",
+      "request": {"keys": ["999", "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_repeated_key_has_one_row", "definition": "customer",
+      "request": {"keys": ["1", "2", "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}, {"name": "Globex"}], "keys": ["1", "2"]}
+    },
+    {
+      "name": "keys_texts_of_one_number_each_have_a_row", "definition": "customer",
+      "request": {"keys": ["1", " 1 ", "01", "1.0"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}, {"name": "Acme AB"}, {"name": "Acme AB"}, {"name": "Acme AB"}], "keys": ["1", " 1 ", "01", "1.0"]}
+    },
+    {
+      "name": "keys_blank_key_has_no_row", "definition": "customer",
+      "request": {"keys": ["", " ", "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_null_key_is_blank", "definition": "customer",
+      "request": {"keys": [null, "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_empty_list_has_no_rows", "definition": "customer",
+      "request": {"keys": [], "select": "name"},
+      "want": {"status": 200, "rows": [], "keys": []}
+    },
+    {
+      "name": "keys_null_reads_as_a_select", "definition": "customer",
+      "request": {"keys": null, "select": "name", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}]}
+    },
+    {
+      "name": "keys_long_number_keeps_every_digit", "definition": "customer",
+      "request": {"keys": ["9007199254740993", "9007199254740992"], "select": "id, name"},
+      "want": {"status": 200, "rows": [{"id": 9007199254740993, "name": "Long Key AB"}], "keys": ["9007199254740993"]}
+    },
+    {
+      "name": "keys_two_records_with_one_key", "definition": "customer",
+      "request": {"keys": ["1", "44"], "select": "name"},
+      "want": {"status": 409, "slug": "storage-definition-record-ambiguous", "message": "conflict: multiple visible records matched this key; ask an Owner of the definition to make the view key unique"}
+    },
+    {
+      "name": "keys_100_different_keys", "definition": "customer",
+      "request": {"keys": ["1", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1007", "1008", "1009", "1010", "1011", "1012", "1013", "1014", "1015", "1016", "1017", "1018", "1019", "1020", "1021", "1022", "1023", "1024", "1025", "1026", "1027", "1028", "1029", "1030", "1031", "1032", "1033", "1034", "1035", "1036", "1037", "1038", "1039", "1040", "1041", "1042", "1043", "1044", "1045", "1046", "1047", "1048", "1049", "1050", "1051", "1052", "1053", "1054", "1055", "1056", "1057", "1058", "1059", "1060", "1061", "1062", "1063", "1064", "1065", "1066", "1067", "1068", "1069", "1070", "1071", "1072", "1073", "1074", "1075", "1076", "1077", "1078", "1079", "1080", "1081", "1082", "1083", "1084", "1085", "1086", "1087", "1088", "1089", "1090", "1091", "1092", "1093", "1094", "1095", "1096", "1097", "1098", "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_101_different_keys", "definition": "customer",
+      "request": {"keys": ["1", "2", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1007", "1008", "1009", "1010", "1011", "1012", "1013", "1014", "1015", "1016", "1017", "1018", "1019", "1020", "1021", "1022", "1023", "1024", "1025", "1026", "1027", "1028", "1029", "1030", "1031", "1032", "1033", "1034", "1035", "1036", "1037", "1038", "1039", "1040", "1041", "1042", "1043", "1044", "1045", "1046", "1047", "1048", "1049", "1050", "1051", "1052", "1053", "1054", "1055", "1056", "1057", "1058", "1059", "1060", "1061", "1062", "1063", "1064", "1065", "1066", "1067", "1068", "1069", "1070", "1071", "1072", "1073", "1074", "1075", "1076", "1077", "1078", "1079", "1080", "1081", "1082", "1083", "1084", "1085", "1086", "1087", "1088", "1089", "1090", "1091", "1092", "1093", "1094", "1095", "1096", "1097", "1098"], "select": "name"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: a request can name at most 100 different keys"}
+    },
+    {
+      "name": "keys_a_blank_key_counts_as_different", "definition": "customer",
+      "request": {"keys": ["1", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1007", "1008", "1009", "1010", "1011", "1012", "1013", "1014", "1015", "1016", "1017", "1018", "1019", "1020", "1021", "1022", "1023", "1024", "1025", "1026", "1027", "1028", "1029", "1030", "1031", "1032", "1033", "1034", "1035", "1036", "1037", "1038", "1039", "1040", "1041", "1042", "1043", "1044", "1045", "1046", "1047", "1048", "1049", "1050", "1051", "1052", "1053", "1054", "1055", "1056", "1057", "1058", "1059", "1060", "1061", "1062", "1063", "1064", "1065", "1066", "1067", "1068", "1069", "1070", "1071", "1072", "1073", "1074", "1075", "1076", "1077", "1078", "1079", "1080", "1081", "1082", "1083", "1084", "1085", "1086", "1087", "1088", "1089", "1090", "1091", "1092", "1093", "1094", "1095", "1096", "1097", "1098", ""], "select": "name"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: a request can name at most 100 different keys"}
+    },
+    {
+      "name": "keys_with_a_nul", "definition": "customer",
+      "request": {"keys": ["1\u0000"], "select": "name"},
+      "want": {"status": 400, "slug": "storage-definition-record-key-required", "message": "incorrect-input: record key is required and must be valid UTF-8"}
+    },
+    {
+      "name": "keys_wrong_type_for_a_number", "definition": "customer",
+      "request": {"keys": ["1", "abc"], "select": "name"},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid number for key id"}
+    },
+    {
+      "name": "keys_nan_is_no_number", "definition": "rate",
+      "request": {"keys": ["NaN"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid number for key rate"}
+    },
+    {
+      "name": "keys_numeric_compares_values", "definition": "rate",
+      "request": {"keys": ["1.50", "1e1", "+1.5", ".5"], "select": "label"},
+      "want": {"status": 200, "rows": [{"label": "Low"}, {"label": "High"}, {"label": "Low"}], "keys": ["1.50", "1e1", "+1.5"]}
+    },
+    {
+      "name": "keys_smallint", "definition": "size",
+      "request": {"keys": ["38", "38.0", "70000"], "select": "label"},
+      "want": {"status": 200, "rows": [{"label": "Small"}, {"label": "Small"}], "keys": ["38", "38.0"]}
+    },
+    {
+      "name": "keys_wrong_type_for_a_smallint", "definition": "size",
+      "request": {"keys": ["small"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid number for key size"}
+    },
+    {
+      "name": "keys_integer", "definition": "ticket",
+      "request": {"keys": ["1.0", "3000000000", "1"], "select": "title"},
+      "want": {"status": 200, "rows": [{"title": "Login issue"}, {"title": "Login issue"}], "keys": ["1.0", "1"]}
+    },
+    {
+      "name": "keys_wrong_type_for_an_integer", "definition": "ticket",
+      "request": {"keys": ["one"], "select": "title"},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid number for key id"}
+    },
+    {
+      "name": "keys_double_precision", "definition": "weight",
+      "request": {"keys": ["0.5", "5e-1", "1"], "select": "label"},
+      "want": {"status": 200, "rows": [{"label": "Light"}, {"label": "Light"}], "keys": ["0.5", "5e-1"]}
+    },
+    {
+      "name": "keys_number_past_every_record", "definition": "customer",
+      "request": {"keys": ["99999999999999999999", "1"], "select": "name"},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_uuid_in_other_forms", "definition": "wide_64",
+      "request": {"keys": ["7E570000-0000-4000-8000-0000000001A2", "{7e570000-0000-4000-8000-0000000001a1}", "7e5700000000400080000000000001a1"], "select": "c1"},
+      "want": {"status": 200, "rows": [
+          {"c1": "Phone"},
+          {"c1": "Laptop"},
+          {"c1": "Laptop"}
+        ], "keys": ["7E570000-0000-4000-8000-0000000001A2", "{7e570000-0000-4000-8000-0000000001a1}", "7e5700000000400080000000000001a1"]}
+    },
+    {
+      "name": "keys_wrong_type_for_a_uuid", "definition": "wide_64",
+      "request": {"keys": ["1"], "select": "c1"},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid UUID for key id"}
+    },
+    {
+      "name": "keys_text_compares_exactly", "definition": "wide_65",
+      "request": {"keys": ["A1", "a1", " A2", "A2 "], "select": "c1"},
+      "want": {"status": 200, "rows": [{"c1": "Laptop"}], "keys": ["A1"]}
+    },
+    {
+      "name": "keys_boolean_words", "definition": "answer",
+      "request": {"keys": ["true", "T", "yes", "y", "on", "1"], "select": "label"},
+      "want": {"status": 200, "rows": [
+          {"label": "Agreed"},
+          {"label": "Agreed"},
+          {"label": "Agreed"},
+          {"label": "Agreed"},
+          {"label": "Agreed"},
+          {"label": "Agreed"}
+        ], "keys": ["true", "T", "yes", "y", "on", "1"]}
+    },
+    {
+      "name": "keys_boolean_words_for_false", "definition": "answer",
+      "request": {"keys": ["FALSE", "f", "no", "n", "off", "0"], "select": "label"},
+      "want": {"status": 200, "rows": [
+          {"label": "Refused"},
+          {"label": "Refused"},
+          {"label": "Refused"},
+          {"label": "Refused"},
+          {"label": "Refused"},
+          {"label": "Refused"}
+        ], "keys": ["FALSE", "f", "no", "n", "off", "0"]}
+    },
+    {
+      "name": "keys_wrong_type_for_a_boolean", "definition": "answer",
+      "request": {"keys": ["maybe"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid true or false value for key answer"}
+    },
+    {
+      "name": "keys_date", "definition": "day",
+      "request": {"keys": ["2026-10-01", "2026-10-01T23:00:00Z"], "select": "label"},
+      "want": {"status": 200, "rows": [{"label": "First of October"}, {"label": "First of October"}], "keys": ["2026-10-01", "2026-10-01T23:00:00Z"]}
+    },
+    {
+      "name": "keys_infinity_is_no_date", "definition": "day",
+      "request": {"keys": ["infinity"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid date (YYYY-MM-DD) for key day"}
+    },
+    {
+      "name": "keys_a_day_that_does_not_exist", "definition": "day",
+      "request": {"keys": ["2026-02-30"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid date (YYYY-MM-DD) for key day"}
+    },
+    {
+      "name": "keys_timestamp_with_time_zone_forms", "definition": "visit",
+      "request": {"keys": ["2026-10-01T11:00:00+02:00", "2026-10-01T09:00:00.000Z", "2026-10-01T09:00:00", "2026-10-01 09:00:00Z", "2026-10-01 09:00:00", "2026-10-01 09:00", "2026-10-01 9:00", "2026-10-01T9:00:00Z", "2026-10-01"], "select": "label"},
+      "want": {"status": 200, "rows": [
+          {"label": "Morning"},
+          {"label": "Morning"},
+          {"label": "Morning"},
+          {"label": "Morning"},
+          {"label": "Morning"},
+          {"label": "Morning"},
+          {"label": "Morning"},
+          {"label": "Morning"}
+        ], "keys": ["2026-10-01T11:00:00+02:00", "2026-10-01T09:00:00.000Z", "2026-10-01T09:00:00", "2026-10-01 09:00:00Z", "2026-10-01 09:00:00", "2026-10-01 09:00", "2026-10-01 9:00", "2026-10-01T9:00:00Z"]}
+    },
+    {
+      "name": "keys_timestamp_with_no_seconds_after_a_t", "definition": "visit",
+      "request": {"keys": ["2026-10-01T09:00"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid date and time (YYYY-MM-DD HH:MM) for key at"}
+    },
+    {
+      "name": "keys_timestamp_with_an_hour_past_the_day", "definition": "visit",
+      "request": {"keys": ["2026-10-01 24:00"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid date and time (YYYY-MM-DD HH:MM) for key at"}
+    },
+    {
+      "name": "keys_timestamp_with_a_minute_past_the_hour", "definition": "visit",
+      "request": {"keys": ["2026-10-01 09:60"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid date and time (YYYY-MM-DD HH:MM) for key at"}
+    },
+    {
+      "name": "keys_timestamp_with_a_second_past_the_minute", "definition": "visit",
+      "request": {"keys": ["2026-10-01 09:00:60"]},
+      "want": {"status": 400, "slug": "storage-table-filter-value-invalid", "message": "incorrect-input: invalid date and time (YYYY-MM-DD HH:MM) for key at"}
+    },
+    {
+      "name": "keys_timestamp_without_time_zone", "definition": "slot",
+      "request": {"keys": ["2026-10-01 09:00", "2026-10-01T09:00:00Z", "2026-10-01T11:00:00+02:00"], "select": "label"},
+      "want": {"status": 200, "rows": [{"label": "Morning"}, {"label": "Morning"}], "keys": ["2026-10-01 09:00", "2026-10-01T09:00:00Z"]}
+    },
+    {
+      "name": "keys_beside_filters", "definition": "customer",
+      "request": {"keys": ["1"], "filters": []},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove filters"}
+    },
+    {
+      "name": "keys_beside_search", "definition": "customer",
+      "request": {"keys": ["1"], "search": "acme"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove search"}
+    },
+    {
+      "name": "keys_beside_order", "definition": "customer",
+      "request": {"keys": ["1"], "order": []},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove order"}
+    },
+    {
+      "name": "keys_beside_limit", "definition": "customer",
+      "request": {"keys": ["1"], "limit": 1},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove limit"}
+    },
+    {
+      "name": "keys_beside_offset", "definition": "customer",
+      "request": {"keys": ["1"], "offset": 1},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove offset"}
+    },
+    {
+      "name": "keys_beside_count", "definition": "customer",
+      "request": {"keys": ["1"], "count": "exact"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove count"}
+    },
+    {
+      "name": "keys_beside_single", "definition": "customer",
+      "request": {"keys": ["1"], "single": true},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: keys takes only select; remove single"}
+    },
+    {
+      "name": "keys_beside_options_that_ask_for_nothing", "definition": "customer",
+      "request": {"keys": ["1"], "select": "name", "filters": null, "search": "", "order": null, "limit": null, "offset": 0, "count": "", "single": false},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_with_an_aggregate", "definition": "customer",
+      "request": {"keys": ["1"], "select": "count()"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: an aggregate cannot be read by keys"}
+    },
+    {
+      "name": "keys_with_an_unknown_column", "definition": "customer",
+      "request": {"keys": ["1"], "select": "nope"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: column nope does not exist in this definition"}
+    },
+    {
+      "name": "keys_with_an_output_named_as_the_private_one", "definition": "customer",
+      "request": {"keys": ["1"], "select": "oaiz_key:name"},
+      "want": {"status": 200, "rows": [{"oaiz_key": "Acme AB"}], "keys": ["1"]}
+    },
+    {
+      "name": "keys_of_a_removed_definition", "definition": "removed",
+      "request": {"keys": ["1"]},
+      "want": {"status": 404, "slug": "storage-definition-not-found", "message": "not-found: the definition was not found"}
+    },
+    {
+      "name": "keys_are_checked_before_the_definition", "definition": "removed",
+      "request": {"keys": ["1", "2", "1000", "1001", "1002", "1003", "1004", "1005", "1006", "1007", "1008", "1009", "1010", "1011", "1012", "1013", "1014", "1015", "1016", "1017", "1018", "1019", "1020", "1021", "1022", "1023", "1024", "1025", "1026", "1027", "1028", "1029", "1030", "1031", "1032", "1033", "1034", "1035", "1036", "1037", "1038", "1039", "1040", "1041", "1042", "1043", "1044", "1045", "1046", "1047", "1048", "1049", "1050", "1051", "1052", "1053", "1054", "1055", "1056", "1057", "1058", "1059", "1060", "1061", "1062", "1063", "1064", "1065", "1066", "1067", "1068", "1069", "1070", "1071", "1072", "1073", "1074", "1075", "1076", "1077", "1078", "1079", "1080", "1081", "1082", "1083", "1084", "1085", "1086", "1087", "1088", "1089", "1090", "1091", "1092", "1093", "1094", "1095", "1096", "1097", "1098"]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: a request can name at most 100 different keys"}
+    },
+    {
+      "name": "select_every_field_of_every_type", "definition": "customer",
+      "request": {"order": [{"column": "id"}], "limit": 2},
+      "want": {"status": 200, "rows": [{"id": 1, "name": "Acme AB", "tier": "gold", "balance": 10.50}, {"id": 2, "name": "Globex", "tier": "silver", "balance": null}]}
+    },
+    {
+      "name": "select_filter_order_page_and_count", "definition": "customer",
+      "request": {"select": "id, label:name", "filters": [{"column": "id", "operator": "gte", "value": "2"}], "order": [{"column": "name", "ascending": false}], "limit": 2, "offset": 1, "count": "exact"},
+      "want": {"status": 200, "rows": [{"id": 44, "label": "Twin One"}, {"id": 9007199254740993, "label": "Long Key AB"}], "count": 4}
+    },
+    {
+      "name": "select_a_type_of_the_home_database_reads_as_text", "definition": "customer",
+      "request": {"select": "name", "filters": [{"column": "tier", "operator": "eq", "value": "gold"}], "order": [{"column": "id"}]},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}, {"name": "Long Key AB"}]}
+    },
+    {
+      "name": "select_an_aggregate_with_its_groups", "definition": "customer",
+      "request": {"select": "tier, count()", "order": [{"column": "tier", "ascending": false}], "count": "exact", "filters": [{"column": "id", "operator": "in", "values": ["1", "2"]}, {"column": "tier", "operator": "eq", "value": "gold"}]},
+      "want": {"status": 200, "rows": [{"tier": "gold", "count": 1}], "count": 1}
+    },
+    {
+      "name": "select_single", "definition": "customer",
+      "request": {"select": "name", "filters": [{"column": "id", "operator": "eq", "value": "1"}], "single": true},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}]}
+    },
+    {
+      "name": "select_single_of_two", "definition": "customer",
+      "request": {"select": "name", "filters": [{"column": "id", "operator": "eq", "value": "44"}], "single": true},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: single requires exactly one row, and the result has 2"}
+    },
+    {
+      "name": "select_unknown_column", "definition": "customer",
+      "request": {"select": "id, nope"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: column nope does not exist in this definition"}
+    },
+    {
+      "name": "select_filter_on_an_unknown_column", "definition": "customer",
+      "request": {"select": "id", "filters": [{"column": "nope", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: column nope does not exist in this definition"}
+    },
+    {
+      "name": "select_order_by_an_unknown_column", "definition": "customer",
+      "request": {"select": "id", "order": [{"column": "nope"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: column nope does not exist in this definition"}
+    },
+    {
+      "name": "select_filter_value_of_a_wrong_type", "definition": "customer",
+      "request": {"select": "id", "filters": [{"column": "id", "operator": "eq", "value": "abc"}]},
+      "want": {"status": 400, "slug": "storage-customer-sql-failed", "message": "incorrect-input: a value in the definition's view could not be read (sqlstate 22P02)"}
+    },
+    {
+      "name": "select_count_is_exact", "definition": "customer",
+      "request": {"count": "planned"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: count must be exact"}
+    },
+    {
+      "name": "select_names_no_table", "definition": "customer",
+      "request": {"table": "customer"},
+      "want": {"status": 400, "slug": "invalid-input", "message": "Invalid JSON input"}
+    },
+    {
+      "name": "select_of_a_removed_definition", "definition": "removed",
+      "request": {},
+      "want": {"status": 404, "slug": "storage-definition-not-found", "message": "not-found: the definition was not found"}
+    },
+    {
+      "name": "search_any_column_in_any_case", "definition": "customer",
+      "request": {"select": "name", "search": " aCME "},
+      "want": {"status": 200, "rows": [{"name": "Acme AB"}]}
+    },
+    {
+      "name": "search_reads_numbers_as_text", "definition": "customer",
+      "request": {"select": "name", "search": "719925474099"},
+      "want": {"status": 200, "rows": [{"name": "Long Key AB"}]}
+    },
+    {
+      "name": "search_without_a_match", "definition": "customer",
+      "request": {"select": "name", "search": "nothing here", "count": "exact"},
+      "want": {"status": 200, "rows": [], "count": 0}
+    },
+    {
+      "name": "search_blank_text_matches_every_record", "definition": "customer",
+      "request": {"select": "id", "search": "  ", "order": [{"column": "id"}], "limit": 1, "count": "exact"},
+      "want": {"status": 200, "rows": [{"id": 1}], "count": 5}
+    },
+    {
+      "name": "search_finds_a_percent_sign", "definition": "ticket",
+      "request": {"select": "id", "search": "100% R"},
+      "want": {"status": 200, "rows": [{"id": 8}]}
+    },
+    {
+      "name": "search_takes_a_percent_sign_literally", "definition": "ticket",
+      "request": {"select": "id", "search": "1%ready"},
+      "want": {"status": 200, "rows": []}
+    },
+    {
+      "name": "search_finds_an_underscore", "definition": "ticket",
+      "request": {"select": "id", "search": "y_n"},
+      "want": {"status": 200, "rows": [{"id": 8}]}
+    },
+    {
+      "name": "search_takes_an_underscore_literally", "definition": "ticket",
+      "request": {"select": "id", "search": "r_ady"},
+      "want": {"status": 200, "rows": []}
+    },
+    {
+      "name": "search_takes_a_backslash_literally", "definition": "ticket",
+      "request": {"select": "id", "search": "c:\\t"},
+      "want": {"status": 200, "rows": [{"id": 9}]}
+    },
+    {
+      "name": "search_beside_a_filter_page_and_count", "definition": "ticket",
+      "request": {"select": "id", "search": "bulk", "filters": [{"column": "customer_id", "operator": "eq", "value": "2"}], "order": [{"column": "id"}], "limit": 2, "offset": 1, "count": "exact"},
+      "want": {"status": 200, "rows": [{"id": 104}, {"id": 106}], "count": 25}
+    },
+    {
+      "name": "search_text_of_256_bytes", "definition": "customer",
+      "request": {"select": "id", "search": " åååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååå "},
+      "want": {"status": 200, "rows": []}
+    },
+    {
+      "name": "search_text_of_257_bytes", "definition": "customer",
+      "request": {"select": "id", "search": "ååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååa"},
+      "want": {"status": 400, "slug": "search-query-too-long", "message": "incorrect-input: search query exceeds maximum length"}
+    },
+    {
+      "name": "search_text_with_a_nul", "definition": "customer",
+      "request": {"select": "id", "search": "a\u0000"},
+      "want": {"status": 400, "slug": "storage-definition-search-query-invalid", "message": "incorrect-input: search query must be valid UTF-8 without NUL bytes"}
+    },
+    {
+      "name": "search_64_columns", "definition": "wide_64",
+      "request": {"select": "c1", "search": "last COLUMN"},
+      "want": {"status": 200, "rows": [{"c1": "Laptop"}]}
+    },
+    {
+      "name": "search_65_columns", "definition": "wide_65",
+      "request": {"select": "c1", "search": "laptop"},
+      "want": {"status": 400, "slug": "storage-definition-search-too-wide", "message": "incorrect-input: text search works only in views with at most 64 output columns (this view has 65); reads without search text and reads by key still work"}
+    },
+    {
+      "name": "search_65_columns_with_blank_text", "definition": "wide_65",
+      "request": {"select": "c1", "search": " ", "filters": [{"column": "code", "operator": "eq", "value": "A1"}]},
+      "want": {"status": 200, "rows": [{"c1": "Laptop"}]}
+    },
+    {
+      "name": "search_64_columns_beside_a_filter", "definition": "wide_64",
+      "request": {"select": "c1", "search": "laptop", "filters": [{"column": "c1", "operator": "eq", "value": "Laptop"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the request has more than 64 filter conditions"}
+    },
+    {
+      "name": "link_found", "definition": "ticket",
+      "request": {"select": "title, customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"title": "Login issue", "customer": {"name": "Acme AB"}}]}
+    },
+    {
+      "name": "link_named_by_its_field", "definition": "ticket",
+      "request": {"select": "customer_id(id, label:name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"customer_id": {"id": 1, "label": "Acme AB"}}]}
+    },
+    {
+      "name": "link_alone_reads_no_other_field", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"customer": {"name": "Acme AB"}}]}
+    },
+    {
+      "name": "link_beside_its_own_field", "definition": "ticket",
+      "request": {"select": "customer_id, customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"customer_id": 1, "customer": {"name": "Acme AB"}}]}
+    },
+    {
+      "name": "link_beside_every_field", "definition": "ticket",
+      "request": {"select": "*, referrer:referrer_id(*)", "filters": [{"column": "id", "operator": "eq", "value": "2"}]},
+      "want": {"status": 200, "rows": [
+          {"id": 2, "title": "No customer", "customer_id": null, "referrer_id": 1, "parent_id": 1, "vendor_id": null, "day": null, "asset_id": null, "rate": null, "referrer": {"id": 1, "name": "Acme AB", "tier": "gold", "balance": 10.50}}
+        ]}
+    },
+    {
+      "name": "link_reads_every_field_and_an_alias", "definition": "ticket",
+      "request": {"select": "referrer_id(*, label:name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"referrer_id": {"id": 2, "name": "Globex", "tier": "silver", "balance": null, "label": "Globex"}}]}
+    },
+    {
+      "name": "link_empty_field", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "2"}]},
+      "want": {"status": 200, "rows": [{"customer": null}]}
+    },
+    {
+      "name": "link_blank_text_is_an_empty_field", "definition": "size",
+      "request": {"select": "code:label(nope)", "filters": [{"column": "size", "operator": "eq", "value": "40"}]},
+      "want": {"status": 200, "rows": [{"code": null}]}
+    },
+    {
+      "name": "link_missing_record", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "3"}]},
+      "want": {"status": 200, "rows": [{"customer": null}]}
+    },
+    {
+      "name": "link_values_that_are_no_key_leave_the_others", "definition": "ticket",
+      "request": {"select": "id, customer:customer_id(name)", "filters": [{"column": "id", "operator": "in", "values": ["1", "3", "4", "5"]}], "order": [{"column": "id"}]},
+      "want": {"status": 200, "rows": [{"id": 1, "customer": {"name": "Acme AB"}}, {"id": 3, "customer": null}, {"id": 4, "customer": null}, {"id": 5, "customer": null}]}
+    },
+    {
+      "name": "link_infinity_leaves_the_others", "definition": "ticket",
+      "request": {"select": "id, on:day(label)", "filters": [{"column": "id", "operator": "in", "values": ["1", "5"]}], "order": [{"column": "id"}]},
+      "want": {"status": 200, "rows": [{"id": 1, "on": {"label": "First of October"}}, {"id": 5, "on": null}]}
+    },
+    {
+      "name": "link_long_number_keeps_every_digit", "definition": "ticket",
+      "request": {"select": "customer_id(id)", "filters": [{"column": "id", "operator": "eq", "value": "6"}]},
+      "want": {"status": 200, "rows": [{"customer_id": {"id": 9007199254740993}}]}
+    },
+    {
+      "name": "link_50_records_with_repeated_targets", "definition": "ticket",
+      "request": {"select": "id, customer:customer_id(name)", "filters": [{"column": "title", "operator": "like", "value": "Bulk%"}], "order": [{"column": "id"}], "count": "exact"},
+      "want": {"status": 200, "rows": [
+          {"id": 101, "customer": {"name": "Acme AB"}},
+          {"id": 102, "customer": {"name": "Globex"}},
+          {"id": 103, "customer": {"name": "Acme AB"}},
+          {"id": 104, "customer": {"name": "Globex"}},
+          {"id": 105, "customer": {"name": "Acme AB"}},
+          {"id": 106, "customer": {"name": "Globex"}},
+          {"id": 107, "customer": {"name": "Acme AB"}},
+          {"id": 108, "customer": {"name": "Globex"}},
+          {"id": 109, "customer": {"name": "Acme AB"}},
+          {"id": 110, "customer": {"name": "Globex"}},
+          {"id": 111, "customer": {"name": "Acme AB"}},
+          {"id": 112, "customer": {"name": "Globex"}},
+          {"id": 113, "customer": {"name": "Acme AB"}},
+          {"id": 114, "customer": {"name": "Globex"}},
+          {"id": 115, "customer": {"name": "Acme AB"}},
+          {"id": 116, "customer": {"name": "Globex"}},
+          {"id": 117, "customer": {"name": "Acme AB"}},
+          {"id": 118, "customer": {"name": "Globex"}},
+          {"id": 119, "customer": {"name": "Acme AB"}},
+          {"id": 120, "customer": {"name": "Globex"}},
+          {"id": 121, "customer": {"name": "Acme AB"}},
+          {"id": 122, "customer": {"name": "Globex"}},
+          {"id": 123, "customer": {"name": "Acme AB"}},
+          {"id": 124, "customer": {"name": "Globex"}},
+          {"id": 125, "customer": {"name": "Acme AB"}},
+          {"id": 126, "customer": {"name": "Globex"}},
+          {"id": 127, "customer": {"name": "Acme AB"}},
+          {"id": 128, "customer": {"name": "Globex"}},
+          {"id": 129, "customer": {"name": "Acme AB"}},
+          {"id": 130, "customer": {"name": "Globex"}},
+          {"id": 131, "customer": {"name": "Acme AB"}},
+          {"id": 132, "customer": {"name": "Globex"}},
+          {"id": 133, "customer": {"name": "Acme AB"}},
+          {"id": 134, "customer": {"name": "Globex"}},
+          {"id": 135, "customer": {"name": "Acme AB"}},
+          {"id": 136, "customer": {"name": "Globex"}},
+          {"id": 137, "customer": {"name": "Acme AB"}},
+          {"id": 138, "customer": {"name": "Globex"}},
+          {"id": 139, "customer": {"name": "Acme AB"}},
+          {"id": 140, "customer": {"name": "Globex"}},
+          {"id": 141, "customer": {"name": "Acme AB"}},
+          {"id": 142, "customer": {"name": "Globex"}},
+          {"id": 143, "customer": {"name": "Acme AB"}},
+          {"id": 144, "customer": {"name": "Globex"}},
+          {"id": 145, "customer": {"name": "Acme AB"}},
+          {"id": 146, "customer": {"name": "Globex"}},
+          {"id": 147, "customer": {"name": "Acme AB"}},
+          {"id": 148, "customer": {"name": "Globex"}},
+          {"id": 149, "customer": {"name": "Acme AB"}},
+          {"id": 150, "customer": {"name": "Globex"}}
+        ], "count": 50}
+    },
+    {
+      "name": "link_two_links_to_one_definition", "definition": "ticket",
+      "request": {"select": "customer:customer_id(label:name), referrer:referrer_id(label:id)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"customer": {"label": "Acme AB"}, "referrer": {"label": 2}}]}
+    },
+    {
+      "name": "link_one_field_under_two_names", "definition": "ticket",
+      "request": {"select": "a:customer_id(name), b:customer_id(id)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"a": {"name": "Acme AB"}, "b": {"id": 1}}]}
+    },
+    {
+      "name": "link_to_the_definition_itself", "definition": "ticket",
+      "request": {"select": "id, parent:parent_id(title)", "filters": [{"column": "id", "operator": "in", "values": ["1", "2", "3"]}], "order": [{"column": "id"}]},
+      "want": {"status": 200, "rows": [{"id": 1, "parent": null}, {"id": 2, "parent": {"title": "Login issue"}}, {"id": 3, "parent": null}]}
+    },
+    {
+      "name": "link_to_a_removed_definition", "definition": "ticket",
+      "request": {"select": "id, vendor:vendor_id(name), customer:customer_id(name)", "filters": [{"column": "id", "operator": "in", "values": ["1", "2"]}], "order": [{"column": "id"}]},
+      "want": {"status": 200, "rows": [
+          {"id": 1, "vendor": null, "customer": {"name": "Acme AB"}},
+          {"id": 2, "vendor": null, "customer": null}
+        ], "linkProblems": {"vendor": "unavailable"}}
+    },
+    {
+      "name": "link_to_a_removed_definition_hides_a_wrong_column", "definition": "ticket",
+      "request": {"select": "vendor:vendor_id(nope)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"vendor": null}], "linkProblems": {"vendor": "unavailable"}}
+    },
+    {
+      "name": "link_no_key_to_read_is_no_problem", "definition": "ticket",
+      "request": {"select": "vendor:vendor_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "2"}]},
+      "want": {"status": 200, "rows": [{"vendor": null}]}
+    },
+    {
+      "name": "link_no_rows", "definition": "ticket",
+      "request": {"select": "vendor:vendor_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "777"}]},
+      "want": {"status": 200, "rows": []}
+    },
+    {
+      "name": "link_two_records_with_one_key", "definition": "ticket",
+      "request": {"select": "id, customer:customer_id(name), referrer:referrer_id(name), parent:parent_id(title)", "filters": [{"column": "id", "operator": "in", "values": ["1", "7"]}], "order": [{"column": "id"}]},
+      "want": {"status": 200, "rows": [
+          {"id": 1, "customer": null, "referrer": null, "parent": null},
+          {"id": 7, "customer": null, "referrer": null, "parent": null}
+        ], "linkProblems": {"customer": "duplicate", "referrer": "duplicate"}}
+    },
+    {
+      "name": "link_beside_keys", "definition": "ticket",
+      "request": {"keys": ["3", "1", "777"], "select": "title, customer:customer_id(name)"},
+      "want": {"status": 200, "rows": [{"title": "Missing customer", "customer": null}, {"title": "Login issue", "customer": {"name": "Acme AB"}}], "keys": ["3", "1"]}
+    },
+    {
+      "name": "link_problem_beside_keys", "definition": "ticket",
+      "request": {"keys": ["1"], "select": "vendor:vendor_id(name)"},
+      "want": {"status": 200, "rows": [{"vendor": null}], "keys": ["1"], "linkProblems": {"vendor": "unavailable"}}
+    },
+    {
+      "name": "link_beside_single", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}], "single": true},
+      "want": {"status": 200, "rows": [{"customer": {"name": "Acme AB"}}]}
+    },
+    {
+      "name": "link_beside_search", "definition": "ticket",
+      "request": {"search": "LOGIN", "select": "customer:customer_id(name)"},
+      "want": {"status": 200, "rows": [{"customer": {"name": "Acme AB"}}]}
+    },
+    {
+      "name": "keys_and_a_link_keep_fields_named_as_the_private_ones", "definition": "size",
+      "request": {"keys": ["38"], "select": "*, code:label(c1)"},
+      "want": {"status": 200, "rows": [{"size": 38, "label": "Small", "oaiz_key": "Small", "oaiz_link": "Small", "code": null}], "keys": ["38"]}
+    },
+    {
+      "name": "link_output_named_as_the_private_one", "definition": "ticket",
+      "request": {"select": "oaiz_link:title, customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [{"oaiz_link": "Login issue", "customer": {"name": "Acme AB"}}]}
+    },
+    {
+      "name": "link_5_definitions", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name), parent:parent_id(title), vendor:vendor_id(name), on:day(label), asset:asset_id(c1)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 200, "rows": [
+          {"customer": {"name": "Acme AB"}, "parent": null, "vendor": null, "on": {"label": "First of October"}, "asset": {"c1": "Laptop"}}
+        ], "linkProblems": {"vendor": "unavailable"}}
+    },
+    {
+      "name": "refused_6_linked_definitions", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name), parent:parent_id(title), vendor:vendor_id(name), on:day(label), asset:asset_id(c1), price:rate(label)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: a read can follow links to at most 5 different definitions"}
+    },
+    {
+      "name": "refused_13_links", "definition": "ticket",
+      "request": {"select": "c0:customer_id(name), c1:customer_id(name), c2:customer_id(name), c3:customer_id(name), c4:customer_id(name), c5:customer_id(name), c6:customer_id(name), c7:customer_id(name), c8:customer_id(name), c9:customer_id(name), c10:customer_id(name), c11:customer_id(name), c12:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: a select can hold at most 12 links"}
+    },
+    {
+      "name": "refused_field_that_is_no_link", "definition": "ticket",
+      "request": {"select": "title(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the field \"title\" is not a link of this definition"}
+    },
+    {
+      "name": "refused_name_that_is_no_field", "definition": "ticket",
+      "request": {"select": "nope(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: a name with columns in brackets must be a linked field of this definition, as in customer:customer_id(name)"}
+    },
+    {
+      "name": "refused_link_of_a_definition_without_links", "definition": "customer",
+      "request": {"select": "name(id)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the field \"name\" is not a link of this definition"}
+    },
+    {
+      "name": "refused_inner_link", "definition": "ticket",
+      "request": {"select": "customer:customer_id!inner(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the link on \"customer_id\" cannot use !inner; a row without a linked record stays in the answer"}
+    },
+    {
+      "name": "refused_link_with_a_hint", "definition": "ticket",
+      "request": {"select": "customer:customer_id!fk(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the link on \"customer_id\" takes nothing after a !"}
+    },
+    {
+      "name": "refused_link_without_columns", "definition": "ticket",
+      "request": {"select": "customer:customer_id()", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the link on \"customer_id\" names no columns; write them in the brackets"}
+    },
+    {
+      "name": "refused_link_in_a_link", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name, other:id(name))", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the link on \"customer_id\" holds another link; a read follows one link, not a link in a link"}
+    },
+    {
+      "name": "refused_aggregate_in_a_link", "definition": "ticket",
+      "request": {"select": "customer:customer_id(count())", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: an aggregate cannot be read in a link or beside one"}
+    },
+    {
+      "name": "refused_aggregate_beside_a_link", "definition": "ticket",
+      "request": {"select": "count(), customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: an aggregate cannot be read in a link or beside one"}
+    },
+    {
+      "name": "refused_alias_of_a_link", "definition": "ticket",
+      "request": {"select": "\"my customer\":customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the alias must be a letter or underscore followed by letters, digits or underscores, at most 63 bytes"}
+    },
+    {
+      "name": "refused_alias_in_a_link", "definition": "ticket",
+      "request": {"select": "customer:customer_id(\"full name\":name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the alias must be a letter or underscore followed by letters, digits or underscores, at most 63 bytes"}
+    },
+    {
+      "name": "refused_name_of_another_link", "definition": "ticket",
+      "request": {"select": "a:customer_id(name), a:referrer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the select reads more than one value into \"a\"; give one an alias"}
+    },
+    {
+      "name": "refused_name_of_a_column", "definition": "ticket",
+      "request": {"select": "customer:title, customer:customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the select reads more than one value into \"customer\"; give one an alias"}
+    },
+    {
+      "name": "refused_name_among_every_field", "definition": "ticket",
+      "request": {"select": "*, customer_id(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the select reads more than one value into \"customer_id\"; give one an alias"}
+    },
+    {
+      "name": "refused_unknown_linked_column", "definition": "ticket",
+      "request": {"select": "vendor:vendor_id(nope), customer:customer_id(name, n:nope)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-table-request-invalid", "message": "incorrect-input: the linked definition of \"customer\" has no column \"nope\""}
+    },
+    {
+      "name": "refused_link_before_an_unknown_column", "definition": "ticket",
+      "request": {"select": "nope, title(name)", "filters": [{"column": "id", "operator": "eq", "value": "1"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: the field \"title\" is not a link of this definition"}
+    },
+    {
+      "name": "refused_filter_on_a_linked_field", "definition": "ticket",
+      "request": {"select": "customer:customer_id(name)", "filters": [{"column": "customer.name", "operator": "eq", "value": "Acme AB"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: a definition read cannot leave its view"}
+    },
+    {
+      "name": "refused_filter_on_a_linked_field_without_the_link", "definition": "ticket",
+      "request": {"select": "id", "filters": [{"column": "customer.name", "operator": "eq", "value": "Acme AB"}]},
+      "want": {"status": 400, "slug": "storage-definition-read-outside-view", "message": "incorrect-input: a definition read cannot leave its view"}
+    }
+  ]
+}

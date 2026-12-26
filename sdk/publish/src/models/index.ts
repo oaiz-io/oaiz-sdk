@@ -236,6 +236,7 @@ export * from "./dto-storage-bucket-upload-part-output";
 export * from "./dto-storage-database-file";
 export * from "./dto-storage-database-function-result";
 export * from "./dto-storage-database-rows";
+export * from "./dto-storage-link-problem";
 export * from "./dto-storage-row-count";
 export * from "./dto-storage-row-filter";
 export * from "./dto-storage-row-filter-operator";

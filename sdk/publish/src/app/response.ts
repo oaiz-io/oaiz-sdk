@@ -1,5 +1,5 @@
 import { ApiError } from "../errors";
-import type { DtoHttpError } from "../models";
+import type { DtoHttpError, DtoStorageLinkProblem } from "../models";
 import { fileErrorFor } from "./file-errors";
 
 /** Why OAIZ refused a request, or why no answer arrived. `code` names the reason in a stable form, such as `auth-signed-out`. */
@@ -9,10 +9,20 @@ export interface OaizError {
   hints: string[];
 }
 
-/** Every builder resolves to this; it never throws. `status` is 0 when no answer arrived. */
+/**
+ * Every builder resolves to this; it never throws. `status` is 0 when no answer arrived.
+ * `linkProblems` is only on a record read with links that could not all be read: why, by the name
+ * the link has in `data`. That link is null in every row.
+ */
 export type OaizResponse<T> =
-  | { data: T; error: null; count: number | null; status: number }
-  | { data: null; error: OaizError; count: null; status: number };
+  | {
+      data: T;
+      error: null;
+      count: number | null;
+      status: number;
+      linkProblems?: Record<string, DtoStorageLinkProblem>;
+    }
+  | { data: null; error: OaizError; count: null; status: number; linkProblems?: undefined };
 
 /** The code OAIZ answers for a request it cannot read, used for a request the builder refuses to send. */
 export const REQUEST_INVALID_CODE = "storage-table-request-invalid";

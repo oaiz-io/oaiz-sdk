@@ -1,0 +1,7 @@
+[
+  {"id": 1, "name": "Acme AB", "tier": "gold", "balance": 10.5},
+  {"id": 2, "name": "Globex", "tier": "silver"},
+  {"id": 44, "name": "Twin One", "tier": "silver", "balance": 0},
+  {"id": 44, "name": "Twin Two", "tier": "silver", "balance": 0},
+  {"id": 9007199254740993, "name": "Long Key AB", "tier": "gold", "balance": 1234567890.12}
+]

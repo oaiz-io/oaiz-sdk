@@ -279,3 +279,124 @@ describe("row contract", () => {
     },
   );
 });
+
+const definitionsDirectory = new URL("definitions/", contractDirectory);
+
+/** One select request on the definition whose file it names, or on `removed`, which has no file. */
+interface DefinitionCase {
+  name: string;
+  definition: string;
+  request: JsonValue;
+  want: JsonObject;
+}
+
+/** One definition of the contract: the name a case gives it, its described file and its records. */
+interface ContractDefinition {
+  id: string;
+  described: string;
+  records: string;
+}
+
+const definitionFile = (name: string) => readFileSync(new URL(name, definitionsDirectory), "utf8");
+
+/** Reads the definitions by the name a case gives them, from the files Core checks against its own answers. */
+function readDefinitions(): Map<string, ContractDefinition> {
+  const definitions = new Map<string, ContractDefinition>();
+  const add = (name: string, described: string, records: string) =>
+    definitions.set(name, { id: string(object(parseJson(described), name).get("id"), "definition id"), described, records });
+  for (const name of ["customer", "ticket"]) add(name, definitionFile(`${name}.json`), definitionFile(`${name}.seed.json`));
+  for (const value of array(parseJson(definitionFile("others.json")), "others.json")) {
+    const other = object(value, "others.json", ["file", "definition", "records"]);
+    add(string(other.get("file"), "file"), stringifyJson(other.get("definition")), stringifyJson(other.get("records")));
+  }
+  return definitions;
+}
+
+/** Reads definitions/cases.json and refuses a field at any level that Core's runner does not read. */
+function readDefinitionContract(text: string) {
+  const root = object(parseJson(text), "cases.json", ["app", "member", "removed", "cases"]);
+  const member = object(root.get("member"), "member", ["id", "name", "email"]);
+  return {
+    app: string(root.get("app"), "app"),
+    member: {
+      id: string(member.get("id"), "member id"),
+      name: string(member.get("name"), "member name"),
+      email: string(member.get("email"), "member email"),
+    },
+    removed: string(root.get("removed"), "removed"),
+    cases: array(root.get("cases"), "cases").map((value, index): DefinitionCase => {
+      const fields = object(value, `cases[${index}]`, ["name", "definition", "request", "want"]);
+      const name = string(fields.get("name"), "case name");
+      return {
+        name,
+        definition: string(fields.get("definition"), `${name} definition`),
+        request: fields.get("request") ?? null,
+        want: object(fields.get("want"), `${name} want`, [
+          "status",
+          "slug",
+          "message",
+          "rows",
+          "count",
+          "keys",
+          "linkProblems",
+        ]),
+      };
+    }),
+  };
+}
+
+describe("definition contract", () => {
+  const definitions = readDefinitions();
+  const { app, member, removed, cases } = readDefinitionContract(definitionFile("cases.json"));
+  let folder: TestFolder;
+  let server: OaizTestServer;
+
+  beforeAll(async () => {
+    const files: Record<string, string> = { "members.json": JSON.stringify({ members: [member] }) };
+    for (const { id, described, records } of definitions.values()) {
+      files[`definitions/${id}.json`] = described;
+      files[`definitions/${id}.seed.json`] = records;
+    }
+    folder = await testFolder(files);
+    server = await createTestServer({ directory: folder.directory });
+    // The first request opens the database.
+    await select(definitions.get("customer")!.id, new Map());
+  }, 60_000);
+
+  afterAll(async () => {
+    await server.close();
+    await folder.dispose();
+  });
+
+  const select = (id: string, request: JsonValue) =>
+    server.handle(
+      new Request(`http://app.example.test/__oaiz/api/storage/definitions/${id}/rows/select`, {
+        method: "POST",
+        headers: {
+          cookie: server.sessionCookie(member.id, app), "sec-fetch-site": "same-origin", "x-oaiz-request": "1",
+          "content-type": "application/json",
+        },
+        body: stringifyJson(request),
+      }),
+    );
+
+  it.each(cases.map((contractCase) => [contractCase.name, contractCase] as const))("%s", async (_, contractCase) => {
+    const id = contractCase.definition === "removed" ? removed : definitions.get(contractCase.definition)!.id;
+    const response = await select(id, contractCase.request);
+    const text = await response.text();
+    const want = contractCase.want;
+    expect(response.status, text).toBe(Number(number(want.get("status"), "status")));
+    if (response.status !== 200) {
+      const refusal = object(parseJson(text), "answer");
+      expect(refusal.get("slug"), text).toBe(string(want.get("slug"), "slug"));
+      expect(refusal.get("message"), text).toBe(string(want.get("message"), "message"));
+      return;
+    }
+    const answer = object(parseJson(text), "answer", ["rows", "count", "keys", "linkProblems"]);
+    expect(canonicalRows(answer.get("rows"), true), text).toBe(canonicalRows(want.get("rows"), true));
+    for (const field of ["count", "keys", "linkProblems"]) {
+      expect(answer.has(field), `${field} of ${text}`).toBe(want.has(field));
+      expect(stringifyJson(answer.get(field)), text).toBe(stringifyJson(want.get(field)));
+    }
+  });
+});

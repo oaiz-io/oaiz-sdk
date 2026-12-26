@@ -1,0 +1,22 @@
+{
+  "id": "7e570000-0000-4000-8000-0000000000e2",
+  "name": "Ticket",
+  "key": "id",
+  "title": "title",
+  "fields": [
+    {"name": "id", "type": "integer", "description": ""}, {"name": "title", "type": "text", "description": ""},
+    {"name": "customer_id", "type": "numeric", "description": ""}, {"name": "referrer_id", "type": "bigint", "description": ""},
+    {"name": "parent_id", "type": "integer", "description": ""}, {"name": "vendor_id", "type": "bigint", "description": ""},
+    {"name": "day", "type": "date", "description": ""}, {"name": "asset_id", "type": "uuid", "description": ""},
+    {"name": "rate", "type": "numeric", "description": ""}
+  ],
+  "relationships": [
+    {"name": "Customer", "field": "customer_id", "definitionId": "7e570000-0000-4000-8000-0000000000e1"},
+    {"name": "Referred by", "field": "referrer_id", "definitionId": "7e570000-0000-4000-8000-0000000000e1"},
+    {"name": "Parent", "field": "parent_id", "definitionId": "7e570000-0000-4000-8000-0000000000e2"},
+    {"name": "Vendor", "field": "vendor_id", "definitionId": "7e570000-0000-4000-8000-0000000000e0"},
+    {"name": "Day", "field": "day", "definitionId": "7e570000-0000-4000-8000-0000000000e3"},
+    {"name": "Asset", "field": "asset_id", "definitionId": "7e570000-0000-4000-8000-0000000000e8"},
+    {"name": "Rate", "field": "rate", "definitionId": "7e570000-0000-4000-8000-0000000000e6"}
+  ]
+}

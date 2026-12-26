@@ -14,6 +14,15 @@ const slugDatabaseEditRequired = "storage-database-edit-required";
 const slugFileNotAttachable = "file-not-attachable";
 const slugFileNotFound = "file-not-found";
 const slugFileCellInvalid = "storage-database-file-cell-invalid";
+const slugDefinitionNotFound = "storage-definition-not-found";
+const slugDefinitionReadOutsideView = "storage-definition-read-outside-view";
+const slugDefinitionRecordAmbiguous = "storage-definition-record-ambiguous";
+const slugDefinitionRecordKeyRequired = "storage-definition-record-key-required";
+const slugDefinitionSearchQueryInvalid = "storage-definition-search-query-invalid";
+const slugDefinitionSearchTooWide = "storage-definition-search-too-wide";
+const slugSearchQueryTooLong = "search-query-too-long";
+const slugTableFilterValueInvalid = "storage-table-filter-value-invalid";
+const slugTableResponseTooLarge = "storage-table-response-too-large";
 
 /** One field a request body got wrong, as the OAIZ server's validation answer names it. */
 export interface FieldError {
@@ -66,7 +75,6 @@ export type TableRequestErrorKind =
   | "unsupported"
   | "limit-exceeded"
   | "table-not-found"
-  | "column-not-found"
   | "embed-path-not-found"
   | "relationship-not-found"
   | "relationship-ambiguous"
@@ -84,8 +92,18 @@ export function tableNotFoundError(table: string): RowsRefusal {
   return tableRequestError("table-not-found", `the table ${table} does not exist`);
 }
 
-export function columnNotFoundError(table: string, column: string): RowsRefusal {
-  return tableRequestError("column-not-found", `column ${table}.${column} does not exist`);
+/** A column that a request names and its table does not have. */
+export class ColumnNotFound extends RowsRefusal {
+  constructor(
+    readonly column: string,
+    message: string,
+  ) {
+    super(400, slugTableRequestInvalid, `incorrect-input: ${message}`);
+  }
+}
+
+export function columnNotFoundError(table: string, column: string): ColumnNotFound {
+  return new ColumnNotFound(column, `column ${table}.${column} does not exist`);
 }
 
 export function embedPathNotFoundError(path: string): RowsRefusal {
@@ -122,6 +140,16 @@ export function singularMismatchError(rows: number): RowsRefusal {
   );
 }
 
+/** A statement PostgreSQL refused for a reason in the request. */
+export class StatementRefusal extends RowsRefusal {
+  constructor(
+    readonly sqlState: string,
+    message: string,
+  ) {
+    super(400, slugCustomerSQLFailed, `incorrect-input: ${message}`);
+  }
+}
+
 /**
  * PostgreSQL refusing a compiled statement for a reason in the request. It carries the server's
  * message and hint and never its detail, which can quote a row a row policy hides.
@@ -134,7 +162,7 @@ export function statementFailure(
   let text = `${message} (sqlstate ${sqlState})`;
   if (hint) text += `\nHint: ${hint}`;
   if (sqlState === "42501") return forbidden(text, slugCustomerSQLPermissionDenied);
-  return incorrectInput(text, slugCustomerSQLFailed);
+  return new StatementRefusal(sqlState, text);
 }
 
 /** Limit `set_config('statement_timeout')` applies. The refusal names this value. */
@@ -196,4 +224,78 @@ export function fileNotFoundError(): RowsRefusal {
 /** A malformed file cell encountered during row hydration. */
 export function fileCellInvalidError(message: string): RowsRefusal {
   return externalService(message, slugFileCellInvalid);
+}
+
+export function definitionNotFoundError(): RowsRefusal {
+  return notFound("the definition was not found", slugDefinitionNotFound);
+}
+
+/**
+ * Rebuilds the refusal of a definition read, so that it names no table of the test database and
+ * repeats no text of PostgreSQL.
+ */
+export function definitionReadError(error: unknown): unknown {
+  if (error instanceof ColumnNotFound)
+    return new ColumnNotFound(error.column, `column ${error.column} does not exist in this definition`);
+  if (error instanceof StatementRefusal) {
+    return new StatementRefusal(
+      error.sqlState,
+      `a value in the definition's view could not be read (sqlstate ${error.sqlState})`,
+    );
+  }
+  return error;
+}
+
+/** A read that would leave the definition's view, and a link of a form that no read follows. */
+export function definitionOutsideViewError(
+  message = "a definition read cannot leave its view",
+): RowsRefusal {
+  return incorrectInput(message, slugDefinitionReadOutsideView);
+}
+
+/** Two records with one key. */
+export class RecordAmbiguous extends RowsRefusal {
+  constructor() {
+    super(
+      409,
+      slugDefinitionRecordAmbiguous,
+      "conflict: multiple visible records matched this key; ask an Owner of the definition to make the view key unique",
+    );
+  }
+}
+
+export function recordKeyRequiredError(): RowsRefusal {
+  return incorrectInput(
+    "record key is required and must be valid UTF-8",
+    slugDefinitionRecordKeyRequired,
+  );
+}
+
+export function recordKeyInvalidError(column: string, expected: string): RowsRefusal {
+  return incorrectInput(`invalid ${expected} for key ${column}`, slugTableFilterValueInvalid);
+}
+
+export function searchQueryInvalidError(): RowsRefusal {
+  return incorrectInput(
+    "search query must be valid UTF-8 without NUL bytes",
+    slugDefinitionSearchQueryInvalid,
+  );
+}
+
+export function searchQueryTooLongError(): RowsRefusal {
+  return incorrectInput("search query exceeds maximum length", slugSearchQueryTooLong);
+}
+
+export function searchTooWideError(maxColumns: number, columns: number): RowsRefusal {
+  return incorrectInput(
+    `text search works only in views with at most ${maxColumns} output columns (this view has ${columns}); reads without search text and reads by key still work`,
+    slugDefinitionSearchTooWide,
+  );
+}
+
+export function responseTooLargeError(): RowsRefusal {
+  return incorrectInput(
+    "the response is larger than 8 MiB; select fewer columns or rows",
+    slugTableResponseTooLarge,
+  );
 }

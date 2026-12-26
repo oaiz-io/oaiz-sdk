@@ -6,19 +6,33 @@ import { createTestAuth } from "./auth";
 import { createTestBucketStore, fileStoreNotEnabled, refuseCrossSiteBucketRequest } from "./buckets";
 import { openTestDatabase, type TestDatabase } from "./database";
 import { createTestDatabaseFileStore } from "./database-files";
+import {
+  definitionsSchema,
+  fillDefinitions,
+  openDefinitions,
+  parseDefinitions,
+  type TestDefinition,
+} from "./definitions";
 import { createTestFileStore } from "./files";
 import { parseJson, stringifyJson, type JsonValue } from "./json";
 import { defaultGrant, parseMembers, type OaizTestMembers } from "./members";
+import { readDefinitionRows, type DefinitionRows } from "./rows/definition-read";
 import { RowsRefusal } from "./rows/errors";
 import { runRowsRequest, type RowsCaller } from "./rows/execute";
 import { runFunctionCall } from "./rows/functions";
-import { decodeFunctionCall, decodeRowsRequest, type RowsOperation } from "./rows/request";
+import {
+  decodeDefinitionSelect,
+  decodeFunctionCall,
+  decodeRowsRequest,
+  type RowsOperation,
+} from "./rows/request";
 import type { TableReadResult } from "./rows/table";
 
 export interface OaizTestServerOptions {
   /**
    * The app's tests folder: `databases/<id>.sql` is the schema of the database with that id,
-   * `databases/<id>.seed.sql` its seed, and `members.json` who can sign in.
+   * `databases/<id>.seed.sql` its seed, `definitions/<id>.json` the definition with that id,
+   * `definitions/<id>.seed.json` its records, and `members.json` who can sign in.
    */
   directory: string;
 }
@@ -33,7 +47,8 @@ export interface OaizTestServer {
   sessionCookie(memberId: string, clientId: string): string;
   /**
    * Reads the folder again, then empties every open database and runs its seed. A database whose
-   * schema file changed is built again; one whose schema file is gone is closed.
+   * schema file changed is built again; one whose schema file is gone is closed. The records of
+   * definitions come back the same way.
    */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -44,6 +59,8 @@ const apiPrefix = "/__oaiz/api";
 
 const rowsRoute =
   /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/rows\/(select|insert|upsert|update|delete)$/;
+
+const definitionRowsRoute = /^\/__oaiz\/api\/storage\/definitions\/([^/]+)\/rows\/select$/;
 
 const functionCallRoute = /^\/__oaiz\/api\/storage\/databases\/([^/]+)\/functions\/call$/;
 
@@ -83,7 +100,7 @@ const appNotFound = { message: "app not found", slug: "app-not-found" };
 const unsupported = {
   slug: "test-mode-unsupported",
   message:
-    "OAIZ test mode runs sign-in, the app's user list, row requests, function calls, file uploads and event publishing only. Tools, workflow runs, model calls, embeddings and chat need OAIZ.",
+    "OAIZ test mode runs sign-in, the app's user list, row requests, record reads, function calls, file uploads and event publishing only. Tools, workflow runs, model calls, embeddings and chat need OAIZ.",
 };
 
 /** The OAIZ server's answer for a database the app holds no grant on. */
@@ -106,16 +123,32 @@ interface TestAvatar {
   url: string;
 }
 
-/** What the folder holds: the members file, loaded avatars, and every database's files, by lower-case id. */
+/**
+ * What the folder holds: the members file, loaded avatars, and every database's files and every
+ * definition, by lower-case id.
+ */
 interface TestFiles {
   members: OaizTestMembers;
   avatars: Map<string, TestAvatar>;
   databases: Map<string, DatabaseFiles>;
+  definitions: Map<string, TestDefinition>;
 }
 
-/** A database the server has built, from schemaSQL. */
+/** The key of the one database that holds the records of every definition; any other key is an id. */
+const definitionsKey = Symbol("definitions");
+
+type DatabaseKey = string | typeof definitionsKey;
+
+/** How one database is built: another schema needs a new database, and seed starts its rows again. */
+interface DatabaseSource {
+  schema: string;
+  open(): Promise<TestDatabase>;
+  seed(database: TestDatabase): Promise<void>;
+}
+
+/** A database the server has built, from schema. */
 interface OpenDatabase {
-  schemaSQL: string;
+  schema: string;
   database: Promise<TestDatabase>;
 }
 
@@ -125,32 +158,51 @@ interface OpenDatabase {
  */
 export async function createTestServer(options: OaizTestServerOptions): Promise<OaizTestServer> {
   let files = await readTestFiles(options.directory);
-  const open = new Map<string, OpenDatabase>();
+  const open = new Map<DatabaseKey, OpenDatabase>();
 
-  const build = (id: string, database: DatabaseFiles): OpenDatabase => {
+  const sourceOf = (key: DatabaseKey): DatabaseSource | undefined => {
+    if (key === definitionsKey) {
+      const { definitions } = files;
+      if (definitions.size === 0) return undefined;
+      return {
+        schema: definitionsSchema(definitions),
+        open: () => openDefinitions(definitions),
+        seed: (database) => fillDefinitions(database, definitions),
+      };
+    }
+    const database = files.databases.get(key);
+    if (database === undefined) return undefined;
+    return {
+      schema: database.schemaSQL,
+      open: () => openTestDatabase(database.schemaSQL, databaseFile(key, ".sql")),
+      seed: (opened) => seed(opened, key, database.seedSQL),
+    };
+  };
+
+  const build = (key: DatabaseKey, source: DatabaseSource): OpenDatabase => {
     const built = (async () => {
-      const opened = await openTestDatabase(database.schemaSQL, databaseFile(id, ".sql"));
+      const opened = await source.open();
       try {
-        await seed(opened, id, database.seedSQL);
+        await source.seed(opened);
       } catch (error) {
         await opened.close();
         throw error;
       }
       return opened;
     })();
-    const entry = { schemaSQL: database.schemaSQL, database: built };
+    const entry = { schema: source.schema, database: built };
     // A database that fails to build is not kept, so the next request builds it again from its files.
     built.catch(() => {
-      if (open.get(id) === entry) open.delete(id);
+      if (open.get(key) === entry) open.delete(key);
     });
-    open.set(id, entry);
+    open.set(key, entry);
     return entry;
   };
 
-  const databaseFor = (id: string): Promise<TestDatabase> | undefined => {
-    const database = files.databases.get(id);
-    if (database === undefined) return undefined;
-    return (open.get(id) ?? build(id, database)).database;
+  const databaseFor = (key: DatabaseKey): Promise<TestDatabase> | undefined => {
+    const source = sourceOf(key);
+    if (source === undefined) return undefined;
+    return (open.get(key) ?? build(key, source)).database;
   };
 
   const auth = createTestAuth(
@@ -162,14 +214,13 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
   const bucketStore = createTestBucketStore(() => files.members.buckets ?? [], () => files.members.grants);
 
   /**
-   * Signs the request in, reads its body with decode before it looks the database up, as the OAIZ server
-   * does, and answers what run returns as a 200 JSON body, or the OAIZ server's refusal.
+   * Signs the request in and answers what run makes of its body as a 200 JSON body, or the OAIZ
+   * server's refusal.
    */
-  async function storageRequest<Decoded>(
+  async function signedInRequest(
     request: Request,
-    id: string,
-    decode: (body: string) => Decoded,
-    run: (database: TestDatabase, caller: RowsCaller, decoded: Decoded, sessionId: string) => Promise<string>,
+    capability: RowsCaller["capability"],
+    run: (body: string, caller: RowsCaller, sessionId: string) => Promise<string>,
   ): Promise<Response> {
     const signedIn = auth.authenticate(request);
     if (signedIn instanceof Response) return signedIn;
@@ -177,14 +228,11 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
       subject: signedIn.member.id,
       organisationRole: signedIn.member.role ?? "member",
       teams: signedIn.member.teams ?? [],
-      capability: files.members.grants[id] ?? defaultGrant,
+      capability,
       app: signedIn.clientId,
     };
     try {
-      const decoded = decode(await request.text());
-      const database = databaseFor(id);
-      if (database === undefined) return json(404, databaseNotFound);
-      return new Response(await run(await database, caller, decoded, signedIn.id), {
+      return new Response(await run(await request.text(), caller, signedIn.id), {
         status: 200,
         headers: { "content-type": "application/json; charset=utf-8" },
       });
@@ -193,6 +241,26 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
       throw error;
     }
   }
+
+  /** Reads the body with decode before it looks the database up, as the OAIZ server does. */
+  const storageRequest = <Decoded>(
+    request: Request,
+    id: string,
+    decode: (body: string) => Decoded,
+    run: (database: TestDatabase, caller: RowsCaller, decoded: Decoded, sessionId: string) => Promise<string>,
+  ) =>
+    signedInRequest(request, files.members.grants[id] ?? defaultGrant, async (body, caller, sessionId) => {
+      const decoded = decode(body);
+      const database = databaseFor(id);
+      if (database === undefined) throw new RowsRefusal(404, databaseNotFound.slug, databaseNotFound.message);
+      return run(await database, caller, decoded, sessionId);
+    });
+
+  const definitionRows = (request: Request, id: string) =>
+    signedInRequest(request, "view", async (body, caller) => {
+      const source = { definitions: files.definitions, database: () => databaseFor(definitionsKey)! };
+      return definitionRowsBody(await readDefinitionRows(source, caller, id, decodeDefinitionSelect(body)));
+    });
 
   const rows = (request: Request, id: string, operation: RowsOperation) =>
     storageRequest(
@@ -303,25 +371,25 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
     bucketStore.reset();
     files = await readTestFiles(options.directory);
     const waiting: Promise<unknown>[] = [];
-    for (const [id, entry] of [...open]) {
-      const database = files.databases.get(id);
-      if (database !== undefined && database.schemaSQL === entry.schemaSQL) {
+    for (const [key, entry] of [...open]) {
+      const source = sourceOf(key);
+      if (source !== undefined && source.schema === entry.schema) {
         // A database whose reset fails refuses all later work, so the next request builds it
         // again from its files.
         waiting.push(
           entry.database
-            .then((opened) => seed(opened, id, database.seedSQL))
+            .then((opened) => source.seed(opened))
             .catch(async (error: unknown) => {
-              if (open.get(id) === entry) open.delete(id);
+              if (open.get(key) === entry) open.delete(key);
               await closeQuietly(entry);
               throw error;
             }),
         );
         continue;
       }
-      open.delete(id);
+      open.delete(key);
       waiting.push(closeQuietly(entry));
-      if (database !== undefined) waiting.push(build(id, database).database);
+      if (source !== undefined) waiting.push(build(key, source).database);
     }
     await Promise.all(waiting);
   }
@@ -331,8 +399,9 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
       const path = new URL(request.url).pathname;
       const route = rowsRoute.exec(path);
       const functionRoute = route ? null : functionCallRoute.exec(path);
-      if (route || functionRoute) {
-        // The OAIZ server registers the rows and function call routes for POST only; its router answers any
+      const definitionRoute = definitionRowsRoute.exec(path);
+      if (route || functionRoute || definitionRoute) {
+        // The OAIZ server registers the rows, record and function call routes for POST only; its router answers any
         // other method with this 404.
         if (request.method !== "POST") {
           return new Response("404 page not found", {
@@ -343,6 +412,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
         if (route) {
           return rows(request, databaseId(route[1]), route[2] as RowsOperation);
         }
+        if (definitionRoute) return definitionRows(request, databaseId(definitionRoute[1]));
         return callFunction(request, databaseId(functionRoute![1]));
       }
       const usersRoute = appUsersRoute.exec(path);
@@ -557,7 +627,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
   };
 }
 
-/** The database id a path names, as the folder keys it. */
+/** The database or definition id a path names, as the folder keys it. */
 function databaseId(segment: string): string {
   return decodeSegment(segment).toLowerCase();
 }
@@ -593,8 +663,34 @@ async function seed(database: TestDatabase, id: string, seedSQL: string): Promis
 }
 
 /**
- * Reads members.json and databases/. No members file is a test organisation with no members, and
- * no databases folder an app with no databases. A seed file needs its schema file.
+ * Reads the files of one folder that end in suffix or in seedSuffix, as text by the rest of their
+ * lower-case name. No folder holds no files.
+ */
+async function readSeededFolder(folder: string, suffix: string, seedSuffix: string) {
+  let names: string[];
+  try {
+    names = await readdir(folder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    names = [];
+  }
+  const files = new Map<string, string>();
+  const seeds = new Map<string, string>();
+  for (const name of names.sort()) {
+    const lower = name.toLowerCase();
+    if (lower.endsWith(seedSuffix)) {
+      seeds.set(lower.slice(0, -seedSuffix.length), await readFile(join(folder, name), "utf8"));
+    } else if (lower.endsWith(suffix)) {
+      files.set(lower.slice(0, -suffix.length), await readFile(join(folder, name), "utf8"));
+    }
+  }
+  return { files, seeds };
+}
+
+/**
+ * Reads members.json, databases/ and definitions/. No members file is a test organisation with no
+ * members, and no databases folder an app with no databases. A seed file needs its schema file or
+ * its definition file.
  */
 async function readTestFiles(directory: string): Promise<TestFiles> {
   const membersText = await readOptional(join(directory, "members.json"));
@@ -603,24 +699,7 @@ async function readTestFiles(directory: string): Promise<TestFiles> {
       ? { teams: [], members: [], grants: {} }
       : parseMembers(membersText, "tests/members.json");
 
-  const folder = join(directory, "databases");
-  let names: string[];
-  try {
-    names = await readdir(folder);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    names = [];
-  }
-  const schemas = new Map<string, string>();
-  const seeds = new Map<string, string>();
-  for (const name of names.sort()) {
-    const lower = name.toLowerCase();
-    if (lower.endsWith(".seed.sql")) {
-      seeds.set(lower.slice(0, -".seed.sql".length), await readFile(join(folder, name), "utf8"));
-    } else if (lower.endsWith(".sql")) {
-      schemas.set(lower.slice(0, -".sql".length), await readFile(join(folder, name), "utf8"));
-    }
-  }
+  const { files: schemas, seeds } = await readSeededFolder(join(directory, "databases"), ".sql", ".seed.sql");
   const databases = new Map<string, DatabaseFiles>();
   for (const [id, schemaSQL] of schemas) {
     databases.set(id, { schemaSQL, seedSQL: seeds.get(id) ?? "" });
@@ -630,6 +709,8 @@ async function readTestFiles(directory: string): Promise<TestFiles> {
       throw new Error(`${databaseFile(id, ".seed.sql")} has no schema file ${databaseFile(id, ".sql")}`);
     }
   }
+  const described = await readSeededFolder(join(directory, "definitions"), ".json", ".seed.json");
+  const definitions = parseDefinitions(described.files, described.seeds);
   const avatars = new Map<string, TestAvatar>();
   const rootDir = resolve(directory);
   for (const member of members.members) {
@@ -648,7 +729,7 @@ async function readTestFiles(directory: string): Promise<TestFiles> {
     });
   }
 
-  return { members, avatars, databases };
+  return { members, avatars, databases, definitions };
 }
 
 function avatarContentType(filePath: string): string {
@@ -698,6 +779,16 @@ function rowsBody(
   }
   const count = result.total === null ? "" : `,"count":${result.total}`;
   return `{"rows":${stringifyJson(rows)}${count}}`;
+}
+
+/** The records a read returned, encoded as rowsBody encodes rows. */
+function definitionRowsBody({ rows, count, keys, linkProblems }: DefinitionRows): string {
+  const optional = [
+    ["count", count],
+    ["keys", keys && stringifyJson(keys)],
+    ["linkProblems", linkProblems && stringifyJson(linkProblems)],
+  ].map(([name, text]) => (text === undefined ? "" : `,"${name}":${text}`));
+  return `{"rows":${stringifyJson(rows)}${optional.join("")}}`;
 }
 
 /**

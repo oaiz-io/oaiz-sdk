@@ -121,7 +121,18 @@ type DeleteArgs<Database extends GenericDatabase, Table extends string> =
   Table extends TableName<Database> ? [options?: OaizDeleteOptions] : [view: never];
 
 /** Reads one definition's records. */
-export interface OaizRecord extends Pick<OaizQueryBuilder<any, string>, "select"> {
+export interface OaizRecord {
+  /**
+   * Reads records with these fields, `*` for all of them. A linked record is named by the field
+   * that holds its key, with its columns: `select("title, customer:customer_id(name)")` answers
+   * `customer` as `{ name }`, or as null when the field is empty or the caller sees no such record.
+   * It is also null when the link could not be read, so check `linkProblems` before showing "none":
+   * `unavailable` (no access to the linked definition, or it is gone), `failed` (may work later) or
+   * `duplicate` (two records have the key). A link gives no access to the linked definition.
+   * One read follows links to at most 5 different definitions, and no link inside a link. It filters
+   * and sorts on the record's own fields: `.eq("customer_id", id)` reads the tickets of one customer.
+   */
+  select: OaizQueryBuilder<any, string>["select"];
   /**
    * Reads the records with these keys in one request: at most 100 different keys. The answer has
    * one entry for each key, in the same order. An entry is null when its key is null or undefined,
@@ -204,7 +215,7 @@ class RecordQueryBuilder implements OaizRecord {
         }
         return byKey.get(String(key)) ?? null;
       });
-      return { data, error: null, count: null, status: 200 };
+      return { data, error: null, count: null, status: 200, ...linkProblemsOf(answer) };
     } catch (error) {
       return failureFrom(error);
     }
@@ -638,7 +649,13 @@ export class OaizFilterBuilder<
     if (returnsRows) {
       data = this.singleValue ? (rows[0] ?? null) : rows;
     }
-    return { data, error: null, count: answer.count ?? null, status: 200 };
+    return {
+      data,
+      error: null,
+      count: answer.count ?? null,
+      status: 200,
+      ...linkProblemsOf(answer),
+    };
   }
 
   private send(): Promise<DtoStorageDatabaseRows> {
@@ -720,6 +737,11 @@ export class OaizFilterBuilder<
       }
     }
   }
+}
+
+/** The answer's `linkProblems`, and no such field when it has none. */
+function linkProblemsOf({ linkProblems }: DtoStorageDatabaseRows): Pick<DtoStorageDatabaseRows, "linkProblems"> {
+  return linkProblems === undefined ? {} : { linkProblems };
 }
 
 function databaseTarget(
