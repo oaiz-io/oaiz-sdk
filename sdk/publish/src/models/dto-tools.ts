@@ -30,6 +30,7 @@ export const DtoTools = {
   FirecrawlScrape: "firecrawl_scrape",
   FirecrawlSearch: "firecrawl_search",
   FormAnswerFinalize: "form_answer_finalize",
+  FormSendOutCreate: "form_send_out_create",
   GenerateDocument: "generate_document",
   GenerateImage: "generate_image",
   GeoAudit: "geo_audit",
