@@ -826,6 +826,16 @@
       "want": {"status": 400, "slug": "storage-table-request-invalid"}
     },
     {
+      "name": "select_repeated_stars_that_fill_the_columns_of_one_select", "member": "7e570000-0000-4000-8000-0000000000b1", "operation": "select",
+      "request": {"table": "tasks", "select": "*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,id,id,id,id,id,id,id,id", "limit": 0},
+      "want": {"status": 200, "rows": []}
+    },
+    {
+      "name": "error_repeated_stars_past_the_columns_of_one_select", "member": "7e570000-0000-4000-8000-0000000000b1", "operation": "select", "kind": "limit-exceeded",
+      "request": {"table": "tasks", "select": "*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*"},
+      "want": {"status": 400, "slug": "storage-table-request-invalid"}
+    },
+    {
       "name": "error_too_many_order_terms", "member": "7e570000-0000-4000-8000-0000000000b1", "operation": "select", "kind": "limit-exceeded",
       "request": {"table": "tasks", "order": [{"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}, {"column": "id"}]},
       "want": {"status": 400, "slug": "storage-table-request-invalid"}

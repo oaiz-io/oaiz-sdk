@@ -27,6 +27,7 @@ import {
   maxTableInValues,
   maxTableNodeRows,
   maxTableOrderTerms,
+  maxTableSelectColumns,
   maxTableWriteKeySets,
   validateTableAlias,
   type TableAggregate,
@@ -191,8 +192,17 @@ class TableReadResolver {
       embeds: [],
       filter: emptyFilter(),
     };
-    for (const item of items.length === 0 ? [{ star: true }] : items) {
+    // Bounded before the columns are added, because one star adds every column of the table. An
+    // embed with columns returns one column of its parent.
+    let returned = 0;
+    for (const item of items.length === 0 ? [{ star: true } as TableSelectItem] : items) {
       requireOneSelectForm(item);
+      if (item.star) returned += table.columns.length;
+      else if (item.embed === undefined || item.embed.select.length > 0) returned++;
+      if (returned > maxTableSelectColumns)
+        throw limitError(
+          `the select returns more than ${maxTableSelectColumns} columns for one table`,
+        );
       if (item.star) {
         for (const column of table.columns) {
           node.columns.push({

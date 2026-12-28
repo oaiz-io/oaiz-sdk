@@ -7,6 +7,10 @@ import { tableRequestError } from "./errors";
 export const maxTableEmbedDepth = 3;
 /** How many embeds one request may name in total. */
 export const maxTableEmbeds = 12;
+/** How many columns PostgreSQL returns from one SELECT, so it bounds each table of a request. */
+export const maxTableSelectColumns = 1664;
+/** How many items the requested table and its embeds can select together. */
+export const maxTableSelectItems = (maxTableEmbeds + 1) * maxTableSelectColumns;
 /** Every condition of the request, embedded filters included. */
 export const maxTableFilterConditions = 64;
 /** How many values one in list may carry. */

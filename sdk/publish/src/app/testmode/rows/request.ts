@@ -15,6 +15,7 @@ import {
   emptyFilter,
   maxTableEmbedDepth,
   maxTableFilterConditions,
+  maxTableSelectItems,
   type TableAggregate,
   type TableCondition,
   type TableCount,
@@ -764,6 +765,8 @@ class RowSelectParser {
   private readonly input: string[];
   private position = 0;
   private depth = 0;
+  /** What all the lists of the select hold. */
+  private items = 0;
 
   constructor(
     private readonly text: string,
@@ -852,6 +855,10 @@ class RowSelectParser {
     this.skipSpace();
     if (this.atEnd() || this.peek() === ")") return items;
     for (;;) {
+      // The number of items built is bounded here; the text itself was read whole.
+      this.items++;
+      if (this.items > maxTableSelectItems)
+        throw invalidRowsRequest(`the select has more than ${maxTableSelectItems} items`);
       items.push(this.selectItem());
       this.skipSpace();
       if (!this.consume(",")) return items;

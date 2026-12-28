@@ -436,11 +436,13 @@ class LinkRead {
     keys: string[],
   ): Promise<Map<string, JsonObject> | LinkProblem> {
     if (!reader.has(target)) return "unavailable";
-    // Plain names, so links that give two columns one output name cannot mix.
+    // Plain names, so links that give two columns one output name cannot mix. Each is read once, in
+    // the order of the select.
     const items = links.flatMap(({ written }) => written.select);
-    const columns = [...new Set(items.flatMap((item) => (item.star ? [] : [item.column!])))];
-    const select: TableSelectItem[] = columns.map((column) => ({ column }));
-    if (items.some((item) => item.star)) select.push({ star: true });
+    const columns = new Set(items.map((item) => (item.star ? undefined : item.column!)));
+    const select = [...columns].map(
+      (column): TableSelectItem => (column === undefined ? { star: true } : { column }),
+    );
     try {
       const found = await reader.byKey(reader.definition(target), keys, () => select, true);
       return new Map(found.map(({ key, row }) => [key, row]));
