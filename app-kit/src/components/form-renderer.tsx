@@ -493,6 +493,8 @@ export interface FormRendererHandle {
    * `onComplete` with the current values, whatever page is shown.
    */
   submit: () => void;
+  /** Goes to the last page, which has the submit button and the `submitNote`. */
+  showLastPage: () => void;
 }
 
 /** Key and error code for one failed validation check, without any answer value. */
@@ -532,6 +534,8 @@ export interface FormRendererProps {
   onDeleteDraft?: () => void;
   onCancel?: () => void;
   changing?: boolean;
+  /** What a person reads before they send, above the submit button of the last page. */
+  submitNote?: ReactNode;
   onComplete?: (values: FormValues) => void;
   onValidationFailed?: (failures: readonly FormValidationFailure[]) => void;
   onPageChange?: (pageIndex: number, pageKey: string) => void;
@@ -1009,6 +1013,7 @@ export function FormRenderer({
   onDeleteDraft,
   onCancel,
   changing = false,
+  submitNote,
   onComplete,
   onValidationFailed,
   onPageChange,
@@ -1719,7 +1724,10 @@ export function FormRenderer({
     onComplete?.(values);
   }
 
-  useImperativeHandle(ref, () => ({ submit: submitAnswer }));
+  useImperativeHandle(ref, () => ({
+    submit: submitAnswer,
+    showLastPage: () => goToPage(visiblePages.length - 1),
+  }));
 
   function incompleteInputs(changedKey?: string, removed = -1) {
     // Partial native edits can leave the value empty without firing a change.
@@ -2047,6 +2055,8 @@ export function FormRenderer({
             {messages.previewValidNotice}
           </Text>
         )}
+
+        {mode === 'answer' && isLastPage && submitNote}
 
         {(!readOnly || hasMultiplePages) && (
           <div

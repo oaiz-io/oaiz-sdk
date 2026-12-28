@@ -45,6 +45,11 @@ export interface FormPageMessages {
   resumeLinkGoneText: string;
   startEmptyForm: string;
   resumeLinkGoneWhileWriting: string;
+  linkUsedTitle: string;
+  linkUsedText: string;
+  linkUsedWhileWriting: string;
+  linkAnonymous: string;
+  linkNotAnonymous: string;
   versionChanged: string;
   draftsOff: string;
   notSent: string;
@@ -98,6 +103,14 @@ export const DEFAULT_FORM_PAGE_MESSAGES: FormPageMessages = {
   startEmptyForm: 'Start an empty form',
   resumeLinkGoneWhileWriting:
     'Your personal link no longer works. Its answers may already be sent. What you wrote is still here, and you can send it.',
+  linkUsedTitle: 'This link has already been used',
+  linkUsedText:
+    'Each personal link takes one answer. Ask for a new link if you need to answer again.',
+  linkUsedWhileWriting:
+    'Your personal link has already been used. What you wrote is still here, and you can send it. A new answer will then not be connected to the message you got.',
+  linkAnonymous:
+    'Your answer is anonymous. It is not linked to the address this form was sent to.',
+  linkNotAnonymous: 'The sender can see that this answer came from your link.',
   versionChanged:
     'This form has changed. Check your answers before you send them.',
   draftsOff:
@@ -161,6 +174,14 @@ export const SWEDISH_FORM_PAGE_MESSAGES: FormPageMessages = {
   startEmptyForm: 'Börja på ett tomt formulär',
   resumeLinkGoneWhileWriting:
     'Din personliga länk fungerar inte längre. Svaren kan redan vara skickade. Det du har skrivit finns kvar här, och du kan skicka det.',
+  linkUsedTitle: 'Länken har redan använts',
+  linkUsedText:
+    'Varje personlig länk tar emot ett svar. Be om en ny länk om du behöver svara igen.',
+  linkUsedWhileWriting:
+    'Din personliga länk har redan använts. Det du har skrivit finns kvar här, och du kan skicka det. Ett nytt svar kopplas då inte till meddelandet du fick.',
+  linkAnonymous:
+    'Ditt svar är anonymt. Det kopplas inte till adressen som formuläret skickades till.',
+  linkNotAnonymous: 'Avsändaren kan se att det här svaret kom från din länk.',
   versionChanged:
     'Formuläret har ändrats. Kontrollera dina svar innan du skickar dem.',
   draftsOff:
@@ -415,7 +436,7 @@ export interface FormPageResumeLinkGoneProps extends FormPageStateProps {
   onStartEmpty: () => void;
 }
 
-/** In `FormPageShell`, for a personal link that has expired or was used. */
+/** In `FormPageShell`, for the link of a saved draft that has expired or was sent. */
 export function FormPageResumeLinkGone({
   onStartEmpty,
   ...page
@@ -432,6 +453,48 @@ export function FormPageResumeLinkGone({
         </Button>
       }
     />
+  );
+}
+
+/** In `FormPageShell`, for the personal link of a send-out that has taken its answer. */
+export function FormPageLinkUsed(page: FormPageStateProps) {
+  const { messages } = pageCatalog(page);
+  return (
+    <ShellState
+      {...page}
+      title={messages.linkUsedTitle}
+      description={messages.linkUsedText}
+    />
+  );
+}
+
+export interface FormPageLinkNoteProps extends FormPageLanguage {
+  /** The element that can take focus when the note is new to the person. */
+  ref?: Ref<HTMLParagraphElement>;
+  /** Whether the send-out of the link is anonymous. */
+  anonymous: boolean;
+}
+
+/**
+ * What the sender can see of an answer through the personal link of a send-out.
+ * It goes in `submitNote` of `FormRenderer`.
+ */
+export function FormPageLinkNote({
+  ref,
+  anonymous,
+  ...language
+}: FormPageLinkNoteProps) {
+  const { messages, text } = pageCatalog(language);
+  return (
+    <Text
+      ref={ref}
+      {...text}
+      tabIndex={-1}
+      variant="muted"
+      className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {anonymous ? messages.linkAnonymous : messages.linkNotAnonymous}
+    </Text>
   );
 }
 
@@ -489,6 +552,7 @@ export type FormPageNoticeState =
   | 'closed'
   | 'gone'
   | 'resumeLinkGone'
+  | 'linkUsed'
   | 'versionChanged'
   | 'draftsOff'
   | 'tooLarge'
@@ -556,6 +620,7 @@ export function FormPageNotice({
       case 'gone':
         return <ErrorState error={{ message: messages.goneWhileWriting }} />;
       case 'resumeLinkGone':
+      case 'linkUsed':
       case 'versionChanged':
       case 'draftsOff':
       case 'changeNotIncluded':
@@ -564,7 +629,9 @@ export function FormPageNotice({
             <AlertDescription>
               {state === 'resumeLinkGone'
                 ? messages.resumeLinkGoneWhileWriting
-                : messages[state]}
+                : state === 'linkUsed'
+                  ? messages.linkUsedWhileWriting
+                  : messages[state]}
             </AlertDescription>
           </Alert>
         );

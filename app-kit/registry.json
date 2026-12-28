@@ -2105,7 +2105,7 @@
       "name": "form-page",
       "type": "registry:component",
       "title": "Form page",
-      "description": "FormPageShell, the page around a form that anyone can answer, with the organisation's logo and a fixed footer; its closed, closed for today, not found, too many visits, load failure and used personal link states; FormPageNotice, a message above a kept form; and FormResumeLinkDialog, which shows a personal link once. In English and Swedish",
+      "description": "FormPageShell, the page around a form that anyone can answer, with the organisation's logo and a fixed footer; its closed, closed for today, not found, too many visits, load failure, expired draft link and used personal link states; FormPageNotice, a message above a kept form; and FormResumeLinkDialog, which shows a personal link once. In English and Swedish",
       "dependencies": [
         "lucide-react@^1.51.0"
       ],
@@ -2132,7 +2132,7 @@
           "type": "registry:component"
         }
       ],
-      "docs": "Put FormRenderer, FormReceipt or a closed state inside FormPageShell, and FormPageNotice in its notice. The footer with the organisation's name always shows. With embedded, the shell has no logo; leave out onLanguageChange on FormRenderer too."
+      "docs": "Put FormRenderer, FormReceipt or a closed state inside FormPageShell, and FormPageNotice in its notice. FormPageLinkNote goes in submitNote of FormRenderer. The footer with the organisation's name always shows. With embedded, the shell has no logo; leave out onLanguageChange on FormRenderer too."
     },
     {
       "name": "logo",
