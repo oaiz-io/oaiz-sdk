@@ -6,6 +6,7 @@ export interface DtoActionExecutionRunSummary {
   durationMs?: number;
   emittedOutput: boolean;
   executionUuids: string[] | null;
+  failedToolCallCount?: number;
   jobs: models.DtoActionExecutionRunJobSummary[] | null;
   movedFromWorkflowVersionNumber?: number;
   organisationUuid: string;
