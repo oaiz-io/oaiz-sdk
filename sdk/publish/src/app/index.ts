@@ -66,6 +66,8 @@ export { OaizLLM } from "./llm";
 export type { OaizLLMCallResult } from "./llm";
 export { OaizRuns } from "./runs";
 export type { OaizRun, OaizRunFile, OaizRunFollowOptions, OaizRunGetOptions, OaizRunProgress, OaizRunStart, OaizRunStreamOptions } from "./runs";
+export { OaizTasks } from "./tasks";
+export type { OaizTaskRef, OaizTaskSendBackOptions, OaizTaskSendBackPreview } from "./tasks";
 export { OaizTools } from "./tools";
 export { connectWidget } from "./widget";
 export type {
@@ -117,8 +119,10 @@ export type {
   DtoActionLogOutput,
   DtoActionOutput,
   DtoActionType,
+  DtoAISchemaType,
   DtoAgentIntegrationToolDTO,
   DtoAgentToolDTO,
+  DtoAnswerHumanWorkTaskRequest,
   DtoAppAvailableVersion,
   DtoAppBuildHandoff,
   DtoAppChatApprovalRequest,
@@ -239,6 +243,16 @@ export type {
   DtoGoalRollingWindow,
   DtoGoalRollingWindowUnit,
   DtoGoalTimeBucket,
+  DtoHumanWorkSubjectKind,
+  DtoHumanWorkTaskAnswer,
+  DtoHumanWorkTaskAnswerField,
+  DtoHumanWorkTaskAssignee,
+  DtoHumanWorkTaskDetail,
+  DtoHumanWorkTaskList,
+  DtoHumanWorkTaskMoveResult,
+  DtoHumanWorkTaskPermissions,
+  DtoHumanWorkTaskStatus,
+  DtoHumanWorkTaskSummary,
   DtoInitiateIntegrationProviderMetadata,
   DtoInitiateIntegrationRequest,
   DtoInitiateIntegrationStatus,
@@ -293,6 +307,8 @@ export type {
   DtoProvisionFieldValidation,
   DtoProvisionSchema,
   DtoPublishEventTypeDTO,
+  DtoReassignHumanWorkTaskRequest,
+  DtoReleaseHumanWorkTaskRequest,
   DtoRequestToolAccessToolInput,
   DtoRequestToolAccessToolType,
   DtoResourceAccessChangeCapability,
@@ -320,6 +336,7 @@ export type {
   DtoStorageRowOrder,
   DtoStorageToolDTO,
   DtoStorageToolDefinitionDTO,
+  DtoTakeHumanWorkTaskRequest,
   DtoTargetDirection,
   DtoTestRunFlags,
   DtoTestRunJobResult,
@@ -359,7 +376,11 @@ export type {
   DtoWorkflowRun,
   DtoWorkflowRunEvent,
   DtoWorkflowRunJob,
+  DtoWorkflowRunMoveOutcome,
+  DtoWorkflowRunMoveReason,
+  DtoWorkflowRunMoveRunResult,
   DtoWorkflowRunRequest,
+  DtoWorkflowRunSendBackStep,
   DtoWorkflowRunStatus,
   DtoWorkflowShareWarning,
   DtoWorkflowShareWarningItem,

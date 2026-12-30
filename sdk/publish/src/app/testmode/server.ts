@@ -100,7 +100,7 @@ const appNotFound = { message: "app not found", slug: "app-not-found" };
 const unsupported = {
   slug: "test-mode-unsupported",
   message:
-    "OAIZ test mode runs sign-in, the app's user list, row requests, record reads, function calls, file uploads and event publishing only. Tools, workflow runs, model calls, embeddings and chat need OAIZ.",
+    "OAIZ test mode runs sign-in, the app's user list, row requests, record reads, function calls, file uploads and event publishing only. Tools, workflow runs, tasks, model calls, embeddings and chat need OAIZ.",
 };
 
 /** The OAIZ server's answer for a database the app holds no grant on. */

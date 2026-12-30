@@ -344,6 +344,83 @@ The `root_start` frame carries the run ID as `actionExecutionLogUuid`. Save it a
 run. When reading by ID, pass the same `publishEvents` you used at start. It defaults to `true`.
 `runs.list({ triggeringEventUuid })` lists the runs a published event started.
 
+## Human work tasks
+
+`tasks` is on an app client only. It works with the Human work tasks of the person signed in to the
+app: their own tasks and their Teams' tasks, from workflows shared with the app at View or Edit. `list` takes
+`view` (`mine`, `teams`, `all` or `done`), `workflowId`, `search`, `sort`, `pageSize` and `cursor`;
+without `view` it lists all open tasks. `get` returns the task's `outcomes`, `answerFields` and
+`permissions`. Pass `revision` with `take`, `answer`, `release` and `reassign`; a `409` means the task
+changed and must be read again.
+
+The keys of `answers` are the keys of `answerFields`; the example's task has one text field, `note`.
+Check the values against each field's `type`, `enum` and `required` before you send them. When OAIZ
+refuses the answer with `error.code` `human-work-answer-invalid`, show `error.message`; the error does
+not name the field.
+When `answer` fails with `error.code` `human-work-task-completion-unconfirmed`, OAIZ stored the answer:
+read the task again and do not ask the person to answer again.
+
+Reassign to a person with an ID from `listUsers()`. The person who reassigns and App users are refused.
+Reassigning to a Team needs the Team's ID because no app call lists Teams.
+
+```ts
+// src/tasks.ts
+import { oaiz } from "./oaiz";
+
+export async function listTeamTasks(workflowId?: string) {
+  const { data, error } = await oaiz.tasks.list({ view: "teams", workflowId });
+  if (error) throw new Error(error.message);
+  return data.items;
+}
+
+export async function takeAndAnswer(taskId: string, outcome: string, note: string) {
+  const opened = await oaiz.tasks.get(taskId);
+  if (opened.error) throw new Error(opened.error.message);
+
+  let revision = opened.data.revision;
+  if (opened.data.permissions.take) {
+    const taken = await oaiz.tasks.take(taskId, { revision });
+    if (taken.error) throw new Error(taken.error.message);
+    revision = taken.data.revision;
+  }
+
+  const answered = await oaiz.tasks.answer(taskId, { revision, outcome, answers: { note } });
+  if (answered.error) throw new Error(answered.error.message);
+  return answered.data;
+}
+```
+
+Only the person who holds a task can answer it or send its run back; `permissions.answer` is then
+true. For anyone else `sendBackSteps` and `sendBack` answer `404`. `sendBackSteps(task)` returns the
+earlier steps and `workflowVersionId` that `sendBack` needs, and `sendBack` closes the task and
+restarts the run from the chosen step on the same version. When the run did not go back, `sendBack`
+has no `error`: `data.result` is `stayed` and `data.reason` says why. Pass `requestId` to repeat a
+send back safely.
+
+```ts
+// src/task-send-back.ts
+import type { OaizTaskRef } from "@oaiz/sdk";
+import { oaiz } from "./oaiz";
+
+export async function sendRunBack(task: OaizTaskRef) {
+  const preview = await oaiz.tasks.sendBackSteps(task);
+  if (preview.error) throw new Error(preview.error.message);
+  const previous = preview.data.steps[0];
+  if (!preview.data.canSendBack || !previous) return null;
+
+  const moved = await oaiz.tasks.sendBack(task, {
+    step: previous.jobId,
+    workflowVersionId: preview.data.workflowVersionId,
+  });
+  if (moved.error) throw new Error(moved.error.message);
+  if (moved.data.result === "stayed") throw new Error(`The run stayed: ${moved.data.reason}`);
+  return moved.data;
+}
+```
+
+An app cannot decide approvals or move runs to a new workflow version, and service accounts cannot
+perform task actions. See [Tasks](https://oaiz.io/docs/tasks).
+
 ## Send files to a run
 
 Upload a file with `eventFiles.upload(file, { name, onProgress, signal })`, then pass
@@ -586,7 +663,7 @@ session-bound `readUrl`, attach checks, `oaiz_private.oaiz_file_copy` and releas
 and an in-memory object store with the 30 MiB size limit, without background image sizes or purge.
 Run file uploads (`eventFiles.upload`), same-app own-file reads (`eventFiles.blob` and
 `eventFiles.download`) and `events.publish` run in test mode with the 30 MiB size limit, 50-file
-cap and same-app uploader checks, without file-type checking. Chat, tools, model calls, embeddings and workflow runs are not
+cap and same-app uploader checks, without file-type checking. Chat, tools, model calls, embeddings, workflow runs and tasks are not
 supported there and answer `501` with `error.code` `test-mode-unsupported`.
 File bucket `search`, `text` and `reindex` check each request and answer refusals as OAIZ does.
 Test mode runs no text extraction or OCR, so objects stay `pending`, `search` returns no hits, `text` returns

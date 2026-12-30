@@ -174,6 +174,7 @@ describe("test server", () => {
   it.each([
     ["POST", "/__oaiz/api/ingest/tools/run"],
     ["POST", "/__oaiz/api/ingest/event"],
+    ["GET", "/__oaiz/api/ingest/human-work-tasks"],
     ["POST", "/__oaiz/api/ingest/llm/call"],
     ["POST", "/__oaiz/api/internalagents/chat/conversations"],
     ["GET", "/__oaiz/api/storage/sql"],
@@ -183,7 +184,7 @@ describe("test server", () => {
     expect(await response.json()).toEqual({
       slug: "test-mode-unsupported",
       message:
-        "OAIZ test mode runs sign-in, the app's user list, row requests, record reads, function calls, file uploads and event publishing only. Tools, workflow runs, model calls, embeddings and chat need OAIZ.",
+        "OAIZ test mode runs sign-in, the app's user list, row requests, record reads, function calls, file uploads and event publishing only. Tools, workflow runs, tasks, model calls, embeddings and chat need OAIZ.",
     });
   });
 

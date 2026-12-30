@@ -563,6 +563,10 @@ export class Client {
     return new FileApi(this);
   }
 
+  get humanWork(): HumanWorkApi {
+    return new HumanWorkApi(this);
+  }
+
   get llm(): LlmApi {
     return new LlmApi(this);
   }
@@ -679,6 +683,46 @@ export class FileApi {
     ...args: Parameters<Client["getQueryFileContent"]>
   ): ReturnType<Client["getQueryFileContent"]> {
     return this.client.getQueryFileContent(...args);
+  }
+}
+
+export class HumanWorkApi {
+  constructor(private readonly client: Client) {}
+
+  listHumanWorkTasks(
+    ...args: Parameters<Client["listHumanWorkTasks"]>
+  ): ReturnType<Client["listHumanWorkTasks"]> {
+    return this.client.listHumanWorkTasks(...args);
+  }
+
+  getHumanWorkTask(
+    ...args: Parameters<Client["getHumanWorkTask"]>
+  ): ReturnType<Client["getHumanWorkTask"]> {
+    return this.client.getHumanWorkTask(...args);
+  }
+
+  answerHumanWorkTask(
+    ...args: Parameters<Client["answerHumanWorkTask"]>
+  ): ReturnType<Client["answerHumanWorkTask"]> {
+    return this.client.answerHumanWorkTask(...args);
+  }
+
+  reassignHumanWorkTask(
+    ...args: Parameters<Client["reassignHumanWorkTask"]>
+  ): ReturnType<Client["reassignHumanWorkTask"]> {
+    return this.client.reassignHumanWorkTask(...args);
+  }
+
+  releaseHumanWorkTask(
+    ...args: Parameters<Client["releaseHumanWorkTask"]>
+  ): ReturnType<Client["releaseHumanWorkTask"]> {
+    return this.client.releaseHumanWorkTask(...args);
+  }
+
+  takeHumanWorkTask(
+    ...args: Parameters<Client["takeHumanWorkTask"]>
+  ): ReturnType<Client["takeHumanWorkTask"]> {
+    return this.client.takeHumanWorkTask(...args);
   }
 }
 
@@ -903,6 +947,18 @@ export class WorkflowApi {
     return this.client.getWorkflowRun(...args);
   }
 
+  moveWorkflowRuns(
+    ...args: Parameters<Client["moveWorkflowRuns"]>
+  ): ReturnType<Client["moveWorkflowRuns"]> {
+    return this.client.moveWorkflowRuns(...args);
+  }
+
+  previewWorkflowRunMove(
+    ...args: Parameters<Client["previewWorkflowRunMove"]>
+  ): ReturnType<Client["previewWorkflowRunMove"]> {
+    return this.client.previewWorkflowRunMove(...args);
+  }
+
   createWorkflowRunStream(
     ...args: Parameters<Client["createWorkflowRunStream"]>
   ): ReturnType<Client["createWorkflowRunStream"]> {
@@ -941,6 +997,15 @@ export type PublishEventBody =
       contentType: "multipart/form-data";
       value: { event: string; files?: Array<Blob | ArrayBuffer | Uint8Array> };
     };
+
+export type ListHumanWorkTasksParams = {
+  cursor?: string;
+  pageSize?: number;
+  search?: string;
+  sort?: string;
+  view?: string;
+  workflowId?: string;
+};
 
 export type FollowOaizChatThreadParams = {
   after?: string;
@@ -1016,44 +1081,52 @@ import { publishEvent as operation2_0 } from "./apis/api_event";
 import { uploadQueryFile as operation3_0 } from "./apis/api_file";
 import { getQueryFile as operation3_1 } from "./apis/api_file";
 import { getQueryFileContent as operation3_2 } from "./apis/api_file";
-import { createEmbeddings as operation4_0 } from "./apis/api_llm";
-import { createLlmCall as operation4_1 } from "./apis/api_llm";
-import { followOaizChatThread as operation5_0 } from "./apis/api_oaiz_chat";
-import { listOaizChatMessages as operation5_1 } from "./apis/api_oaiz_chat";
-import { listOaizChatMessagesPages as operation5_2 } from "./apis/api_oaiz_chat";
-import { iterateListOaizChatMessages as operation5_3 } from "./apis/api_oaiz_chat";
-import { sendOaizChatMessage as operation5_4 } from "./apis/api_oaiz_chat";
-import { lookupStorageBucket as operation6_0 } from "./apis/api_storage";
-import { getStorageBucketObjectContent as operation6_1 } from "./apis/api_storage";
-import { deleteStorageBucketObject as operation6_2 } from "./apis/api_storage";
-import { getStorageBucketObject as operation6_3 } from "./apis/api_storage";
-import { listStorageBucketObjects as operation6_4 } from "./apis/api_storage";
-import { reindexStorageBucketObjects as operation6_5 } from "./apis/api_storage";
-import { getStorageBucketObjectText as operation6_6 } from "./apis/api_storage";
-import { uploadStorageBucketObject as operation6_7 } from "./apis/api_storage";
-import { searchStorageBucket as operation6_8 } from "./apis/api_storage";
-import { abortStorageBucketUpload as operation6_9 } from "./apis/api_storage";
-import { completeStorageBucketUpload as operation6_10 } from "./apis/api_storage";
-import { putStorageBucketUploadPart as operation6_11 } from "./apis/api_storage";
-import { startStorageBucketUpload as operation6_12 } from "./apis/api_storage";
-import { uploadStorageDatabaseFile as operation6_13 } from "./apis/api_storage";
-import { getStorageDatabaseFile as operation6_14 } from "./apis/api_storage";
-import { getStorageDatabaseFileContent as operation6_15 } from "./apis/api_storage";
-import { callStorageDatabaseFunction as operation6_16 } from "./apis/api_storage";
-import { deleteStorageDatabaseRows as operation6_17 } from "./apis/api_storage";
-import { insertStorageDatabaseRows as operation6_18 } from "./apis/api_storage";
-import { selectStorageDatabaseRows as operation6_19 } from "./apis/api_storage";
-import { updateStorageDatabaseRows as operation6_20 } from "./apis/api_storage";
-import { upsertStorageDatabaseRows as operation6_21 } from "./apis/api_storage";
-import { selectStorageDefinitionRows as operation6_22 } from "./apis/api_storage";
-import { listTools as operation7_0 } from "./apis/api_tools";
-import { getNativeTools as operation7_1 } from "./apis/api_tools";
-import { runTool as operation7_2 } from "./apis/api_tools";
-import { listAppUsers as operation8_0 } from "./apis/api_user";
-import { listAppUsersPages as operation8_1 } from "./apis/api_user";
-import { iterateListAppUsers as operation8_2 } from "./apis/api_user";
-import { getWorkflowRun as operation9_0 } from "./apis/api_workflow";
-import { createWorkflowRunStream as operation9_1 } from "./apis/api_workflow";
+import { listHumanWorkTasks as operation4_0 } from "./apis/api_human_work";
+import { getHumanWorkTask as operation4_1 } from "./apis/api_human_work";
+import { answerHumanWorkTask as operation4_2 } from "./apis/api_human_work";
+import { reassignHumanWorkTask as operation4_3 } from "./apis/api_human_work";
+import { releaseHumanWorkTask as operation4_4 } from "./apis/api_human_work";
+import { takeHumanWorkTask as operation4_5 } from "./apis/api_human_work";
+import { createEmbeddings as operation5_0 } from "./apis/api_llm";
+import { createLlmCall as operation5_1 } from "./apis/api_llm";
+import { followOaizChatThread as operation6_0 } from "./apis/api_oaiz_chat";
+import { listOaizChatMessages as operation6_1 } from "./apis/api_oaiz_chat";
+import { listOaizChatMessagesPages as operation6_2 } from "./apis/api_oaiz_chat";
+import { iterateListOaizChatMessages as operation6_3 } from "./apis/api_oaiz_chat";
+import { sendOaizChatMessage as operation6_4 } from "./apis/api_oaiz_chat";
+import { lookupStorageBucket as operation7_0 } from "./apis/api_storage";
+import { getStorageBucketObjectContent as operation7_1 } from "./apis/api_storage";
+import { deleteStorageBucketObject as operation7_2 } from "./apis/api_storage";
+import { getStorageBucketObject as operation7_3 } from "./apis/api_storage";
+import { listStorageBucketObjects as operation7_4 } from "./apis/api_storage";
+import { reindexStorageBucketObjects as operation7_5 } from "./apis/api_storage";
+import { getStorageBucketObjectText as operation7_6 } from "./apis/api_storage";
+import { uploadStorageBucketObject as operation7_7 } from "./apis/api_storage";
+import { searchStorageBucket as operation7_8 } from "./apis/api_storage";
+import { abortStorageBucketUpload as operation7_9 } from "./apis/api_storage";
+import { completeStorageBucketUpload as operation7_10 } from "./apis/api_storage";
+import { putStorageBucketUploadPart as operation7_11 } from "./apis/api_storage";
+import { startStorageBucketUpload as operation7_12 } from "./apis/api_storage";
+import { uploadStorageDatabaseFile as operation7_13 } from "./apis/api_storage";
+import { getStorageDatabaseFile as operation7_14 } from "./apis/api_storage";
+import { getStorageDatabaseFileContent as operation7_15 } from "./apis/api_storage";
+import { callStorageDatabaseFunction as operation7_16 } from "./apis/api_storage";
+import { deleteStorageDatabaseRows as operation7_17 } from "./apis/api_storage";
+import { insertStorageDatabaseRows as operation7_18 } from "./apis/api_storage";
+import { selectStorageDatabaseRows as operation7_19 } from "./apis/api_storage";
+import { updateStorageDatabaseRows as operation7_20 } from "./apis/api_storage";
+import { upsertStorageDatabaseRows as operation7_21 } from "./apis/api_storage";
+import { selectStorageDefinitionRows as operation7_22 } from "./apis/api_storage";
+import { listTools as operation8_0 } from "./apis/api_tools";
+import { getNativeTools as operation8_1 } from "./apis/api_tools";
+import { runTool as operation8_2 } from "./apis/api_tools";
+import { listAppUsers as operation9_0 } from "./apis/api_user";
+import { listAppUsersPages as operation9_1 } from "./apis/api_user";
+import { iterateListAppUsers as operation9_2 } from "./apis/api_user";
+import { getWorkflowRun as operation10_0 } from "./apis/api_workflow";
+import { moveWorkflowRuns as operation10_1 } from "./apis/api_workflow";
+import { previewWorkflowRunMove as operation10_2 } from "./apis/api_workflow";
+import { createWorkflowRunStream as operation10_3 } from "./apis/api_workflow";
 
 export interface Client {
   listActionExecutionLogs: typeof operation0_0;
@@ -1071,44 +1144,52 @@ export interface Client {
   uploadQueryFile: typeof operation3_0;
   getQueryFile: typeof operation3_1;
   getQueryFileContent: typeof operation3_2;
-  createEmbeddings: typeof operation4_0;
-  createLlmCall: typeof operation4_1;
-  followOaizChatThread: typeof operation5_0;
-  listOaizChatMessages: typeof operation5_1;
-  listOaizChatMessagesPages: typeof operation5_2;
-  iterateListOaizChatMessages: typeof operation5_3;
-  sendOaizChatMessage: typeof operation5_4;
-  lookupStorageBucket: typeof operation6_0;
-  getStorageBucketObjectContent: typeof operation6_1;
-  deleteStorageBucketObject: typeof operation6_2;
-  getStorageBucketObject: typeof operation6_3;
-  listStorageBucketObjects: typeof operation6_4;
-  reindexStorageBucketObjects: typeof operation6_5;
-  getStorageBucketObjectText: typeof operation6_6;
-  uploadStorageBucketObject: typeof operation6_7;
-  searchStorageBucket: typeof operation6_8;
-  abortStorageBucketUpload: typeof operation6_9;
-  completeStorageBucketUpload: typeof operation6_10;
-  putStorageBucketUploadPart: typeof operation6_11;
-  startStorageBucketUpload: typeof operation6_12;
-  uploadStorageDatabaseFile: typeof operation6_13;
-  getStorageDatabaseFile: typeof operation6_14;
-  getStorageDatabaseFileContent: typeof operation6_15;
-  callStorageDatabaseFunction: typeof operation6_16;
-  deleteStorageDatabaseRows: typeof operation6_17;
-  insertStorageDatabaseRows: typeof operation6_18;
-  selectStorageDatabaseRows: typeof operation6_19;
-  updateStorageDatabaseRows: typeof operation6_20;
-  upsertStorageDatabaseRows: typeof operation6_21;
-  selectStorageDefinitionRows: typeof operation6_22;
-  listTools: typeof operation7_0;
-  getNativeTools: typeof operation7_1;
-  runTool: typeof operation7_2;
-  listAppUsers: typeof operation8_0;
-  listAppUsersPages: typeof operation8_1;
-  iterateListAppUsers: typeof operation8_2;
-  getWorkflowRun: typeof operation9_0;
-  createWorkflowRunStream: typeof operation9_1;
+  listHumanWorkTasks: typeof operation4_0;
+  getHumanWorkTask: typeof operation4_1;
+  answerHumanWorkTask: typeof operation4_2;
+  reassignHumanWorkTask: typeof operation4_3;
+  releaseHumanWorkTask: typeof operation4_4;
+  takeHumanWorkTask: typeof operation4_5;
+  createEmbeddings: typeof operation5_0;
+  createLlmCall: typeof operation5_1;
+  followOaizChatThread: typeof operation6_0;
+  listOaizChatMessages: typeof operation6_1;
+  listOaizChatMessagesPages: typeof operation6_2;
+  iterateListOaizChatMessages: typeof operation6_3;
+  sendOaizChatMessage: typeof operation6_4;
+  lookupStorageBucket: typeof operation7_0;
+  getStorageBucketObjectContent: typeof operation7_1;
+  deleteStorageBucketObject: typeof operation7_2;
+  getStorageBucketObject: typeof operation7_3;
+  listStorageBucketObjects: typeof operation7_4;
+  reindexStorageBucketObjects: typeof operation7_5;
+  getStorageBucketObjectText: typeof operation7_6;
+  uploadStorageBucketObject: typeof operation7_7;
+  searchStorageBucket: typeof operation7_8;
+  abortStorageBucketUpload: typeof operation7_9;
+  completeStorageBucketUpload: typeof operation7_10;
+  putStorageBucketUploadPart: typeof operation7_11;
+  startStorageBucketUpload: typeof operation7_12;
+  uploadStorageDatabaseFile: typeof operation7_13;
+  getStorageDatabaseFile: typeof operation7_14;
+  getStorageDatabaseFileContent: typeof operation7_15;
+  callStorageDatabaseFunction: typeof operation7_16;
+  deleteStorageDatabaseRows: typeof operation7_17;
+  insertStorageDatabaseRows: typeof operation7_18;
+  selectStorageDatabaseRows: typeof operation7_19;
+  updateStorageDatabaseRows: typeof operation7_20;
+  upsertStorageDatabaseRows: typeof operation7_21;
+  selectStorageDefinitionRows: typeof operation7_22;
+  listTools: typeof operation8_0;
+  getNativeTools: typeof operation8_1;
+  runTool: typeof operation8_2;
+  listAppUsers: typeof operation9_0;
+  listAppUsersPages: typeof operation9_1;
+  iterateListAppUsers: typeof operation9_2;
+  getWorkflowRun: typeof operation10_0;
+  moveWorkflowRuns: typeof operation10_1;
+  previewWorkflowRunMove: typeof operation10_2;
+  createWorkflowRunStream: typeof operation10_3;
 }
 
 Client.prototype.listActionExecutionLogs = operation0_0;
@@ -1126,41 +1207,49 @@ Client.prototype.publishEvent = operation2_0;
 Client.prototype.uploadQueryFile = operation3_0;
 Client.prototype.getQueryFile = operation3_1;
 Client.prototype.getQueryFileContent = operation3_2;
-Client.prototype.createEmbeddings = operation4_0;
-Client.prototype.createLlmCall = operation4_1;
-Client.prototype.followOaizChatThread = operation5_0;
-Client.prototype.listOaizChatMessages = operation5_1;
-Client.prototype.listOaizChatMessagesPages = operation5_2;
-Client.prototype.iterateListOaizChatMessages = operation5_3;
-Client.prototype.sendOaizChatMessage = operation5_4;
-Client.prototype.lookupStorageBucket = operation6_0;
-Client.prototype.getStorageBucketObjectContent = operation6_1;
-Client.prototype.deleteStorageBucketObject = operation6_2;
-Client.prototype.getStorageBucketObject = operation6_3;
-Client.prototype.listStorageBucketObjects = operation6_4;
-Client.prototype.reindexStorageBucketObjects = operation6_5;
-Client.prototype.getStorageBucketObjectText = operation6_6;
-Client.prototype.uploadStorageBucketObject = operation6_7;
-Client.prototype.searchStorageBucket = operation6_8;
-Client.prototype.abortStorageBucketUpload = operation6_9;
-Client.prototype.completeStorageBucketUpload = operation6_10;
-Client.prototype.putStorageBucketUploadPart = operation6_11;
-Client.prototype.startStorageBucketUpload = operation6_12;
-Client.prototype.uploadStorageDatabaseFile = operation6_13;
-Client.prototype.getStorageDatabaseFile = operation6_14;
-Client.prototype.getStorageDatabaseFileContent = operation6_15;
-Client.prototype.callStorageDatabaseFunction = operation6_16;
-Client.prototype.deleteStorageDatabaseRows = operation6_17;
-Client.prototype.insertStorageDatabaseRows = operation6_18;
-Client.prototype.selectStorageDatabaseRows = operation6_19;
-Client.prototype.updateStorageDatabaseRows = operation6_20;
-Client.prototype.upsertStorageDatabaseRows = operation6_21;
-Client.prototype.selectStorageDefinitionRows = operation6_22;
-Client.prototype.listTools = operation7_0;
-Client.prototype.getNativeTools = operation7_1;
-Client.prototype.runTool = operation7_2;
-Client.prototype.listAppUsers = operation8_0;
-Client.prototype.listAppUsersPages = operation8_1;
-Client.prototype.iterateListAppUsers = operation8_2;
-Client.prototype.getWorkflowRun = operation9_0;
-Client.prototype.createWorkflowRunStream = operation9_1;
+Client.prototype.listHumanWorkTasks = operation4_0;
+Client.prototype.getHumanWorkTask = operation4_1;
+Client.prototype.answerHumanWorkTask = operation4_2;
+Client.prototype.reassignHumanWorkTask = operation4_3;
+Client.prototype.releaseHumanWorkTask = operation4_4;
+Client.prototype.takeHumanWorkTask = operation4_5;
+Client.prototype.createEmbeddings = operation5_0;
+Client.prototype.createLlmCall = operation5_1;
+Client.prototype.followOaizChatThread = operation6_0;
+Client.prototype.listOaizChatMessages = operation6_1;
+Client.prototype.listOaizChatMessagesPages = operation6_2;
+Client.prototype.iterateListOaizChatMessages = operation6_3;
+Client.prototype.sendOaizChatMessage = operation6_4;
+Client.prototype.lookupStorageBucket = operation7_0;
+Client.prototype.getStorageBucketObjectContent = operation7_1;
+Client.prototype.deleteStorageBucketObject = operation7_2;
+Client.prototype.getStorageBucketObject = operation7_3;
+Client.prototype.listStorageBucketObjects = operation7_4;
+Client.prototype.reindexStorageBucketObjects = operation7_5;
+Client.prototype.getStorageBucketObjectText = operation7_6;
+Client.prototype.uploadStorageBucketObject = operation7_7;
+Client.prototype.searchStorageBucket = operation7_8;
+Client.prototype.abortStorageBucketUpload = operation7_9;
+Client.prototype.completeStorageBucketUpload = operation7_10;
+Client.prototype.putStorageBucketUploadPart = operation7_11;
+Client.prototype.startStorageBucketUpload = operation7_12;
+Client.prototype.uploadStorageDatabaseFile = operation7_13;
+Client.prototype.getStorageDatabaseFile = operation7_14;
+Client.prototype.getStorageDatabaseFileContent = operation7_15;
+Client.prototype.callStorageDatabaseFunction = operation7_16;
+Client.prototype.deleteStorageDatabaseRows = operation7_17;
+Client.prototype.insertStorageDatabaseRows = operation7_18;
+Client.prototype.selectStorageDatabaseRows = operation7_19;
+Client.prototype.updateStorageDatabaseRows = operation7_20;
+Client.prototype.upsertStorageDatabaseRows = operation7_21;
+Client.prototype.selectStorageDefinitionRows = operation7_22;
+Client.prototype.listTools = operation8_0;
+Client.prototype.getNativeTools = operation8_1;
+Client.prototype.runTool = operation8_2;
+Client.prototype.listAppUsers = operation9_0;
+Client.prototype.listAppUsersPages = operation9_1;
+Client.prototype.iterateListAppUsers = operation9_2;
+Client.prototype.getWorkflowRun = operation10_0;
+Client.prototype.moveWorkflowRuns = operation10_1;
+Client.prototype.previewWorkflowRunMove = operation10_2;
+Client.prototype.createWorkflowRunStream = operation10_3;

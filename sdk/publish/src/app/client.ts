@@ -13,6 +13,7 @@ import { createRecordQueryBuilder, OaizQueryBuilder, type OaizRecord } from "./q
 import { OaizRuns } from "./runs";
 import { sendRaw } from "./raw-request";
 import type { OpenStream } from "./sse-stream";
+import { OaizTasks } from "./tasks";
 import { OaizTools } from "./tools";
 import { failureFrom, type OaizResponse } from "./response";
 import type { FunctionName, FunctionReturns, GenericDatabase, RelationName, RpcArgs } from "./types";
@@ -77,7 +78,7 @@ export type OaizClientOptions =
 type OaizDatabaseMembers = keyof { from: never; rpc: never; files: never };
 
 /**
- * An app client without a database: records, buckets, events, tools, models, runs, chat and sign-in
+ * An app client without a database: records, buckets, events, tools, models, runs, tasks, chat and sign-in
  * work, and `database(id)` returns the client that reads and writes that database.
  */
 export type OaizAppClientWithoutDatabase<Database extends GenericDatabase = any> = Omit<
@@ -176,6 +177,9 @@ export class OaizClient<Database extends GenericDatabase = any> {
 
 /** A database client of an app; every request goes to the page's own origin with the member's session cookies. */
 export class OaizAppClient<Database extends GenericDatabase = any> extends OaizClient<Database> {
+  /** Lists, takes, answers, releases, reassigns and sends back the signed-in member's Human work tasks. */
+  readonly tasks: OaizTasks;
+
   /** @internal */
   constructor(
     client: Client,
@@ -191,6 +195,7 @@ export class OaizAppClient<Database extends GenericDatabase = any> extends OaizC
     private readonly appId: string,
   ) {
     super(client, databaseId, open, eventFiles, makeFiles, makeBucket);
+    this.tasks = new OaizTasks(client);
   }
 
   /** Lists one page of the people who can use this app. Pass `userId` to look up a saved selection. */
