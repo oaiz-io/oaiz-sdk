@@ -94,7 +94,7 @@ export const MAX_OPTION_VALUE_BYTES = 128;
 export const MAX_RECEIPT_PARTS = 20;
 /** Most link context fields one definition declares, as Core checks at save. */
 export const MAX_CONTEXT_FIELDS = 20;
-/** Most characters of one link context field value, as Core checks on submit. */
+/** Most characters of one context field value, as Core checks at save and on submit. */
 export const MAX_CONTEXT_VALUE_LENGTH = 200;
 /** Most languages one definition declares, as Core checks at save. */
 export const MAX_FORM_LANGUAGES = 20;
@@ -139,6 +139,13 @@ const RESERVED_CONTEXT_FIELD_KEYS: ReadonlySet<string> = new Set([
   'theme',
   't',
 ]);
+
+const CONTROL_CHAR_PATTERN = /\p{Cc}/u;
+
+/** Whether a string contains any Unicode control character (including line breaks and NUL). */
+export function hasControlCharacters(value: string): boolean {
+  return CONTROL_CHAR_PATTERN.test(value);
+}
 
 /** Whether a context field key is reserved for OAIZ form link parameters. */
 export function isReservedContextFieldKey(key: string): boolean {
@@ -311,6 +318,7 @@ export interface FormReceiptDefinition {
 
 export interface FormContextField {
   key: string;
+  value?: string;
 }
 
 export interface FormDefinition {
@@ -4922,6 +4930,35 @@ export function checkDefinition(
         });
       } else {
         seenContextKeys.add(field.key);
+      }
+      if (
+        problems.length < MAX_DRAFT_PROBLEMS &&
+        field.value !== undefined &&
+        field.value !== ''
+      ) {
+        if (
+          typeof field.value !== 'string' ||
+          utf8ByteLength(field.value) < 0 ||
+          hasControlCharacters(field.value)
+        ) {
+          addProblem({
+            code: 'definition_invalid',
+            reason: `contextFields[${i}].value must be valid UTF-8 with no control characters`,
+            location: loc,
+          });
+        } else if (/^\p{White_Space}|\p{White_Space}$/u.test(field.value)) {
+          addProblem({
+            code: 'definition_invalid',
+            reason: `contextFields[${i}].value must not have surrounding whitespace`,
+            location: loc,
+          });
+        } else if (runeCount(field.value) > MAX_CONTEXT_VALUE_LENGTH) {
+          addProblem({
+            code: 'definition_invalid',
+            reason: `contextFields[${i}].value exceeds ${MAX_CONTEXT_VALUE_LENGTH} characters`,
+            location: loc,
+          });
+        }
       }
     }
   }
