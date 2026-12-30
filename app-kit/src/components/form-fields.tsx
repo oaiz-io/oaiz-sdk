@@ -1519,7 +1519,7 @@ export function FormFieldItem({
                   key={index}
                   htmlFor={optionId}
                   className={cn(
-                    'flex min-h-11 cursor-pointer items-center gap-inline rounded-md p-inline has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50',
+                    'flex min-h-11 cursor-pointer items-center gap-inline rounded-md p-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50',
                   )}
                 >
                   <Checkbox

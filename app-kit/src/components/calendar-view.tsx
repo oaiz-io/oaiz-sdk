@@ -1360,7 +1360,7 @@ function Agenda({
                   <Button variant="plain" size={null}
                     type="button"
                     onClick={() => onSelectEvent?.(event)}
-                    className="flex min-h-11 w-full items-center gap-inset px-inset py-inline text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex min-h-11 w-full items-center gap-inset px-inset py-2 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <span
                       aria-hidden="true"

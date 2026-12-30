@@ -64,7 +64,7 @@ export function RadioGroup({
           <label
             key={option.value}
             className={cn(
-              'flex min-h-9 cursor-pointer items-start gap-inline rounded-md p-inline has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50',
+              'flex min-h-9 cursor-pointer items-start gap-inline rounded-md p-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50',
               optionClassName,
             )}
           >
@@ -122,7 +122,7 @@ export function ChoiceCards(props: RadioGroupProps) {
     <RadioGroup
       {...props}
       optionClassName={cn(
-        'border border-input bg-background p-inset has-[:checked]:border-primary has-[:checked]:bg-accent',
+        'border border-input bg-background p-3 has-[:checked]:border-primary has-[:checked]:bg-accent',
         props.optionClassName,
       )}
     />

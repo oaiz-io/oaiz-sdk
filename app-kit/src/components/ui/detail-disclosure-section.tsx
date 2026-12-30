@@ -70,8 +70,8 @@ export function DetailDisclosureSection({
             type="button"
             variant="plain"
             className={cn(
-              'flex h-auto min-w-0 flex-1 flex-wrap justify-start gap-inline whitespace-normal px-inline text-left hover:bg-muted/50',
-              density === 'compact' ? 'py-inline' : 'py-inset',
+              'flex h-auto min-w-0 flex-1 flex-wrap justify-start gap-inline gap-y-2 whitespace-normal px-inline text-left hover:bg-muted/50',
+              density === 'compact' ? 'py-2' : 'py-3',
             )}
             data-testid={triggerTestId}
           >

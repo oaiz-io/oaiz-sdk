@@ -165,7 +165,7 @@ export function FileUpload({
       <div
         className={cn(
           'flex flex-wrap items-center gap-inline rounded-md',
-          dropZone && 'border border-dashed border-input p-inset',
+          dropZone && 'gap-y-2 border border-dashed border-input px-inset py-3',
           dragging && 'bg-accent',
         )}
         onDragOver={(event) => {

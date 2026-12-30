@@ -180,7 +180,7 @@ function TreeView({
               paddingInlineStart: `calc(var(--spacing-inline) + ${row.level - 1} * var(--spacing-stack))`,
             }}
             className={cn(
-              'flex cursor-pointer select-none items-center gap-1.5 rounded-sm py-1.5 pr-inline outline-none transition-colors duration-fast ease-move hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-selected:forced-selected max-mobile:py-inset [&_svg]:size-4 [&_svg]:shrink-0',
+              'flex cursor-pointer select-none items-center gap-1.5 rounded-sm py-1.5 pr-inline outline-none transition-colors duration-fast ease-move hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-selected:forced-selected max-mobile:py-3 [&_svg]:size-4 [&_svg]:shrink-0',
               isSelected && 'bg-accent text-foreground',
             )}
           >

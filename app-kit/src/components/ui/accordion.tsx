@@ -55,7 +55,7 @@ const AccordionTrigger = React.forwardRef<
     <AccordionPrimitive.Trigger
       ref={ref}
       className={cn(
-        'group flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-inset text-left outline-none ring-offset-background transition-colors duration-fast ease-move',
+        'group flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-3 text-left outline-none ring-offset-background transition-colors duration-fast ease-move',
         'hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent',
         className,

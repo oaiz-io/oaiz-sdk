@@ -75,7 +75,7 @@ export type ChatPanelProps = {
 const NEAR_END_PX = 80;
 
 const ROW_TRIGGER =
-  'flex w-full min-w-0 items-center gap-inline rounded-lg p-inset text-left text-muted-foreground transition-colors duration-fast ease-move hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'flex w-full min-w-0 items-center gap-inline rounded-lg p-3 text-left text-muted-foreground transition-colors duration-fast ease-move hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const ROW_CHEVRON = 'size-4 shrink-0 transition-transform duration-fast ease-move';
 const ROW_SPINNER =
   'size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none';
@@ -592,7 +592,7 @@ export function ChatPanel({
           <ArrowDown />
         </Button>
       )}
-      <div className="relative flex w-full cursor-text flex-col gap-inline rounded-lg border border-border bg-card p-inset shadow-xs">
+      <div className="relative flex w-full cursor-text flex-col gap-2 rounded-lg border border-border bg-card px-inset py-3 shadow-xs">
         <Label
           htmlFor={inputId}
           className="absolute inset-0 cursor-text rounded-lg"

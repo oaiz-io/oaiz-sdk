@@ -179,7 +179,7 @@ function NavList({
           <ul className="flex flex-col gap-1">
             {section.items.map((item) => {
               const className = cn(
-                'flex w-full items-center gap-inline rounded-md px-inline py-1.5 text-left max-mobile:py-inset text-sm text-sidebar-foreground transition-colors duration-fast ease-move hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset focus-visible:ring-offset-0',
+                'flex w-full items-center gap-inline rounded-md px-inline py-1.5 text-left max-mobile:py-3 text-sm text-sidebar-foreground transition-colors duration-fast ease-move hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset focus-visible:ring-offset-0',
                 item.active &&
                   'bg-sidebar-selected font-medium text-sidebar-accent-foreground',
               );
@@ -416,7 +416,7 @@ export function AppShell({
       <a
         href={`#${contentId}`}
         onClick={() => mainRef.current?.focus()}
-        className="sr-only z-50 rounded-md bg-background p-inline text-foreground shadow-md focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:ring-2 focus:ring-ring"
+        className="sr-only z-50 rounded-md bg-background p-2 text-foreground shadow-md focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:ring-2 focus:ring-ring"
       >
         {messages.skipToContent}
       </a>
