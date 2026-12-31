@@ -1,6 +1,7 @@
 import type * as models from "./index";
 
 export interface DtoWorkflowRun {
+  branchId?: string;
   completedAt?: string;
   events: models.DtoWorkflowRunEvent[] | null;
   eventsPending: boolean;
@@ -13,4 +14,5 @@ export interface DtoWorkflowRun {
   status: models.DtoWorkflowRunStatus;
   workflowTraceId?: string;
   workflowUuid?: string;
+  workflowVersionId?: string;
 }
