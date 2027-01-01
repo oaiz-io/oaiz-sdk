@@ -197,7 +197,7 @@ describe("the SDK's own sign-in against the test mode", () => {
 
     const session = await client.auth.getSession();
     expect(session.error).toBeNull();
-    expect(session.data?.user).toEqual({ id: ADA, name: "Ada Lovelace", email: "ada@example.test", emailVerified: true });
+    expect(session.data?.user).toEqual({ id: ADA, name: "Ada Lovelace", email: "ada@example.test", emailVerified: true, organisationRole: "member", teams: [] });
     expect(await client.from("projects").select("name")).toMatchObject({ data: [{ name: "Launch" }], error: null });
 
     const signedOutCookie = jar;

@@ -4,7 +4,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import type { OaizTestMember } from "./members";
+import type { OaizTestMember, OaizTestTeam } from "./members";
 
 /** One member's session with one app. */
 export interface SignInSession {
@@ -38,6 +38,7 @@ const clearCookie = `${sessionCookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-
 /** The test sessions of the members `members` returns, read on every sign-in so a reset members file applies. */
 export function createTestAuth(
   members: () => readonly OaizTestMember[],
+  teams: () => readonly OaizTestTeam[],
   avatarUrlFor?: (memberId: string) => string | undefined,
 ): TestAuth {
   const sessions = new Map<string, SignInSession>();
@@ -143,8 +144,18 @@ ${forms}
       emailVerified: true,
       name: member.name,
       ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+      organisationRole: member.role ?? "member",
+      teams: teamsOf(member),
       expiresAt: new Date(Date.now() + accessLifetimeMs).toISOString(),
     }, noStore);
+  }
+
+  /** The member's teams by name; a team the file does not name shows its id, because row rules see it too. */
+  function teamsOf(member: OaizTestMember): OaizTestTeam[] {
+    const names = new Map(teams().map(({ id, name }) => [id, name]));
+    return (member.teams ?? [])
+      .map((id) => ({ id, name: names.get(id) ?? id }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
 
   function refresh(request: Request): Response {

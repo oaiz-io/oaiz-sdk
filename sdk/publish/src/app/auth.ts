@@ -20,6 +20,22 @@ export interface OaizUser {
   name?: string;
   /** A same-origin URL for the member's profile picture when set in OAIZ. Supports optional `size` (`64`, `128`, `256`) and `format` (`png`, `jpeg`, `webp`, `avif`) query parameters. */
   avatarUrl?: string;
+  /**
+   * The member's role in the OAIZ organisation, as `oaiz_private.oaiz_organisation_role()` answers it
+   * in a row rule. It says nothing about the member's access to the app.
+   */
+  organisationRole?: OaizOrganisationRole;
+  /** The teams the member is in, the same ones `oaiz_private.oaiz_teams()` answers in a row rule; empty when in none. */
+  teams?: OaizTeam[];
+}
+
+/** A role in an OAIZ organisation. */
+export type OaizOrganisationRole = "administrator" | "member" | "app_user";
+
+/** A team of the OAIZ organisation. A team keeps its `id` when it is renamed. */
+export interface OaizTeam {
+  id: string;
+  name: string;
 }
 
 /** Every auth method resolves to this or to `{ error }`; none throws. */
@@ -256,7 +272,17 @@ function parseSession(body: unknown): OaizSession | undefined {
   if (typeof body.emailVerified === "boolean") user.emailVerified = body.emailVerified;
   if (typeof body.name === "string") user.name = body.name;
   if (typeof body.avatarUrl === "string" && body.avatarUrl !== "") user.avatarUrl = body.avatarUrl;
+  if (isOrganisationRole(body.organisationRole)) user.organisationRole = body.organisationRole;
+  if (Array.isArray(body.teams)) user.teams = body.teams.filter(isTeam).map(({ id, name }) => ({ id, name }));
   return { expiresAt, user };
+}
+
+function isOrganisationRole(value: unknown): value is OaizOrganisationRole {
+  return value === "administrator" || value === "member" || value === "app_user";
+}
+
+function isTeam(value: unknown): value is OaizTeam {
+  return isRecord(value) && typeof value.id === "string" && typeof value.name === "string";
 }
 
 /** An OAIZ answer that is not a success, with the code its body names. */

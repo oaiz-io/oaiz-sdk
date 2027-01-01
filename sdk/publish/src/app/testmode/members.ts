@@ -13,7 +13,7 @@ export interface OaizTestMember {
   /** The ids of the member's teams. */
   teams?: string[];
   /** The member's organisation role; `member` when omitted. */
-  role?: "member" | "administrator";
+  role?: "member" | "administrator" | "app_user";
   /** Optional relative path to a profile picture file under `tests/` (`.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`). */
   avatar?: string;
 }
@@ -72,8 +72,8 @@ export function parseMembers(text: string, what: string): OaizTestMembers {
       read.teams = array(fields.teams, `${where}.teams`).map((team, at) => nonEmpty(team, `${where}.teams[${at}]`));
     }
     if (fields.role !== undefined) {
-      if (fields.role !== "member" && fields.role !== "administrator") {
-        throw new Error(`${where}.role is "member" or "administrator"`);
+      if (fields.role !== "member" && fields.role !== "administrator" && fields.role !== "app_user") {
+        throw new Error(`${where}.role is "member", "administrator" or "app_user"`);
       }
       read.role = fields.role;
     }

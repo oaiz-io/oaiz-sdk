@@ -1,6 +1,6 @@
 {
   "name": "@oaiz/sdk",
-  "version": "0.1.5061",
+  "version": "0.1.5077",
   "license": "MIT",
   "sideEffects": false,
   "peerDependencies": {

@@ -251,6 +251,35 @@ describe("getUser", () => {
     expect(emptyAvatar.data).toEqual({ id: "member-1", name: "Ada" });
   });
 
+  it("answers the member's organisation role and teams", async () => {
+    const session = { sub: "member-1", expiresAt: EXPIRES_AT };
+    const teams = [{ id: "team-1", name: "Finance" }];
+    fetchMock.mockResolvedValueOnce(respond({ status: 200, body: { ...session, organisationRole: "administrator", teams } }));
+    expect((await app().auth.getUser()).data).toEqual({ id: "member-1", organisationRole: "administrator", teams });
+
+    fetchMock.mockResolvedValueOnce(respond({ status: 200, body: { ...session, organisationRole: "member", teams: [] } }));
+    expect((await app().auth.getUser()).data).toEqual({ id: "member-1", organisationRole: "member", teams: [] });
+
+    fetchMock.mockResolvedValueOnce(respond({ status: 200, body: { ...session, organisationRole: "owner", teams: [{ id: "team-1" }] } }));
+    expect((await app().auth.getUser()).data).toEqual({ id: "member-1", teams: [] });
+  });
+
+  it("answers the new role and teams after a change, without another sign-in", async () => {
+    const auth = app().auth;
+    const before = { sub: "member-1", expiresAt: EXPIRES_AT, organisationRole: "member", teams: [] };
+    const after = { ...before, organisationRole: "administrator", teams: [{ id: "team-1", name: "Finance" }] };
+    fetchMock.mockResolvedValueOnce(respond({ status: 200, body: before }));
+    expect((await auth.getUser()).data).toMatchObject({ organisationRole: "member", teams: [] });
+
+    fetchMock
+      .mockResolvedValueOnce(respond({ status: 401, body: { message: "authority changed", slug: "authority-refresh-required" } }))
+      .mockResolvedValueOnce(respond({ status: 204 }))
+      .mockResolvedValueOnce(respond({ status: 200, body: after }));
+    expect((await auth.getUser()).data).toMatchObject({ organisationRole: "administrator", teams: after.teams });
+    expect(sentTo(`${ORIGIN}/__oaiz/auth/refresh`)).toHaveLength(1);
+    expect(page.assign).not.toHaveBeenCalled();
+  });
+
   it("answers signed out without a session", async () => {
     signedIn = false;
     expect((await app().auth.getUser()).error?.code).toBe("auth-signed-out");

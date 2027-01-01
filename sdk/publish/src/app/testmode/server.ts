@@ -207,6 +207,7 @@ export async function createTestServer(options: OaizTestServerOptions): Promise<
 
   const auth = createTestAuth(
     () => files.members.members,
+    () => files.members.teams,
     (memberId) => files.avatars.get(memberId.toLowerCase())?.url,
   );
   const fileStore = createTestFileStore();

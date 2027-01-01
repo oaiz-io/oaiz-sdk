@@ -49,7 +49,7 @@ export async function whoIsSignedIn() {
   const { data: session } = await oaiz.auth.getSession();
   if (session === null) return null;
   const { data: user } = await oaiz.auth.getUser();
-  // user carries { id, name, email, emailVerified, avatarUrl } when present in OAIZ.
+  // user carries { id, name, email, emailVerified, avatarUrl, organisationRole, teams } when present in OAIZ.
   return user;
 }
 
@@ -69,6 +69,29 @@ The client calls OAIZ at `/__oaiz/api` on the page's own origin. OAIZ runs the s
 app's host and keeps the session in `HttpOnly` cookies there, so no token reaches the page: the
 client stores nothing in the browser and sends no `Authorization` header. The session lasts across
 reloads and new tabs until the browser closes, and `signOut()` ends it in every tab of the app.
+
+`user.teams` lists the member's teams as `{ id, name }`, and `user.organisationRole` is
+`administrator`, `member` or `app_user`. Row rules read the same teams and role from
+`oaiz_private.oaiz_teams()` and `oaiz_private.oaiz_organisation_role()`. To show a part of the app to
+one group, such as managers, compare a team's `id`, which stays the same when the team is renamed:
+
+```ts
+// src/managers.ts
+import type { OaizUser } from "@oaiz/sdk";
+
+const MANAGERS_TEAM_ID = "<team id>";
+
+export function isManager(user: OaizUser) {
+  return user.teams?.some((team) => team.id === MANAGERS_TEAM_ID) ?? false;
+}
+```
+
+Use `administrator` only for the people who administer OAIZ. Each member has one role, so a check for
+`member` leaves administrators out. A hidden button protects nothing; put the same check in a row
+rule. The role and teams give the app no extra access in OAIZ. After either changes, the client
+renews the session on its next call, and `getUser()` answers the new ones without another sign-in. A
+change to or from `app_user` signs the member out instead. A page that is already open keeps what it read
+until it calls `getUser()` again; the app kit's `SessionGate` does so whenever the tab is shown.
 
 ## On the server, with an API key
 
@@ -647,11 +670,12 @@ In any other mode the same plugin sends `/__oaiz/` to the OAIZ API, as described
   ```
 
   Only `members` is required. Member and team IDs are UUIDs, as in OAIZ. A member's `role` is
-  `member` (the default) or `administrator`, its `teams` lists IDs from the top-level `teams`, and
-  its optional `avatar` names a relative image file under `tests/` (`.png`, `.jpg`, `.jpeg`,
-  `.webp`, or `.avif`) served at `/__oaiz/api/user/{id}/avatar` and exposed as `avatarUrl` on
-  `auth.getSession()`, `auth.getUser()`, and `listUsers()`. `grants` sets the app's access per
-  database; a database left out gets `edit`.
+  `member` (the default), `administrator` or `app_user`, and its `teams` lists IDs from the top-level
+  `teams`; both reach `auth.getUser()` and row rules as they do on OAIZ. Its optional `avatar` names a
+  relative image file under `tests/` (`.png`, `.jpg`, `.jpeg`, `.webp`, or `.avif`) served at
+  `/__oaiz/api/user/{id}/avatar` and exposed as `avatarUrl` on `auth.getSession()`,
+  `auth.getUser()`, and `listUsers()`. `grants` sets the app's access per database; a database left
+  out gets `edit`.
 
 The plugin reads the folder on the first request, so after you change a file in `tests/`, restart
 the dev server.
