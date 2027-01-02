@@ -10,6 +10,7 @@ export const DtoLLM = {
   AnthropicClaudeOpus48: "anthropic/claude-opus-4-8",
   AnthropicClaudeOpus5: "anthropic/claude-opus-5",
   AnthropicClaudeOpus55: "anthropic/claude-opus-5-5",
+  AnthropicClaudeOpus56: "anthropic/claude-opus-5-6",
   AnthropicClaudeSonnet46: "anthropic/claude-sonnet-4-6",
   AnthropicClaudeSonnet55: "anthropic/claude-sonnet-5-5",
   BergetGemma431b: "berget/gemma-4-31b",
